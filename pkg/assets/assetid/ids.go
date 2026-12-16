@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+// Package assetid names the numeric references in the game's asset banks.
+package assetid
+
+// CPacked image lists.
+const (
+	Objects            = 0
+	Floors             = 2
+	PortraitsAndSkills = 3
+	Controls           = 8
+	CharacterStage     = 12
+)
+
+// APacked animation lists.
+const (
+	ObjectAnimations    = 1
+	CharacterAnimations = 6
+)
+
+// CharacterStage cells.
+const StageBackdrop = 3
+
+// Controls cells. Each button starts a run of four states.
+const (
+	EasierButton       = 201
+	HarderButton       = 205
+	CancelButton       = 241
+	ConfirmButton      = 472
+	PrevPortraitButton = 492
+	NextPortraitButton = 496
+	NameField          = 500
+)
+
+const (
+	ButtonNormal = iota
+	ButtonHovered
+	ButtonPressed
+	ButtonDisabled
+)
+
+// First string IDs of consecutive groups in the text.cmp interface table.
+const (
+	BiographyLabel  = 198
+	ClassLabel      = 210
+	AttributeLabel  = 216
+	DifficultyLabel = 304
+)
+
+// Font filenames under fonts/.
+const (
+	FontGold   = "fontgo2.fnt"
+	FontNormal = "fontn2.fnt"
+	FontBlue   = "fontb2.fnt"
+	FontRed    = "fontred2.fnt"
+)
+
+const (
+	TrackIdle = iota
+	TrackHover
+	TrackApproach
+	TrackSelected
+	TrackReturn
+	TrackCount
+)
+
+// HeroTracks maps stage poses to animation IDs, which need not be adjacent.
+type HeroTracks [TrackCount]int
+
+// HeroArt pairs portrait cells with stage animations.
+type HeroArt struct {
+	Portraits []int
+	Tracks    HeroTracks
+}
+
+// Hero looks up character creation artwork by the static/heroes class name.
+func Hero(class string) HeroArt {
+	switch class {
+	case "warm":
+		return HeroArt{
+			Portraits: MaleWarriorPortraits,
+			Tracks: HeroTracks{
+				MaleWarriorIdle, MaleWarriorHover, MaleWarriorApproach,
+				MaleWarriorSelected, MaleWarriorReturn,
+			},
+		}
+	case "wizm":
+		return HeroArt{
+			Portraits: MaleMagePortraits,
+			Tracks: HeroTracks{
+				MaleMageIdle, MaleMageHover, MaleMageApproach,
+				MaleMageSelected, MaleMageReturn,
+			},
+		}
+	case "surm":
+		return HeroArt{
+			Portraits: MaleSurvivorPortraits,
+			Tracks: HeroTracks{
+				MaleSurvivorIdle, MaleSurvivorHover, MaleSurvivorApproach,
+				MaleSurvivorSelected, MaleSurvivorReturn,
+			},
+		}
+	case "warf":
+		return HeroArt{
+			Portraits: FemaleWarriorPortraits,
+			Tracks: HeroTracks{
+				FemaleWarriorIdle, FemaleWarriorHover, FemaleWarriorApproach,
+				FemaleWarriorSelected, FemaleWarriorReturn,
+			},
+		}
+	case "wizf":
+		return HeroArt{
+			Portraits: FemaleMagePortraits,
+			Tracks: HeroTracks{
+				FemaleMageIdle, FemaleMageHover, FemaleMageApproach,
+				FemaleMageSelected, FemaleMageReturn,
+			},
+		}
+	case "surf":
+		return HeroArt{
+			Portraits: FemaleSurvivorPortraits,
+			Tracks: HeroTracks{
+				FemaleSurvivorIdle, FemaleSurvivorHover, FemaleSurvivorApproach,
+				FemaleSurvivorSelected, FemaleSurvivorReturn,
+			},
+		}
+	}
+
+	return HeroArt{}
+}
