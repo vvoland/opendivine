@@ -11,6 +11,7 @@ import (
 
 	"grono.dev/opendivine/internal/game/audio"
 	"grono.dev/opendivine/internal/game/mainmenu"
+	"grono.dev/opendivine/pkg/assets/assetid"
 	"grono.dev/opendivine/pkg/assets/tga"
 )
 
@@ -88,6 +89,10 @@ func Run(cfg Config) error {
 		defer music.Close()
 	}
 
+	if err := setCursor(cfg.GamedataDir); err != nil {
+		log.Printf("cursor: %v (using system cursor)", err)
+	}
+
 	if cfg.SkipMenu {
 		g, err := New(cfg)
 		if err != nil {
@@ -126,6 +131,22 @@ func Run(cfg Config) error {
 	sh := &shell{current: &menuScreen{menu: menu, music: music, cfg: cfg}, music: music}
 
 	return ebiten.RunGame(sh)
+}
+
+func setCursor(dir string) error {
+	r, err := openImagelist(dir, assetid.Controls)
+	if err != nil {
+		return err
+	}
+
+	cell, err := r.DecodeCell(assetid.CursorDefault)
+	if err != nil {
+		return err
+	}
+
+	ebiten.SetCustomCursorShape(ebiten.NewCustomCursorShape(imageFromObject(cell), 0, 0))
+
+	return nil
 }
 
 // menuScreen adapts mainmenu.Menu to Screen and handles transitions out of it.

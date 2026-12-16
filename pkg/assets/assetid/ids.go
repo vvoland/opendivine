@@ -38,6 +38,9 @@ const (
 	CharacterAnimations = 6
 )
 
+// Controls pointer.
+const CursorDefault = 139
+
 // CharacterStage cells.
 const StageBackdrop = 3
 

@@ -119,9 +119,12 @@ func decodeFloorTile(r *cpacked.Reader, id int) (*ebiten.Image, error) {
 	return ebiten.NewImageFromImage(img), nil
 }
 
-// ebitenImageFromObject converts a cpacked.Cell (sparse RGB565 sprite,
-// transparent pixels stored as 0) into an ebiten.Image with alpha.
 func ebitenImageFromObject(c *cpacked.Cell) *ebiten.Image {
+	return ebiten.NewImageFromImage(imageFromObject(c))
+}
+
+// Packed sprites use RGB565 with zero for transparent pixels.
+func imageFromObject(c *cpacked.Cell) *image.NRGBA {
 	img := image.NewNRGBA(image.Rect(0, 0, c.Width, c.Height))
 	for y := range c.Height {
 		for x := range c.Width {
@@ -139,5 +142,6 @@ func ebitenImageFromObject(c *cpacked.Cell) *ebiten.Image {
 			})
 		}
 	}
-	return ebiten.NewImageFromImage(img)
+
+	return img
 }
