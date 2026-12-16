@@ -6,6 +6,7 @@ import (
 	"github.com/hajimehoshi/ebiten/v2"
 
 	"grono.dev/opendivine/pkg/assets/apacked"
+	"grono.dev/opendivine/pkg/assets/assetid"
 )
 
 // objectAnimationTicksPerFrame is the interim 100 ms frame duration from the
@@ -51,7 +52,7 @@ func (g *Game) objectAnimationFrame(in objectInst) (apacked.Frame, bool) {
 func (g *Game) objectImage(in objectInst) (*ebiten.Image, int, int) {
 	if !in.Interactive {
 		if frame, ok := g.objectAnimationFrame(in); ok &&
-			frame.ImageBank == objectImagelistID && frame.ImageIndex >= 0 {
+			frame.ImageBank == assetid.Objects && frame.ImageIndex >= 0 {
 			if spr := g.objectSprite(int(frame.ImageIndex)); spr != nil {
 				return spr.img, int(frame.OffsetX), int(frame.OffsetY)
 			}

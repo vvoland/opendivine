@@ -43,6 +43,10 @@ type Config struct {
 
 	// Class is the hero class folder name under static\heroes\.
 	Class string
+	// HeroName and Portrait are set together by the character creator.
+	HeroName   string
+	Portrait   int
+	Difficulty int // 0 easy, 1 normal, 2 hard
 
 	// SkipMenu boots directly into the world (legacy path / dev shortcut).
 	SkipMenu bool
@@ -58,7 +62,7 @@ type Config struct {
 }
 
 // Run boots OpenDivine. By default it opens the main menu; choosing
-// "New Game" then constructs the in-world *Game and swaps it in.
+// "New Game" opens character creation before entering the world.
 // SkipMenu bypasses the menu and goes straight to the world (matches
 // the pre-menu boot behaviour).
 func Run(cfg Config) error {
@@ -140,15 +144,13 @@ func (s *menuScreen) Update() (Screen, error) {
 	case mainmenu.ActionQuit:
 		return ScreenQuit, nil
 	case mainmenu.ActionNewGame:
-		g, err := New(s.cfg)
+		c, err := newCreator(s)
 		if err != nil {
-			log.Printf("new game: %v", err)
+			log.Printf("character creation: %v", err)
 			return nil, nil
 		}
 
-		g.startRegionMusic(s.music)
-
-		return gameScreen{g: g}, nil
+		return c, nil
 	case mainmenu.ActionResume,
 		mainmenu.ActionLoadGame,
 		mainmenu.ActionSaveGame,
