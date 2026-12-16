@@ -202,6 +202,26 @@ func (r *Reader) DecodeCell(i int) (*Cell, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	return decodeSprite(i, e, payload)
+}
+
+func decodeGlyph(payload []byte) (*Cell, error) {
+	if len(payload) < 12 {
+		return nil, io.ErrUnexpectedEOF
+	}
+
+	w := binary.LittleEndian.Uint16(payload[8:])
+
+	h := binary.LittleEndian.Uint16(payload[10:])
+	if w == 0 || h == 0 || w > 256 || h > 256 {
+		return nil, fmt.Errorf("cpacked: invalid glyph size %dx%d", w, h)
+	}
+
+	return decodeSprite(0, Entry{Width: uint32(w), Height: uint32(h)}, payload)
+}
+
+func decodeSprite(i int, e Entry, payload []byte) (*Cell, error) {
 	if len(payload) < 12 {
 		return nil, fmt.Errorf("cpacked: entry %d payload too short (%d bytes)", i, len(payload))
 	}
@@ -220,7 +240,7 @@ func (r *Reader) DecodeCell(i int) (*Cell, error) {
 
 	cursor := 12
 	for y := range numLines {
-		if cursor+4 > len(payload) {
+		if cursor+8 > len(payload) {
 			return nil, fmt.Errorf("cpacked: entry %d truncated at line %d", i, y)
 		}
 		numSpans := int(binary.LittleEndian.Uint16(payload[cursor : cursor+2]))
