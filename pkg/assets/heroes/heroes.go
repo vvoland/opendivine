@@ -157,7 +157,7 @@ type BIC struct {
 type bicBlock struct {
 	bicOff     int // absolute .bic offset of this block (points at compressed_size u32)
 	csize      int // compressed size in .bic
-	usize      int // decompressed size (probed once at OpenBIC; cheap LZO header read)
+	usize      int // decompressed size
 	cumOff     int // global decompressed offset where this block starts
 	startFrame int // first idc record index nominally in this block
 	endFrame   int // one past last
@@ -166,8 +166,8 @@ type bicBlock struct {
 // OpenBIC pairs a .bic file's bytes with its key/idc metadata so frames can be
 // decoded by id.
 // The returned BIC retains references to bic and idc (no copy).
-// Each compressed block is sized eagerly so that any frame can be located by a
-// single binary search on cumOff.
+// Each block contains the concatenated frames of one key group.
+// Sum their IDC sizes so only blocks needed for rendering are decompressed.
 func OpenBIC(bic []byte, k *Key, idc []IDCRecord) (*BIC, error) {
 	if k == nil {
 		return nil, errors.New("heroes: nil key")
@@ -178,16 +178,30 @@ func OpenBIC(bic []byte, k *Key, idc []IDCRecord) (*BIC, error) {
 	if out.blocks == nil {
 		out.blocks = make([]bicBlock, 0, len(k.Groups))
 	}
+
+	const maxBlockSize = 64 << 20
+
 	for _, g := range k.Groups {
 		if off+4 > len(bic) {
 			return nil, fmt.Errorf("heroes: bic truncated at group %s (off=%d)", g.Name, off)
 		}
 		csize := int(binary.LittleEndian.Uint32(bic[off:]))
 
-		// TODO: Make this lazy
-		usize, err := lzoUncompressedSize(bic[off+4 : off+4+csize])
-		if err != nil {
-			return nil, fmt.Errorf("heroes: group %s lzo size: %w", g.Name, err)
+		if csize < 0 || csize > len(bic)-off-4 {
+			return nil, fmt.Errorf("heroes: truncated block for group %s", g.Name)
+		}
+
+		if g.Start < 0 || g.End < g.Start || g.End > len(idc) {
+			return nil, fmt.Errorf("heroes: invalid frame range for group %s", g.Name)
+		}
+
+		usize := 0
+		for _, frame := range idc[g.Start:g.End] {
+			if frame.Size > uint32(maxBlockSize-usize) {
+				return nil, fmt.Errorf("heroes: group %s exceeds 64 MiB", g.Name)
+			}
+
+			usize += int(frame.Size)
 		}
 		out.blocks = append(out.blocks, bicBlock{
 			bicOff:     off,
@@ -201,23 +215,6 @@ func OpenBIC(bic []byte, k *Key, idc []IDCRecord) (*BIC, error) {
 		cum += usize
 	}
 	return out, nil
-}
-
-// lzoUncompressedSize decompresses an LZO1X stream into successively larger
-// buffers until it stops short, returning the actual produced size.
-func lzoUncompressedSize(src []byte) (int, error) {
-	// LZO has no length header; grow until success.  In practice
-	// hero blocks are <2 MB; start there and double on failure.
-	cap := 2 * 1024 * 1024
-	for cap <= 64*1024*1024 {
-		dst := make([]byte, cap)
-		n, err := lzo.Decompress(src, dst)
-		if err == nil {
-			return n, nil
-		}
-		cap *= 2
-	}
-	return 0, errors.New("lzo block exceeds 64 MB")
 }
 
 // Frame decodes one frame by its global frame id (matching the IDC record
