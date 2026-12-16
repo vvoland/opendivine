@@ -5,7 +5,6 @@ package game
 import (
 	"fmt"
 	"image"
-	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -354,16 +353,9 @@ func (c *creator) Update() (Screen, error) {
 		return nil, nil
 	}
 
-	g, err := New(c.selection())
-	if err != nil {
-		log.Printf("new game: %v", err)
-		return nil, nil
-	}
-
 	c.sounds.stop()
-	g.startRegionMusic(c.menu.music)
 
-	return gameScreen{g: g}, nil
+	return c.startGame(), nil
 }
 
 func (c *creator) updateName() {

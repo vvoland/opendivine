@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"io"
 	"testing"
+	"time"
 
 	"github.com/hajimehoshi/ebiten/v2/audio/vorbis"
 	"github.com/hajimehoshi/ebiten/v2/audio/wav"
@@ -66,8 +67,27 @@ func TestCreatorStartsSelectedHero(t *testing.T) {
 
 	assert.Assert(t, c.slot >= 0)
 	c.name, c.portrait, c.difficulty = " Mira ", 1, 2
-	g, err := New(c.selection())
-	assert.NilError(t, err)
+	loading := c.startGame()
+	assert.Assert(t, loading.backdrop != nil)
+	w, h := loading.Layout(1920, 1080)
+	assert.Equal(t, w, 1024)
+	assert.Equal(t, h, 768)
+
+	var next Screen
+	for deadline := time.Now().Add(10 * time.Second); next == nil && time.Now().Before(deadline); {
+		next, err = loading.Update()
+		assert.NilError(t, err)
+
+		if next == nil {
+			time.Sleep(time.Millisecond)
+		}
+	}
+
+	world, ok := next.(gameScreen)
+	assert.Assert(t, ok)
+
+	g := world.g
+
 	assert.Equal(t, menu.cfg.Class, "surm")
 	assert.Equal(t, g.difficulty, 2)
 	assert.Equal(t, g.player.Portrait, assetid.FemaleMagePortraits[1])

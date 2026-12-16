@@ -176,6 +176,11 @@ func loadMenuBackdrop(gamedataDir string, winW int) (*ebiten.Image, error) {
 	case 1024:
 		name = "backe.tga"
 	}
+
+	return loadBackdrop(gamedataDir, name)
+}
+
+func loadBackdrop(gamedataDir, name string) (*ebiten.Image, error) {
 	path := filepath.Join(gamedataDir, "static", name)
 	f, err := os.Open(path)
 	if err != nil {
