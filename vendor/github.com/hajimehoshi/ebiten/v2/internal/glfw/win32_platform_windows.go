@@ -40,6 +40,10 @@ type platformWindowState struct {
 
 	// The last received high surrogate when decoding pairs of UTF-16 messages
 	highSurrogate uint16
+
+	// directManipulation receives gestures on a precision touchpad. This is nil when Direct
+	// Manipulation is not available.
+	directManipulation *directManipulation
 }
 
 type platformMonitorState struct {
@@ -66,7 +70,7 @@ type platformLibraryWindowState struct {
 	scancodes                [KeyLast + 1]int
 	keynames                 [KeyLast + 1]string
 
-	// restoreCursorPosX and restoreCursorPosY indicates where to place the cursor when re-enabled
+	// restoreCursorPosX and restoreCursorPosY indicate where to place the cursor when re-enabled
 	restoreCursorPosX float64
 	restoreCursorPosY float64
 
@@ -76,7 +80,7 @@ type platformLibraryWindowState struct {
 	capturedCursorWindow *Window
 	rawInput             []byte
 	mouseTrailSize       uint32
-	// isRemoteSession indicates if the process was started behind Remote Destop
+	// isRemoteSession indicates if the process was started behind Remote Desktop
 	isRemoteSession bool
 	// blankCursor is an invisible cursor, needed for special cases (see WM_INPUT handler)
 	blankCursor _HCURSOR

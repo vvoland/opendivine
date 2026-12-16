@@ -314,13 +314,13 @@ func updateUnicodeDataNS() error {
 
 	_glfw.platformWindow.inputSource = _glfw.platformWindow.tis.CopyCurrentKeyboardLayoutInputSource()
 	if _glfw.platformWindow.inputSource == 0 {
-		return fmt.Errorf("glfw: failed to retrieve keyboard layout input source: %w", PlatformError)
+		return fmt.Errorf("%w: failed to retrieve keyboard layout input source", ErrPlatform)
 	}
 
 	_glfw.platformWindow.unicodeData = _glfw.platformWindow.tis.GetInputSourceProperty(
 		_glfw.platformWindow.inputSource, _glfw.platformWindow.tis.kPropertyUnicodeKeyLayoutData)
 	if _glfw.platformWindow.unicodeData == 0 {
-		return fmt.Errorf("glfw: failed to retrieve keyboard layout Unicode data: %w", PlatformError)
+		return fmt.Errorf("%w: failed to retrieve keyboard layout Unicode data", ErrPlatform)
 	}
 
 	return nil
@@ -336,19 +336,25 @@ func initializeTIS() error {
 	}
 
 	bundleID := cfString("com.apple.HIToolbox")
+	if bundleID == 0 {
+		return fmt.Errorf("%w: failed to create a CFString", ErrPlatform)
+	}
 	defer cfRelease(bundleID)
 
 	bundle := cfBundleGetBundleWithIdentifier(bundleID)
 	if bundle == 0 {
-		return fmt.Errorf("glfw: failed to load HIToolbox.framework: %w", PlatformError)
+		return fmt.Errorf("%w: failed to load HIToolbox.framework", ErrPlatform)
 	}
 
 	// Load TISCopyCurrentKeyboardLayoutInputSource
 	fnName1 := cfString("TISCopyCurrentKeyboardLayoutInputSource")
+	if fnName1 == 0 {
+		return fmt.Errorf("%w: failed to create a CFString", ErrPlatform)
+	}
 	defer cfRelease(fnName1)
 	ptr1 := cfBundleGetFunctionPointerForName(bundle, fnName1)
 	if ptr1 == 0 {
-		return fmt.Errorf("glfw: failed to load TIS API symbols: %w", PlatformError)
+		return fmt.Errorf("%w: failed to load TIS API symbols", ErrPlatform)
 	}
 	_glfw.platformWindow.tis.CopyCurrentKeyboardLayoutInputSource = func() uintptr {
 		r, _, _ := purego.SyscallN(ptr1)
@@ -357,10 +363,13 @@ func initializeTIS() error {
 
 	// Load TISGetInputSourceProperty
 	fnName2 := cfString("TISGetInputSourceProperty")
+	if fnName2 == 0 {
+		return fmt.Errorf("%w: failed to create a CFString", ErrPlatform)
+	}
 	defer cfRelease(fnName2)
 	ptr2 := cfBundleGetFunctionPointerForName(bundle, fnName2)
 	if ptr2 == 0 {
-		return fmt.Errorf("glfw: failed to load TIS API symbols: %w", PlatformError)
+		return fmt.Errorf("%w: failed to load TIS API symbols", ErrPlatform)
 	}
 	_glfw.platformWindow.tis.GetInputSourceProperty = func(inputSource uintptr, propertyKey uintptr) uintptr {
 		r, _, _ := purego.SyscallN(ptr2, inputSource, propertyKey)
@@ -369,10 +378,13 @@ func initializeTIS() error {
 
 	// Load LMGetKbdType
 	fnName3 := cfString("LMGetKbdType")
+	if fnName3 == 0 {
+		return fmt.Errorf("%w: failed to create a CFString", ErrPlatform)
+	}
 	defer cfRelease(fnName3)
 	ptr3 := cfBundleGetFunctionPointerForName(bundle, fnName3)
 	if ptr3 == 0 {
-		return fmt.Errorf("glfw: failed to load TIS API symbols: %w", PlatformError)
+		return fmt.Errorf("%w: failed to load TIS API symbols", ErrPlatform)
 	}
 	_glfw.platformWindow.tis.GetKbdType = func() uint8 {
 		r, _, _ := purego.SyscallN(ptr3)
@@ -395,10 +407,13 @@ func initializeTIS() error {
 
 	// Load kTISPropertyUnicodeKeyLayoutData string constant
 	dataName := cfString("kTISPropertyUnicodeKeyLayoutData")
+	if dataName == 0 {
+		return fmt.Errorf("%w: failed to create a CFString", ErrPlatform)
+	}
 	defer cfRelease(dataName)
 	dataPtr := cfBundleGetDataPointerForName(bundle, dataName)
 	if dataPtr == 0 {
-		return fmt.Errorf("glfw: failed to load TIS API symbols: %w", PlatformError)
+		return fmt.Errorf("%w: failed to load TIS API symbols", ErrPlatform)
 	}
 	_glfw.platformWindow.tis.kPropertyUnicodeKeyLayoutData = *(*uintptr)(unsafe.Pointer(dataPtr))
 
@@ -411,8 +426,27 @@ var (
 	class_GLFWApplicationDelegate objc.Class
 )
 
+// checkWindowServerAccess returns an error if the process is denied access to the window server.
+func checkWindowServerAccess() error {
+	// Without access, the application never finishes launching and NSApplication's run blocks forever.
+	// The service name is undocumented, so only a definite denial is an error.
+	// Any other failure, such as an unknown service, is left to AppKit.
+	var port uint32
+	switch bootstrapLookUp(*bootstrapPort, "com.apple.windowserver.active", &port) {
+	case _KERN_SUCCESS:
+		machPortDeallocate(*machTaskSelf, port)
+	case _BOOTSTRAP_NOT_PRIVILEGED:
+		return fmt.Errorf("%w: access to the window server is denied", ErrPlatform)
+	}
+	return nil
+}
+
 // platformInit performs the full macOS platform initialization.
 func platformInit() error {
+	if err := checkWindowServerAccess(); err != nil {
+		return err
+	}
+
 	pool := cocoa.NSAutoreleasePool_new()
 	defer pool.Release()
 
@@ -427,7 +461,9 @@ func platformInit() error {
 			{
 				Cmd: sel_selectedKeyboardInputSourceChanged,
 				Fn: func(_ objc.ID, _ objc.SEL, _ objc.ID) {
-					_ = updateUnicodeDataNS()
+					if err := updateUnicodeDataNS(); err != nil {
+						_glfw.errors = append(_glfw.errors, err)
+					}
 				},
 			},
 		},
@@ -471,7 +507,9 @@ func platformInit() error {
 							window.context.platform.object.Send(objc.RegisterName("update"))
 						}
 					}
-					_ = pollMonitorsNS()
+					if err := pollMonitorsNS(); err != nil {
+						_glfw.errors = append(_glfw.errors, err)
+					}
 				},
 			},
 			{
@@ -563,7 +601,7 @@ func platformInit() error {
 	// Create a CGEventSource for synthesized events.
 	_glfw.platformWindow.eventSource = cgEventSourceCreate(_kCGEventSourceStateHIDSystemState)
 	if _glfw.platformWindow.eventSource == 0 {
-		return fmt.Errorf("glfw: failed to create CGEventSource: %w", PlatformError)
+		return fmt.Errorf("%w: failed to create CGEventSource", ErrPlatform)
 	}
 
 	// Set the suppression interval to zero so that synthesized events
@@ -582,9 +620,6 @@ func platformInit() error {
 	if err := updateUnicodeDataNS(); err != nil {
 		return err
 	}
-
-	// Initialize the high-resolution timer.
-	initTimerNS()
 
 	// Detect and register connected monitors.
 	if err := pollMonitorsNS(); err != nil {

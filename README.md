@@ -41,7 +41,13 @@ OpenDivine looks for the install at `-gamedata <path>`, then `$OPENDIVINE_GAMEDA
 
 On failure it prints every path it tried.
 
-Useful flags: `-class {surm,surf,warm,warf,wizm,wizf}`, `-posx`, `-posy`, `-zoom`, `-region`.
+Choose **New Game** and click a hero or use Left/Right to select one.
+Use Up/Down to cycle portraits, type to replace the default name, and use the bottom arrows to set difficulty.
+Press Enter to start or Esc to return to the menu.
+
+Use `-skipmenu` to start directly in the world.
+For direct starts and screenshots, `-class` accepts `surm`, `surf`, `warm`, `warf`, `wizm`, or `wizf`.
+Other useful flags: `-posx`, `-posy`, `-zoom`, `-region`.
 
 ### Development shell
 

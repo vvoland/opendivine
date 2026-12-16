@@ -16,6 +16,7 @@ package vector
 
 import (
 	"image"
+	"image/color"
 	"math"
 	"slices"
 
@@ -93,9 +94,9 @@ func (a *atlas) setPaths(dstBounds image.Rectangle, paths []*Path, bounds []imag
 	w, h := dstBounds.Dx(), dstBounds.Dy()
 	// For antialiasing, doubled regions in the X direction are used.
 	if antialias {
-		w *= 2
+		w = 2 * roundUp16(w)
 	}
-	// Use 2^n - 1, as a region in internal/atlas has 1px padding.
+	// Keep the size below 2^12 (4096), as a region in internal/atlas has 1px padding.
 	maxImageSize := max(4093, w, h)
 
 	// Pack the regions into an atlas with a very simple algorithm:
@@ -122,13 +123,13 @@ func (a *atlas) setPaths(dstBounds image.Rectangle, paths []*Path, bounds []imag
 				// Try the next row.
 				currentPosition.X = 0
 				currentPosition.Y += currentRowHeight
+				// The regions are sorted by height in descending order, so the first region of a row
+				// has the largest height of the row.
+				currentRowHeight = s.Y
 				if currentPosition.Y+s.Y > maxImageSize {
 					atlasImageIndex++
 					a.atlasSizes = append(a.atlasSizes, image.Point{})
 					currentPosition.Y = 0
-					currentRowHeight = s.Y
-				} else {
-					currentRowHeight = max(currentRowHeight, s.Y)
 				}
 			}
 			a.atlasRegions[i].imageIndex = atlasImageIndex
@@ -145,6 +146,11 @@ func (a *atlas) setPaths(dstBounds image.Rectangle, paths []*Path, bounds []imag
 		atlasImageCount = atlasImageIndex + 1
 	}
 
+	// Release images that are no longer used before shortening the slice.
+	for i := atlasImageCount; i < len(a.atlasImages); i++ {
+		a.atlasImages[i].Deallocate()
+		a.atlasImages[i] = nil
+	}
 	a.atlasImages = slices.Grow(a.atlasImages, atlasImageCount)[:atlasImageCount]
 	for i := range a.atlasImages {
 		s := a.atlasSizes[i]
@@ -157,25 +163,39 @@ func (a *atlas) setPaths(dstBounds image.Rectangle, paths []*Path, bounds []imag
 				a.atlasImages[i] = nil
 			}
 		}
-		if a.atlasImages[i] != nil {
-			a.atlasImages[i].Clear()
-		} else {
+		if a.atlasImages[i] == nil {
 			// Extend the bounds a little bit by roundUpAtlasSize to avoid creating an image too often.
 			w := min(maxImageSize, max(roundUpAtlasSize(s.X), origWidth))
 			h := min(maxImageSize, max(roundUpAtlasSize(s.Y), origHeight))
 			a.atlasImages[i] = ebiten.NewImage(w, h)
 		}
+		// Every region packed into this image lies in (0, 0)-(s.X, s.Y),
+		// so pixels outside it are never read in this pass.
+		// Every sample starts with the winding number zero.
+		sub := a.atlasImages[i].RecyclableSubImage(image.Rect(0, 0, s.X, s.Y))
+		sub.Fill(color.RGBA{R: stencilBias, G: stencilBias, B: stencilBias, A: stencilBias})
+		sub.Recycle()
 	}
 }
 
 func (a *atlas) stencilBufferImageAt(i int, antialias bool, antialiasIndex int) *ebiten.Image {
+	img, region := a.stencilBufferRegionAt(i, antialias, antialiasIndex)
+	if img == nil {
+		return nil
+	}
+	return img.SubImage(region).(*ebiten.Image)
+}
+
+// stencilBufferRegionAt returns the atlas image holding the i-th path's stencil buffer image and the bounds of
+// the stencil buffer image on it. stencilBufferRegionAt returns nil if the path has no stencil buffer.
+func (a *atlas) stencilBufferRegionAt(i int, antialias bool, antialiasIndex int) (*ebiten.Image, image.Rectangle) {
 	idx, ok := a.pathIndexToAtlasRegionIndex[i]
 	if !ok {
-		return nil
+		return nil, image.Rectangle{}
 	}
 	ar := a.atlasRegions[idx]
 	if ar.imageBounds.Empty() {
-		return nil
+		return nil, image.Rectangle{}
 	}
 
 	atlas := a.atlasImages[ar.imageIndex]
@@ -196,7 +216,12 @@ func (a *atlas) stencilBufferImageAt(i int, antialias bool, antialiasIndex int) 
 			panic("not reached")
 		}
 	}
-	return atlas.SubImage(b).(*ebiten.Image)
+	b = b.Intersect(atlas.Bounds())
+	// Need to check Empty explicitly as SubImage does.
+	if b.Empty() {
+		b = image.Rectangle{}
+	}
+	return atlas, b
 }
 
 func (a *atlas) pathRenderingPositionAt(i int) image.Point {

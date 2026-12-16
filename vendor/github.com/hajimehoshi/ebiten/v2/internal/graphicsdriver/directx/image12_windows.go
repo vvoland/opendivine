@@ -16,7 +16,6 @@ package directx
 
 import (
 	"errors"
-	"image"
 	"unsafe"
 
 	"github.com/hajimehoshi/ebiten/v2/internal/graphics"
@@ -42,7 +41,7 @@ func (i *image12) ID() graphicsdriver.ImageID {
 }
 
 func (i *image12) Dispose() {
-	// Dipose the images later as this image might still be used.
+	// Dispose the image later as this image might still be used.
 	i.graphics.removeImage(i)
 }
 
@@ -58,127 +57,44 @@ func (i *image12) disposeImpl() {
 	}
 }
 
-func (i *image12) ReadPixels(args []graphicsdriver.PixelsArgs) error {
-	if i.screen {
-		return errors.New("directx: ReadPixels cannot be called on the screen")
-	}
-
-	if err := i.graphics.flushCommandList(i.graphics.drawCommandList); err != nil {
-		return err
-	}
-
-	var unionRegion image.Rectangle
-	for _, a := range args {
-		unionRegion = unionRegion.Union(a.Region)
-	}
-
-	desc := _D3D12_RESOURCE_DESC{
-		Dimension:        _D3D12_RESOURCE_DIMENSION_TEXTURE2D,
-		Alignment:        0,
-		Width:            uint64(unionRegion.Dx()),
-		Height:           uint32(unionRegion.Dy()),
-		DepthOrArraySize: 1,
-		MipLevels:        0,
-		Format:           _DXGI_FORMAT_R8G8B8A8_UNORM,
-		SampleDesc: _DXGI_SAMPLE_DESC{
-			Count:   1,
-			Quality: 0,
-		},
-		Layout: _D3D12_TEXTURE_LAYOUT_UNKNOWN,
-		Flags:  _D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET,
-	}
-	layouts, _, _, totalBytes := i.graphics.device.GetCopyableFootprints(&desc, 0, 1, 0)
-	readingStagingBuffer, err := createBuffer(i.graphics.device, totalBytes, _D3D12_HEAP_TYPE_READBACK)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		readingStagingBuffer.Release()
-	}()
-
-	if rb, ok := i.transiteState(_D3D12_RESOURCE_STATE_COPY_SOURCE); ok {
-		i.graphics.copyCommandList.ResourceBarrier([]_D3D12_RESOURCE_BARRIER_Transition{rb})
-	}
-
-	m, err := readingStagingBuffer.Map(0, &_D3D12_RANGE{Begin: 0, End: 0})
-	if err != nil {
-		return err
-	}
-
-	dst := _D3D12_TEXTURE_COPY_LOCATION_PlacedFootPrint{
-		pResource:       readingStagingBuffer,
-		Type:            _D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
-		PlacedFootprint: layouts,
-	}
-	src := _D3D12_TEXTURE_COPY_LOCATION_SubresourceIndex{
-		pResource:        i.texture,
-		Type:             _D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
-		SubresourceIndex: 0,
-	}
-	i.graphics.needFlushCopyCommandList = true
-	i.graphics.copyCommandList.CopyTextureRegion_PlacedFootPrint_SubresourceIndex(
-		&dst, 0, 0, 0, &src, &_D3D12_BOX{
-			left:   uint32(unionRegion.Min.X),
-			top:    uint32(unionRegion.Min.Y),
-			front:  0,
-			right:  uint32(unionRegion.Max.X),
-			bottom: uint32(unionRegion.Max.Y),
-			back:   1,
-		})
-
-	if err := i.graphics.flushCommandList(i.graphics.copyCommandList); err != nil {
-		return err
-	}
-
-	stride := int(layouts.Footprint.RowPitch)
-	srcPix := unsafe.Slice((*byte)(unsafe.Pointer(m)), totalBytes)
-	for _, a := range args {
-		w := a.Region.Dx()
-		if unionRegion == a.Region && stride == 4*w {
-			copy(a.Pixels, srcPix)
-			continue
-		}
-		offset := 4*(a.Region.Min.X-unionRegion.Min.X) + stride*(a.Region.Min.Y-unionRegion.Min.Y)
-		for j := 0; j < a.Region.Dy(); j++ {
-			copy(a.Pixels[j*w*4:(j+1)*w*4], srcPix[offset+j*stride:])
-		}
-	}
-
-	readingStagingBuffer.Unmap(0, nil)
-
-	return nil
-}
-
 func (i *image12) WritePixels(args []graphicsdriver.PixelsArgs) error {
 	if i.screen {
 		return errors.New("directx: WritePixels cannot be called on the screen")
 	}
 
-	if err := i.graphics.flushCommandList(i.graphics.drawCommandList); err != nil {
+	// Submit earlier draws without resetting their allocator or waiting for the GPU.
+	// Both lists are DIRECT lists on one queue, so submission order is execution order.
+	if err := i.graphics.submitCommandList(i.graphics.drawCommandList); err != nil {
 		return err
 	}
 
-	var region image.Rectangle
+	// Place each region's pixels in its own footprint in one staging buffer, so that the buffer size is the
+	// total size of the regions regardless of how far apart the regions are.
+	layouts := make([]_D3D12_PLACED_SUBRESOURCE_FOOTPRINT, 0, len(args))
+	var totalBytes uint64
 	for _, a := range args {
-		region = region.Union(a.Region)
+		desc := _D3D12_RESOURCE_DESC{
+			Dimension:        _D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+			Alignment:        0,
+			Width:            uint64(a.Region.Dx()),
+			Height:           uint32(a.Region.Dy()),
+			DepthOrArraySize: 1,
+			MipLevels:        1,
+			Format:           _DXGI_FORMAT_R8G8B8A8_UNORM,
+			SampleDesc: _DXGI_SAMPLE_DESC{
+				Count:   1,
+				Quality: 0,
+			},
+			Layout: _D3D12_TEXTURE_LAYOUT_UNKNOWN,
+			Flags:  _D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET,
+		}
+		// A placed footprint must start at a multiple of the placement alignment.
+		offset := (totalBytes + _D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT - 1) &^ (_D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT - 1)
+		layout, _, _, n := i.graphics.device.GetCopyableFootprints(&desc, 0, 1, offset)
+		layouts = append(layouts, layout)
+		totalBytes = layout.Offset + n
 	}
 
-	desc := _D3D12_RESOURCE_DESC{
-		Dimension:        _D3D12_RESOURCE_DIMENSION_TEXTURE2D,
-		Alignment:        0,
-		Width:            uint64(region.Dx()),
-		Height:           uint32(region.Dy()),
-		DepthOrArraySize: 1,
-		MipLevels:        0,
-		Format:           _DXGI_FORMAT_R8G8B8A8_UNORM,
-		SampleDesc: _DXGI_SAMPLE_DESC{
-			Count:   1,
-			Quality: 0,
-		},
-		Layout: _D3D12_TEXTURE_LAYOUT_UNKNOWN,
-		Flags:  _D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET,
-	}
-	layouts, _, _, totalBytes := i.graphics.device.GetCopyableFootprints(&desc, 0, 1, 0)
 	uploadingStagingBuffer, err := createBuffer(i.graphics.device, totalBytes, _D3D12_HEAP_TYPE_UPLOAD)
 	if err != nil {
 		return err
@@ -197,30 +113,32 @@ func (i *image12) WritePixels(args []graphicsdriver.PixelsArgs) error {
 	i.graphics.needFlushCopyCommandList = true
 
 	srcBytes := unsafe.Slice((*byte)(unsafe.Pointer(m)), totalBytes)
-	for _, a := range args {
-		for j := 0; j < a.Region.Dy(); j++ {
-			copy(srcBytes[((a.Region.Min.Y-region.Min.Y)+j)*int(layouts.Footprint.RowPitch)+(a.Region.Min.X-region.Min.X)*4:], a.Pixels[j*a.Region.Dx()*4:(j+1)*a.Region.Dx()*4])
+	for idx, a := range args {
+		layout := layouts[idx]
+		w := 4 * a.Region.Dx()
+		for j := range a.Region.Dy() {
+			copy(srcBytes[layout.Offset+uint64(j)*uint64(layout.Footprint.RowPitch):], a.Pixels[j*w:(j+1)*w])
 		}
 	}
 
-	for _, a := range args {
+	for idx, a := range args {
 		dst := _D3D12_TEXTURE_COPY_LOCATION_SubresourceIndex{
 			pResource:        i.texture,
 			Type:             _D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
 			SubresourceIndex: 0,
 		}
-		src := _D3D12_TEXTURE_COPY_LOCATION_PlacedFootPrint{
+		src := _D3D12_TEXTURE_COPY_LOCATION_PlacedFootprint{
 			pResource:       uploadingStagingBuffer,
 			Type:            _D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
-			PlacedFootprint: layouts,
+			PlacedFootprint: layouts[idx],
 		}
-		i.graphics.copyCommandList.CopyTextureRegion_SubresourceIndex_PlacedFootPrint(
+		i.graphics.copyCommandList.CopyTextureRegion_SubresourceIndex_PlacedFootprint(
 			&dst, uint32(a.Region.Min.X), uint32(a.Region.Min.Y), 0, &src, &_D3D12_BOX{
-				left:   uint32(a.Region.Min.X - region.Min.X),
-				top:    uint32(a.Region.Min.Y - region.Min.Y),
+				left:   0,
+				top:    0,
 				front:  0,
-				right:  uint32(a.Region.Max.X - region.Min.X),
-				bottom: uint32(a.Region.Max.Y - region.Min.Y),
+				right:  uint32(a.Region.Dx()),
+				bottom: uint32(a.Region.Dy()),
 				back:   1,
 			})
 	}
@@ -289,7 +207,7 @@ func (i *image12) setAsRenderTarget(drawCommandList *_ID3D12GraphicsCommandList,
 			return err
 		}
 		rtv.Offset(int32(i.graphics.backBufferIndex), i.graphics.rtvDescriptorSize)
-		drawCommandList.OMSetRenderTargets([]_D3D12_CPU_DESCRIPTOR_HANDLE{rtv}, false, nil)
+		drawCommandList.OMSetRenderTargets([]_D3D12_CPU_DESCRIPTOR_HANDLE{rtv}, false)
 		return nil
 	}
 
@@ -298,7 +216,7 @@ func (i *image12) setAsRenderTarget(drawCommandList *_ID3D12GraphicsCommandList,
 		return err
 	}
 
-	drawCommandList.OMSetRenderTargets([]_D3D12_CPU_DESCRIPTOR_HANDLE{rtv}, false, nil)
+	drawCommandList.OMSetRenderTargets([]_D3D12_CPU_DESCRIPTOR_HANDLE{rtv}, false)
 	return nil
 }
 

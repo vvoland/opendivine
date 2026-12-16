@@ -17,17 +17,20 @@
 package gamepad
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"time"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
 
 	"github.com/hajimehoshi/ebiten/v2/internal/gamepaddb"
+	"github.com/hajimehoshi/ebiten/v2/internal/mathutil"
 )
 
 const dirName = "/dev/input"
@@ -38,16 +41,32 @@ func isBitSet(s []byte, bit int) bool {
 	return s[bit/8]&(1<<(bit%8)) != 0
 }
 
+// openDevice opens path, retrying on EINTR.
+func openDevice(path string, flags int) (int, error) {
+	for {
+		fd, err := unix.Open(path, flags, 0)
+		if err != unix.EINTR {
+			return fd, err
+		}
+	}
+}
+
+// isDisconnectError reports whether err indicates that the device was removed.
+func isDisconnectError(err error) bool {
+	// Some drivers report EIO instead of ENODEV on removal.
+	return errors.Is(err, unix.ENODEV) || errors.Is(err, unix.EIO)
+}
+
 type nativeGamepadsImpl struct {
-	inotify int
-	watch   int
+	inotifyPlus1 int
+	watch        int
 }
 
 func newNativeGamepadsImpl() nativeGamepads {
 	return &nativeGamepadsImpl{}
 }
 
-func (g *nativeGamepadsImpl) init(gamepads *gamepads) error {
+func (g *nativeGamepadsImpl) init(gamepads *gamepads) (err error) {
 	// Check the existence of the directory `dirName`.
 	var stat unix.Stat_t
 	if err := unix.Stat(dirName, &stat); err != nil {
@@ -64,26 +83,34 @@ func (g *nativeGamepadsImpl) init(gamepads *gamepads) error {
 		return nil
 	}
 
-	inotify, err := unix.InotifyInit1(unix.IN_NONBLOCK | unix.IN_CLOEXEC)
-	if err != nil {
-		return fmt.Errorf("gamepad: InotifyInit1 failed: %w", err)
-	}
-	g.inotify = inotify
+	// Another program of the same user can exhaust the inotify limits (#3304). That only costs
+	// hotplug detection, so it is not fatal here, and GLFW ignores the same errors.
+	if inotify, err := unix.InotifyInit1(unix.IN_NONBLOCK | unix.IN_CLOEXEC); err == nil {
+		g.inotifyPlus1 = inotify + 1
 
-	if g.inotify > 0 {
 		// Register for IN_ATTRIB to get notified when udev is done.
 		// This works well in practice but the true way is libudev.
-		watch, err := unix.InotifyAddWatch(g.inotify, dirName, unix.IN_CREATE|unix.IN_ATTRIB|unix.IN_DELETE)
-		if err != nil {
-			return fmt.Errorf("gamepad: InotifyAddWatch failed: %w", err)
+		if watch, err := unix.InotifyAddWatch(g.inotifyPlus1-1, dirName, unix.IN_CREATE|unix.IN_ATTRIB|unix.IN_DELETE); err == nil {
+			g.watch = watch
+		} else {
+			_ = unix.Close(g.inotifyPlus1 - 1)
+			g.inotifyPlus1 = 0
 		}
-		g.watch = watch
 	}
+	defer func() {
+		if err != nil && g.inotifyPlus1 != 0 {
+			_ = unix.Close(g.inotifyPlus1 - 1)
+			g.inotifyPlus1 = 0
+		}
+	}()
 
 	ents, err := os.ReadDir(dirName)
 	if err != nil {
-		return fmt.Errorf("gamepad: ReadDir(%s) failed: %w", dirName, err)
+		// Directory enumeration can fail even when Stat succeeds.
+		// Keep any active inotify watch for later gamepad detection.
+		return nil
 	}
+	var opened []*Gamepad
 	for _, ent := range ents {
 		if ent.IsDir() {
 			continue
@@ -91,74 +118,89 @@ func (g *nativeGamepadsImpl) init(gamepads *gamepads) error {
 		if !reEvent.MatchString(ent.Name()) {
 			continue
 		}
-		if err := g.openGamepad(gamepads, filepath.Join(dirName, ent.Name())); err != nil {
+		gp, err := g.openEventNode(gamepads, filepath.Join(dirName, ent.Name()))
+		if err != nil {
 			return err
 		}
+		if gp != nil {
+			opened = append(opened, gp)
+		}
 	}
+
+	// A gamepad's touch surface node may have been seen, and closed, before the gamepad node.
+	g.openTouchSurfaces(gamepads, opened)
 
 	return nil
 }
 
-func (*nativeGamepadsImpl) openGamepad(gamepads *gamepads, path string) (err error) {
-	if gamepads.find(func(gamepad *Gamepad) bool {
-		return gamepad.native.(*nativeGamepadImpl).path == path
-	}) != nil {
-		return nil
+// isOpen reports whether the node at path is already open as a gamepad or as the touch surface of a
+// gamepad.
+func (g *nativeGamepadsImpl) isOpen(gamepads *gamepads, path string) bool {
+	return gamepads.find(func(gamepad *Gamepad) bool {
+		n := gamepad.native.(*nativeGamepadImpl)
+		return n.path == path || (n.touch != nil && n.touch.path == path)
+	}) != nil
+}
+
+// openEventNode opens the event node at path and, by what it is, adds it as a gamepad, attaches it
+// as the touch surface of its gamepad, or closes it again. It returns the gamepad the node is
+// opened for, or nil if the node is already open or is not kept.
+func (g *nativeGamepadsImpl) openEventNode(gamepads *gamepads, path string) (*Gamepad, error) {
+	if g.isOpen(gamepads, path) {
+		return nil, nil
 	}
 
 	// Rumble requires write access to upload and play force feedback effects.
 	// Fall back to read-only when write access is not permitted: the gamepad
 	// still works, without rumble.
 	writable := true
-	fd, err := unix.Open(path, unix.O_RDWR|unix.O_NONBLOCK, 0)
+	fd, err := openDevice(path, unix.O_RDWR|unix.O_NONBLOCK|unix.O_CLOEXEC)
 	if err == unix.EACCES || err == unix.EPERM {
 		writable = false
-		fd, err = unix.Open(path, unix.O_RDONLY|unix.O_NONBLOCK, 0)
+		fd, err = openDevice(path, unix.O_RDONLY|unix.O_NONBLOCK|unix.O_CLOEXEC)
 	}
 	if err != nil {
 		if err == unix.EACCES {
-			return nil
+			return nil, nil
 		}
 		// This happens with the Snap sandbox.
 		if err == unix.EPERM {
-			return nil
+			return nil, nil
 		}
 		// This happens just after a disconnection.
 		if err == unix.ENOENT {
-			return nil
+			return nil, nil
 		}
-		return fmt.Errorf("gamepad: Open failed: %w", err)
+		return nil, fmt.Errorf("gamepad: Open failed: %w", err)
 	}
+	owned := true
 	defer func() {
-		if err != nil {
+		if owned {
 			_ = unix.Close(fd)
 		}
 	}()
 
-	evBits := make([]byte, (unix.EV_CNT+7)/8)
-	keyBits := make([]byte, (_KEY_CNT+7)/8)
-	absBits := make([]byte, (_ABS_CNT+7)/8)
-	var id input_id
-	if err := ioctl(fd, _EVIOCGBIT(0, uint(len(evBits))), unsafe.Pointer(&evBits[0])); err != nil {
-		return fmt.Errorf("gamepad: ioctl for evBits failed: %w", err)
-	}
-	if err := ioctl(fd, _EVIOCGBIT(unix.EV_KEY, uint(len(keyBits))), unsafe.Pointer(&keyBits[0])); err != nil {
-		return fmt.Errorf("gamepad: ioctl for keyBits failed: %w", err)
-	}
-	if err := ioctl(fd, _EVIOCGBIT(unix.EV_ABS, uint(len(absBits))), unsafe.Pointer(&absBits[0])); err != nil {
-		return fmt.Errorf("gamepad: ioctl for absBits failed: %w", err)
-	}
-	if err := ioctl(fd, _EVIOCGID(), unsafe.Pointer(&id)); err != nil {
-		return fmt.Errorf("gamepad: ioctl for an ID failed: %w", err)
-	}
-
-	if !isBitSet(evBits, unix.EV_ABS) {
-		if err := unix.Close(fd); err != nil {
-			return err
+	// The device can be removed between the open and the ioctls below. Such a
+	// device is skipped; the deferred Close releases the fd.
+	info, err := readEvdevInfo(fd)
+	if err != nil {
+		if isDisconnectError(err) {
+			return nil, nil
 		}
-
-		return nil
+		return nil, err
 	}
+	if info.kind == evdevKindOther {
+		owned = false
+		return nil, unix.Close(fd)
+	}
+	if info.kind == evdevKindTouchSurface {
+		gp := attachTouch(gamepads, fd, path, info)
+		if gp != nil {
+			owned = false
+		}
+		return gp, nil
+	}
+	id := info.id
 
 	cname := make([]byte, 256)
 	name := "Unknown"
@@ -167,25 +209,10 @@ func (*nativeGamepadsImpl) openGamepad(gamepads *gamepads, path string) (err err
 		name = unix.ByteSliceToString(cname)
 	}
 
-	var sdlID string
-	if id.vendor != 0 && id.product != 0 && id.version != 0 {
-		sdlID = fmt.Sprintf("%02x%02x0000%02x%02x0000%02x%02x0000%02x%02x0000",
-			byte(id.bustype), byte(id.bustype>>8),
-			byte(id.vendor), byte(id.vendor>>8),
-			byte(id.product), byte(id.product>>8),
-			byte(id.version), byte(id.version>>8))
-	} else {
-		bs := []byte(name)
-		if len(bs) < 12 {
-			bs = append(bs, make([]byte, 12-len(bs))...)
-		}
-		sdlID = fmt.Sprintf("%02x%02x0000%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x",
-			byte(id.bustype), byte(id.bustype>>8),
-			bs[0], bs[1], bs[2], bs[3], bs[4], bs[5], bs[6], bs[7], bs[8], bs[9], bs[10], bs[11])
-	}
+	sdlID := newSDLID(id, name)
 
 	supportsRumble := false
-	if writable && isBitSet(evBits, unix.EV_FF) {
+	if writable && isBitSet(info.evBits, unix.EV_FF) {
 		ffBits := make([]byte, (_FF_CNT+7)/8)
 		if err := ioctl(fd, _EVIOCGBIT(unix.EV_FF, uint(len(ffBits))), unsafe.Pointer(&ffBits[0])); err == nil {
 			supportsRumble = isBitSet(ffBits, _FF_RUMBLE)
@@ -194,15 +221,12 @@ func (*nativeGamepadsImpl) openGamepad(gamepads *gamepads, path string) (err err
 
 	n := &nativeGamepadImpl{
 		path:           path,
-		fd:             fd,
+		fdPlus1:        fd + 1,
+		uniq:           info.uniq,
+		id:             id,
 		supportsRumble: supportsRumble,
 		effectID:       -1,
 	}
-	gp := gamepads.add(name, sdlID)
-	gp.native = n
-	runtime.AddCleanup(gp, func(n *nativeGamepadImpl) {
-		n.close()
-	}, n)
 
 	var axisCount int
 	var buttonCount int
@@ -214,27 +238,37 @@ func (*nativeGamepadsImpl) openGamepad(gamepads *gamepads, path string) (err err
 		n.absMap[i] = -1
 	}
 	for code := _BTN_MISC; code < _KEY_CNT; code++ {
-		if !isBitSet(keyBits, code) {
+		if !isBitSet(info.keyBits, code) {
 			continue
 		}
 		n.keyMap[code-_BTN_MISC] = buttonCount
 		buttonCount++
 	}
-	for code := 0; code < _ABS_CNT; code++ {
-		if !isBitSet(absBits, code) {
+	for code := range _ABS_CNT {
+		if !isBitSet(info.absBits, code) {
 			continue
 		}
 		if code >= _ABS_HAT0X && code <= _ABS_HAT3Y {
-			// Write the hat index both for the X and the Y hat axis.
+			// Write the hat index for both the X and the Y hat axes.
 			// That way, the hat can be referenced using either axis, which is used by the code building hatMappingInput.
+			// An even (X) code claims its Y neighbor so that both share one hat index,
+			// and the iteration for that claimed Y code is skipped. A lone odd (Y) code
+			// gets its own index and must not overwrite or skip the following code.
+			if code%2 == 1 && isBitSet(info.absBits, code-1) {
+				continue
+			}
 			n.absMap[code] = hatCount
-			code++
-			n.absMap[code] = hatCount
+			if code%2 == 0 && code+1 <= _ABS_HAT3Y {
+				n.absMap[code+1] = hatCount
+			}
 			hatCount++
 			continue
 		}
-		if err := ioctl(n.fd, uint(_EVIOCGABS(uint(code))), unsafe.Pointer(&n.absInfo[code])); err != nil {
-			return fmt.Errorf("gamepad: ioctl for an abs at openGamepad failed: %w", err)
+		if err := ioctl(n.fdPlus1-1, uint(_EVIOCGABS(uint(code))), unsafe.Pointer(&n.absInfo[code])); err != nil {
+			if isDisconnectError(err) {
+				return nil, nil
+			}
+			return nil, fmt.Errorf("gamepad: ioctl for an abs at openEventNode failed: %w", err)
 		}
 		n.absMap[code] = axisCount
 		axisCount++
@@ -247,27 +281,187 @@ func (*nativeGamepadsImpl) openGamepad(gamepads *gamepads, path string) (err err
 	n.computeStandardLayout(id.vendor)
 
 	if err := n.pollAbsState(); err != nil {
-		return err
+		if isDisconnectError(err) {
+			return nil, nil
+		}
+		return nil, err
 	}
 
-	return nil
+	owned = false
+	gp := gamepads.add(name, sdlID)
+	gp.native = n
+	n.cleanup = runtime.AddCleanup(gp, func(n *nativeGamepadImpl) {
+		n.close()
+	}, n)
+
+	return gp, nil
+}
+
+// openTouchSurfaces opens the event nodes that are touch surfaces of open gamepads without one. It
+// does nothing unless such a gamepad is in opened.
+func (g *nativeGamepadsImpl) openTouchSurfaces(gamepads *gamepads, opened []*Gamepad) {
+	if gamepads.find(func(gamepad *Gamepad) bool {
+		n := gamepad.native.(*nativeGamepadImpl)
+		return n.uniq != "" && n.touch == nil && slices.Contains(opened, gamepad)
+	}) == nil {
+		return
+	}
+
+	ents, err := os.ReadDir(dirName)
+	if err != nil {
+		return
+	}
+	for _, ent := range ents {
+		if ent.IsDir() || !reEvent.MatchString(ent.Name()) {
+			continue
+		}
+		g.openTouchSurface(gamepads, filepath.Join(dirName, ent.Name()))
+	}
+}
+
+// openTouchSurface opens the event node at path if it is the touch surface of an open gamepad
+// without one. A node that fails to open is ignored, as the gamepad works without it.
+func (g *nativeGamepadsImpl) openTouchSurface(gamepads *gamepads, path string) {
+	if g.isOpen(gamepads, path) {
+		return
+	}
+	fd, err := openDevice(path, unix.O_RDONLY|unix.O_NONBLOCK|unix.O_CLOEXEC)
+	if err != nil {
+		return
+	}
+	info, err := readEvdevInfo(fd)
+	if err != nil || info.kind != evdevKindTouchSurface || attachTouch(gamepads, fd, path, info) == nil {
+		_ = unix.Close(fd)
+	}
+}
+
+// attachTouch makes the opened touch surface node at fd the touch surface of the open gamepad of
+// the same controller, and returns that gamepad, or nil if it does not attach the node. A touch
+// surface is used only as the touch surface of an open gamepad: one opened before its gamepad is
+// not kept, and is opened again with the gamepad. A node that fails to open is ignored, as the
+// gamepad works without it. The caller keeps ownership of fd if attachTouch returns nil.
+func attachTouch(gamepads *gamepads, fd int, path string, info evdevInfo) *Gamepad {
+	if info.uniq == "" {
+		return nil
+	}
+	gp := gamepads.find(func(gamepad *Gamepad) bool {
+		n := gamepad.native.(*nativeGamepadImpl)
+		return n.touch == nil && n.uniq == info.uniq && n.id.vendor == info.id.vendor && n.id.product == info.id.product
+	})
+	if gp == nil {
+		return nil
+	}
+	t, err := newTouchNode(fd, path)
+	if err != nil {
+		return nil
+	}
+	withNative(gp, func(n *nativeGamepadImpl) {
+		n.touch = t
+	})
+	return gp
+}
+
+// evdevInfo is what an event node reports about itself.
+type evdevInfo struct {
+	evBits  []byte
+	keyBits []byte
+	absBits []byte
+	id      input_id
+	kind    evdevKind
+
+	// uniq is the controller's address on the kernel drivers of interest, which ties a touch
+	// surface node to its gamepad node. Many devices have none. It is read only for a node whose
+	// kind is not evdevKindOther.
+	uniq string
+}
+
+// readEvdevInfo reads the capabilities, the ID, and the uniq string of the opened event node at fd,
+// and classifies it.
+func readEvdevInfo(fd int) (evdevInfo, error) {
+	info := evdevInfo{
+		evBits:  make([]byte, (unix.EV_CNT+7)/8),
+		keyBits: make([]byte, (_KEY_CNT+7)/8),
+		absBits: make([]byte, (_ABS_CNT+7)/8),
+	}
+	if err := ioctl(fd, _EVIOCGBIT(0, uint(len(info.evBits))), unsafe.Pointer(&info.evBits[0])); err != nil {
+		return evdevInfo{}, fmt.Errorf("gamepad: ioctl for evBits failed: %w", err)
+	}
+	if err := ioctl(fd, _EVIOCGBIT(unix.EV_KEY, uint(len(info.keyBits))), unsafe.Pointer(&info.keyBits[0])); err != nil {
+		return evdevInfo{}, fmt.Errorf("gamepad: ioctl for keyBits failed: %w", err)
+	}
+	if err := ioctl(fd, _EVIOCGBIT(unix.EV_ABS, uint(len(info.absBits))), unsafe.Pointer(&info.absBits[0])); err != nil {
+		return evdevInfo{}, fmt.Errorf("gamepad: ioctl for absBits failed: %w", err)
+	}
+	if err := ioctl(fd, _EVIOCGID(), unsafe.Pointer(&info.id)); err != nil {
+		return evdevInfo{}, fmt.Errorf("gamepad: ioctl for an ID failed: %w", err)
+	}
+	kind, err := classifyEvdev(info.evBits, info.keyBits, info.absBits, func() ([]byte, error) {
+		propBits := make([]byte, (_INPUT_PROP_CNT+7)/8)
+		if err := ioctl(fd, _EVIOCGPROP(uint(len(propBits))), unsafe.Pointer(&propBits[0])); err != nil {
+			return nil, fmt.Errorf("gamepad: ioctl for propBits failed: %w", err)
+		}
+		return propBits, nil
+	})
+	if err != nil {
+		return evdevInfo{}, err
+	}
+	info.kind = kind
+	if kind == evdevKindOther {
+		return info, nil
+	}
+
+	cuniq := make([]byte, 256)
+	if err := ioctl(fd, _EVIOCGUNIQ(uint(len(cuniq))), unsafe.Pointer(&cuniq[0])); err == nil {
+		info.uniq = unix.ByteSliceToString(cuniq)
+	}
+	return info, nil
+}
+
+// removeDevice drops the node at path, whichever of a gamepad or an attached touch surface it is
+// open as.
+func (g *nativeGamepadsImpl) removeDevice(gamepads *gamepads, path string) {
+	if gp := gamepads.find(func(gamepad *Gamepad) bool {
+		return gamepad.native.(*nativeGamepadImpl).path == path
+	}); gp != nil {
+		// Lock the gamepad so the close cannot race with a
+		// concurrent Vibrate using the file descriptor.
+		withNative(gp, func(n *nativeGamepadImpl) {
+			n.close()
+		})
+		gamepads.remove(func(gamepad *Gamepad) bool {
+			return gamepad == gp
+		})
+		return
+	}
+	if gp := gamepads.find(func(gamepad *Gamepad) bool {
+		n := gamepad.native.(*nativeGamepadImpl)
+		return n.touch != nil && n.touch.path == path
+	}); gp != nil {
+		withNative(gp, func(n *nativeGamepadImpl) {
+			n.touch.close()
+			n.touch = nil
+		})
+	}
 }
 
 func (g *nativeGamepadsImpl) update(gamepads *gamepads) error {
-	if g.inotify <= 0 {
+	if g.inotifyPlus1 == 0 {
 		return nil
 	}
 
 	buf := make([]byte, 16384)
-	n, err := unix.Read(g.inotify, buf[:])
+	n, err := unix.Read(g.inotifyPlus1-1, buf[:])
 	if err != nil {
-		if err == unix.EAGAIN {
+		// EINTR means the read was interrupted before any event arrived.
+		// Retry at the next update instead of reporting an error.
+		if err == unix.EAGAIN || err == unix.EINTR {
 			return nil
 		}
 		return fmt.Errorf("gamepad: Read failed: %w", err)
 	}
 	buf = buf[:n]
 
+	var opened []*Gamepad
 	for len(buf) > 0 {
 		e := unix.InotifyEvent{
 			Wd:     int32(buf[0]) | int32(buf[1])<<8 | int32(buf[2])<<16 | int32(buf[3])<<24,
@@ -279,7 +473,7 @@ func (g *nativeGamepadsImpl) update(gamepads *gamepads) error {
 			buf = buf[16:]
 			continue
 		}
-		name := unix.ByteSliceToString(buf[16 : 16+e.Len-1]) // len includes the null terminate.
+		name := unix.ByteSliceToString(buf[16 : 16+e.Len-1]) // len includes the null terminator.
 		buf = buf[16+e.Len:]
 		if !reEvent.MatchString(name) {
 			continue
@@ -287,34 +481,69 @@ func (g *nativeGamepadsImpl) update(gamepads *gamepads) error {
 
 		path := filepath.Join(dirName, name)
 		if e.Mask&(unix.IN_CREATE|unix.IN_ATTRIB) != 0 {
-			if err := g.openGamepad(gamepads, path); err != nil {
+			gp, err := g.openEventNode(gamepads, path)
+			if err != nil {
 				return err
+			}
+			if gp != nil {
+				opened = append(opened, gp)
 			}
 			continue
 		}
 		if e.Mask&unix.IN_DELETE != 0 {
-			if gp := gamepads.find(func(gamepad *Gamepad) bool {
-				return gamepad.native.(*nativeGamepadImpl).path == path
-			}); gp != nil {
-				// Lock the gamepad so the close cannot race with a
-				// concurrent Vibrate using the file descriptor.
-				withNative(gp, func(n *nativeGamepadImpl) {
-					n.close()
-				})
-				gamepads.remove(func(gamepad *Gamepad) bool {
-					return gamepad == gp
-				})
-			}
+			g.removeDevice(gamepads, path)
 			continue
 		}
 	}
 
+	// A gamepad's touch surface node may have been seen, and closed, before the gamepad node.
+	g.openTouchSurfaces(gamepads, opened)
+
 	return nil
 }
 
+const inputEventSize = int(unsafe.Sizeof(input_event{}))
+
+// decodeInputEvent decodes the input event at the start of b, ignoring its time.
+func decodeInputEvent(b []byte) input_event {
+	const (
+		offsetTyp   = int(unsafe.Offsetof(input_event{}.typ))
+		offsetCode  = int(unsafe.Offsetof(input_event{}.code))
+		offsetValue = int(unsafe.Offsetof(input_event{}.value))
+	)
+	return input_event{
+		typ:   uint16(b[offsetTyp]) | uint16(b[offsetTyp+1])<<8,
+		code:  uint16(b[offsetCode]) | uint16(b[offsetCode+1])<<8,
+		value: int32(b[offsetValue]) | int32(b[offsetValue+1])<<8 | int32(b[offsetValue+2])<<16 | int32(b[offsetValue+3])<<24,
+	}
+}
+
+// readInputEvent reads one event from an event node. ok is false when no event is pending.
+func readInputEvent(fd int) (e input_event, ok bool, err error) {
+	buf := make([]byte, inputEventSize)
+	// TODO: Should the returned byte count be cared about?
+	if _, err := unix.Read(fd, buf); err != nil {
+		// EINTR means no event was read. Retry at the next update instead of
+		// treating this as an error and dropping the device.
+		if err == unix.EAGAIN || err == unix.EINTR {
+			return input_event{}, false, nil
+		}
+		return input_event{}, false, fmt.Errorf("gamepad: Read failed: %w", err)
+	}
+
+	return decodeInputEvent(buf), true, nil
+}
+
 type nativeGamepadImpl struct {
-	fd      int
+	fdPlus1 int
 	path    string
+
+	// uniq and id identify the controller; a touch surface node with the same values is the
+	// controller's touchpad. touch is that node once it is paired, or nil.
+	uniq  string
+	id    input_id
+	touch *touchNode
+
 	keyMap  [_KEY_CNT - _BTN_MISC]int
 	absMap  [_ABS_CNT]int
 	absInfo [_ABS_CNT]input_absinfo
@@ -333,46 +562,77 @@ type nativeGamepadImpl struct {
 
 	stdAxisMap   map[gamepaddb.StandardAxis]mappingInput
 	stdButtonMap map[gamepaddb.StandardButton]mappingInput
+
+	cleanup runtime.Cleanup
 }
 
 func (g *nativeGamepadImpl) close() {
-	if g.fd != 0 {
-		_ = unix.Close(g.fd)
+	g.cleanup.Stop()
+	if g.touch != nil {
+		g.touch.close()
+		g.touch = nil
 	}
-	g.fd = 0
+	if g.fdPlus1 == 0 {
+		return
+	}
+	_ = unix.Close(g.fdPlus1 - 1)
+	g.fdPlus1 = 0
 }
 
-func (g *nativeGamepadImpl) update(gamepad *gamepads) error {
-	if g.fd == 0 {
+func (g *nativeGamepadImpl) update(gamepad *gamepads) (err error) {
+	if g.fdPlus1 == 0 {
 		return nil
 	}
 
+	defer func() {
+		if err == nil {
+			return
+		}
+		g.close()
+		// A removed device is not an error; the inotify IN_DELETE event drops
+		// it from the list.
+		if isDisconnectError(err) {
+			err = nil
+		}
+	}()
+
+	const numReadEvents = 64
+	var buf [numReadEvents * inputEventSize]byte
+
 	for {
-		buf := make([]byte, unsafe.Sizeof(input_event{}))
-		// TODO: Should the returned byte count be cared?
-		if _, err := unix.Read(g.fd, buf); err != nil {
-			if err == unix.EAGAIN {
+		n, err := unix.Read(g.fdPlus1-1, buf[:])
+		if err != nil {
+			// EINTR means no event was read; retry at the next update.
+			if err == unix.EAGAIN || err == unix.EINTR {
 				break
-			}
-			// Disconnected
-			if err == unix.ENODEV {
-				g.close()
-				return nil
 			}
 			return fmt.Errorf("gamepad: Read failed: %w", err)
 		}
 
-		const (
-			offsetTyp   = unsafe.Offsetof(input_event{}.typ)
-			offsetCode  = unsafe.Offsetof(input_event{}.code)
-			offsetValue = unsafe.Offsetof(input_event{}.value)
-		)
-		// time is not used.
-		e := input_event{
-			typ:   uint16(buf[offsetTyp]) | uint16(buf[offsetTyp+1])<<8,
-			code:  uint16(buf[offsetCode]) | uint16(buf[offsetCode+1])<<8,
-			value: int32(buf[offsetValue]) | int32(buf[offsetValue+1])<<8 | int32(buf[offsetValue+2])<<16 | int32(buf[offsetValue+3])<<24,
+		if err := g.handleEvents(buf[:n]); err != nil {
+			return err
 		}
+	}
+
+	// The touch surface is an extra: a failure on its node costs the surface, not the gamepad. An
+	// event node fails only once its device is removed, so there is nothing to reattach.
+	if g.touch != nil {
+		if err := g.touch.update(); err != nil {
+			g.touch.close()
+			g.touch = nil
+		}
+	}
+	return nil
+}
+
+// handleEvents applies a batch of events read from the device.
+func (g *nativeGamepadImpl) handleEvents(buf []byte) error {
+	// Key events left in buf predate the key state polled at a recovery. The kernel
+	// flushes only the queued ones (evdev_handle_get_val), so skip these.
+	var skipKeyEvents bool
+
+	for off := 0; off+inputEventSize <= len(buf); off += inputEventSize {
+		e := decodeInputEvent(buf[off:])
 
 		if e.typ == unix.EV_SYN && e.code == _SYN_DROPPED {
 			g.dropped = true
@@ -387,12 +647,16 @@ func (g *nativeGamepadImpl) update(gamepad *gamepads) error {
 					return fmt.Errorf("gamepad: poll key state: %w", err)
 				}
 				g.dropped = false
+				skipKeyEvents = true
 			}
 			continue
 		}
 
 		switch e.typ {
 		case unix.EV_KEY:
+			if skipKeyEvents {
+				continue
+			}
 			if int(e.code-_BTN_MISC) < len(g.keyMap) {
 				idx := g.keyMap[e.code-_BTN_MISC]
 				if idx < 0 {
@@ -409,7 +673,7 @@ func (g *nativeGamepadImpl) update(gamepad *gamepads) error {
 
 func (g *nativeGamepadImpl) pollKeyState() error {
 	var keyBits [(_KEY_CNT + 7) / 8]byte
-	if err := ioctl(g.fd, _EVIOCGKEY(uint(len(keyBits))), unsafe.Pointer(&keyBits[0])); err != nil {
+	if err := ioctl(g.fdPlus1-1, _EVIOCGKEY(uint(len(keyBits))), unsafe.Pointer(&keyBits[0])); err != nil {
 		return fmt.Errorf("gamepad: ioctl for keys at pollKeyState failed: %w", err)
 	}
 	for code, index := range g.keyMap {
@@ -425,7 +689,7 @@ func (g *nativeGamepadImpl) pollAbsState() error {
 		if g.absMap[code] < 0 {
 			continue
 		}
-		if err := ioctl(g.fd, uint(_EVIOCGABS(uint(code))), unsafe.Pointer(&g.absInfo[code])); err != nil {
+		if err := ioctl(g.fdPlus1-1, uint(_EVIOCGABS(uint(code))), unsafe.Pointer(&g.absInfo[code])); err != nil {
 			return fmt.Errorf("gamepad: ioctl for an abs at pollAbsState failed: %w", err)
 		}
 		g.handleAbsEvent(code, g.absInfo[code].value)
@@ -434,6 +698,9 @@ func (g *nativeGamepadImpl) pollAbsState() error {
 }
 
 func (g *nativeGamepadImpl) handleAbsEvent(code int, value int32) {
+	if code < 0 || code >= len(g.absMap) {
+		return
+	}
 	index := g.absMap[code]
 	if index < 0 {
 		return
@@ -472,7 +739,7 @@ func (g *nativeGamepadImpl) handleAbsEvent(code int, value int32) {
 	info := g.absInfo[code]
 	v := float64(value)
 	if r := float64(info.maximum) - float64(info.minimum); r != 0 {
-		v = (v - float64(info.minimum)) / r
+		v = mathutil.Clamp01((v - float64(info.minimum)) / r)
 		v = v*2 - 1
 	}
 	g.axes[index] = v
@@ -570,7 +837,7 @@ func (g *nativeGamepadImpl) computeStandardLayout(vendor uint16) {
 		g.stdButtonMap[gamepaddb.StandardButtonFrontBottomRight] = hatMappingInput{g: g, hat: h, direction: hatRight}
 	}
 
-	// D-pad can be analog or digital. Prefer digital one.
+	// D-pad can be analog or digital. Prefer the digital one.
 	if h := g.absMap[_ABS_HAT0X]; h >= 0 {
 		g.stdButtonMap[gamepaddb.StandardButtonLeftLeft] = hatMappingInput{g: g, hat: h, direction: hatLeft}
 		g.stdButtonMap[gamepaddb.StandardButtonLeftRight] = hatMappingInput{g: g, hat: h, direction: hatRight}
@@ -666,9 +933,12 @@ func (g *nativeGamepadImpl) hatState(hat int) int {
 }
 
 func (g *nativeGamepadImpl) vibrate(duration time.Duration, strongMagnitude float64, weakMagnitude float64) {
-	if !g.supportsRumble || g.fd == 0 {
+	if !g.supportsRumble || g.fdPlus1 == 0 {
 		return
 	}
+
+	strongMagnitude = mathutil.Clamp01(strongMagnitude)
+	weakMagnitude = mathutil.Clamp01(weakMagnitude)
 
 	if strongMagnitude <= 0 && weakMagnitude <= 0 {
 		g.writeFFEvent(0)
@@ -700,12 +970,16 @@ func (g *nativeGamepadImpl) vibrate(duration time.Duration, strongMagnitude floa
 	effect.u.rumble.strong_magnitude = motorMagnitude(strongMagnitude)
 	effect.u.rumble.weak_magnitude = motorMagnitude(weakMagnitude)
 
-	if err := ioctl(g.fd, _EVIOCSFF(), unsafe.Pointer(&effect)); err != nil {
+	if err := ioctl(g.fdPlus1-1, _EVIOCSFF(), unsafe.Pointer(&effect)); err != nil {
 		return
 	}
 	g.effectID = effect.id
 
 	g.writeFFEvent(1)
+}
+
+func (g *nativeGamepadImpl) isVibrationAvailable() bool {
+	return g.supportsRumble && g.fdPlus1 != 0
 }
 
 // writeFFEvent starts (value 1) or stops (value 0) playing the uploaded force
@@ -719,5 +993,27 @@ func (g *nativeGamepadImpl) writeFFEvent(value int32) {
 		code:  uint16(g.effectID),
 		value: value,
 	}
-	_, _ = unix.Write(g.fd, unsafe.Slice((*byte)(unsafe.Pointer(&e)), int(unsafe.Sizeof(e))))
+	_, _ = unix.Write(g.fdPlus1-1, unsafe.Slice((*byte)(unsafe.Pointer(&e)), int(unsafe.Sizeof(e))))
+}
+
+func newSDLID(id input_id, name string) string {
+	// SDL includes a name CRC and supports CRC-aware matching and version fallback.
+	// This implementation leaves the CRC bytes zero because gamepaddb matches complete
+	// GUIDs exactly, including the version. Adding CRCs requires coordinated lookup changes
+	// to preserve mappings without CRCs. As of October 2026, the bundled Linux database
+	// has only one CRC-bearing entry: PS5 Access Controller.
+	if id.vendor != 0 {
+		return fmt.Sprintf("%02x%02x0000%02x%02x0000%02x%02x0000%02x%02x0000",
+			byte(id.bustype), byte(id.bustype>>8),
+			byte(id.vendor), byte(id.vendor>>8),
+			byte(id.product), byte(id.product>>8),
+			byte(id.version), byte(id.version>>8))
+	}
+
+	// The name occupies 12 bytes including its terminating NUL.
+	var bs [12]byte
+	copy(bs[:11], name)
+	return fmt.Sprintf("%02x%02x0000%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x",
+		byte(id.bustype), byte(id.bustype>>8),
+		bs[0], bs[1], bs[2], bs[3], bs[4], bs[5], bs[6], bs[7], bs[8], bs[9], bs[10], bs[11])
 }

@@ -6,18 +6,60 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"slices"
+	"strings"
 
 	"github.com/hajimehoshi/ebiten/v2"
 
 	"grono.dev/opendivine/internal/game/character"
+	"grono.dev/opendivine/pkg/assets/agentclass"
+	"grono.dev/opendivine/pkg/assets/assetid"
 	"grono.dev/opendivine/pkg/assets/collide"
 	"grono.dev/opendivine/pkg/assets/objects"
 )
 
+func selectedOrigin(cfg Config) (*agentclass.Origin, error) {
+	// Direct starts and screenshots don't need the selection tables.
+	if cfg.HeroName == "" && cfg.Portrait == 0 {
+		return nil, nil
+	}
+
+	origins := agentclass.Origins()
+
+	i := slices.IndexFunc(origins, func(o agentclass.Origin) bool { return o.Class == cfg.Class })
+	if i < 0 {
+		return nil, fmt.Errorf("unknown hero class %q", cfg.Class)
+	}
+
+	origin := &origins[i]
+	if !slices.Contains(origin.Portraits, cfg.Portrait) {
+		return nil, fmt.Errorf("invalid portrait %d for %q", cfg.Portrait, cfg.Class)
+	}
+
+	name := strings.TrimSpace(cfg.HeroName)
+	if name == "" || len(name) > heroNameLimit {
+		return nil, fmt.Errorf("hero name must be 1 to %d bytes", heroNameLimit)
+	}
+
+	if cfg.Difficulty < difficultyEasy || cfg.Difficulty > difficultyHard {
+		return nil, fmt.Errorf("invalid difficulty %d", cfg.Difficulty)
+	}
+
+	origin.Stats.Name = name
+
+	return origin, nil
+}
+
 func New(cfg Config) (*Game, error) {
+	origin, err := selectedOrigin(cfg)
+	if err != nil {
+		return nil, err
+	}
+
 	g := &Game{
 		gameDir:      cfg.GamedataDir,
 		region:       cfg.Region,
+		difficulty:   cfg.Difficulty,
 		floorTiles:   map[int16]*ebiten.Image{},
 		objSprites:   map[int]*sprite{},
 		zoom:         cfg.Zoom,
@@ -31,17 +73,19 @@ func New(cfg Config) (*Game, error) {
 		shotPath:     cfg.Screenshot,
 	}
 
-	fr, err := openImagelist(cfg.GamedataDir, floorImagelistID)
+	fr, err := openImagelist(cfg.GamedataDir, assetid.Floors)
 	if err != nil {
-		return nil, fmt.Errorf("imagelist %d: %w", floorImagelistID, err)
+		return nil, fmt.Errorf("imagelist %d: %w", assetid.Floors, err)
 	}
 	g.floorReader = fr
-	or, err := openImagelist(cfg.GamedataDir, objectImagelistID)
+
+	or, err := openImagelist(cfg.GamedataDir, assetid.Objects)
 	if err != nil {
-		return nil, fmt.Errorf("imagelist %d: %w", objectImagelistID, err)
+		return nil, fmt.Errorf("imagelist %d: %w", assetid.Objects, err)
 	}
 	g.objReader = or
-	if animations, err := openObjectAnimations(cfg.GamedataDir); err != nil {
+
+	if animations, err := openAnimations(cfg.GamedataDir, assetid.ObjectAnimations); err != nil {
 		log.Printf("object animations: %v (animated objects will use their static sprite)", err)
 	} else {
 		g.objectAnimations = animations
@@ -76,9 +120,20 @@ func New(cfg Config) (*Game, error) {
 	// from each based on the character's anim slot and equipment.
 	player, err := character.Load(cfg.GamedataDir, cfg.Class, "A", "B", "C", "D", "E")
 	if err != nil {
+		if origin != nil {
+			return nil, err
+		}
+
 		log.Printf("player load: %v", err)
 		player = &character.Character{Dir: 2}
 	}
+
+	if origin != nil {
+		player.Startup = &origin.Stats
+		player.StartingSkills = origin.Skills
+		player.Portrait = cfg.Portrait
+	}
+
 	player.X = cfg.PosX
 	player.Y = cfg.PosY
 	// AnimSlot 0 = engine cVar4='B' = stand idle (breathing).

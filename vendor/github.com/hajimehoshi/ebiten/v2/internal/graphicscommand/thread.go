@@ -15,37 +15,37 @@
 package graphicscommand
 
 import (
-	"context"
-
 	"github.com/hajimehoshi/ebiten/v2/internal/thread"
 )
 
 var theRenderThread thread.Thread = thread.NewNoopThread()
 
-// SetOSThreadAsRenderThread sets an OS thread as rendering thread e.g. for OpenGL.
+// SetOSThreadAsRenderThread sets an OS thread as the rendering thread e.g. for OpenGL.
 func SetOSThreadAsRenderThread() {
 	theRenderThread = thread.NewOSThread()
 }
 
-func LoopRenderThread(ctx context.Context) {
-	_ = theRenderThread.Loop(ctx)
+// LoopRenderThread runs the rendering thread loop until done receives a value or is closed.
+func LoopRenderThread(done <-chan struct{}) {
+	theRenderThread.Loop(done)
 }
 
-// runOnRenderThread calls f on the rendering thread.
-func runOnRenderThread(f func(), sync bool) {
-	if sync {
-		theRenderThread.Call(f)
-		return
-	}
+// runOnRenderThread calls f with arg on the rendering thread and returns its result.
+func runOnRenderThread[A, R any](f func(A) R, arg A) R {
+	return thread.CallWithArgAndResult(theRenderThread, f, arg)
+}
 
-	// As the current thread doesn't have a capacity in a channel,
-	// CallAsync should block when the previously-queued task is not executed yet.
+// runOnRenderThreadAsync queues f with arg on the rendering thread.
+func runOnRenderThreadAsync[A any](f func(A), arg A) {
+	// As the render thread's task channel is unbuffered,
+	// CallAsync blocks when the previously-queued task is not executed yet.
 	// This blocking is expected as double-buffering is used.
-	theRenderThread.CallAsync(f)
+	thread.CallAsync(theRenderThread, f, arg)
 }
 
-func Terminate() {
-	// Post a task to the render thread to ensure all the queued functions are executed.
-	// This is necessary especially for GLFW. glfw.Terminate will remove the context and any graphics calls after that will be invalidated.
-	theRenderThread.Call(func() {})
+// AbortReadPixels completes pending and queued pixel read-backs with an error.
+// Their results have been delivered when AbortReadPixels returns.
+// The caller must hold the atlas backend mutex.
+func AbortReadPixels() {
+	theCommandQueueManager.abortReadPixels(errReadPixelsAborted)
 }

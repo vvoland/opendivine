@@ -127,6 +127,7 @@ func (c *Context) NewPlayer(src io.Reader) *Player {
 		src:    src,
 		volume: 1,
 	}
+	p.readCond = sync.NewCond(&p.mu)
 	c.players[p.id] = weak.Make(p)
 	// Reclaim a player the game abandons: the map holds it only weakly, so once it is unreferenced and no
 	// longer playing GC collects it, and this cleanup removes the entry and reports the removal (the same
@@ -161,31 +162,41 @@ func (c *Context) Err() error {
 // the closed-ID buffer is emptied, so a change is forwarded only once. The appended entries are sorted
 // by player ID, so the forwarded order does not depend on map iteration.
 func (c *Context) takeControlChanges(controls []vmprotocol.AudioControl) []vmprotocol.AudioControl {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	start := len(controls)
-	for _, wp := range c.players {
-		p := wp.Value()
-		if p == nil {
-			// The player has been collected; its cleanup will remove the entry and report the removal.
-			continue
-		}
+	players, controls := c.snapshotPlayersAndDrainClosedIDs(controls)
+
+	// A player's Seek holds its mutex while seeking the source, which can block.
+	// Do not hold the context mutex while waiting for that player.
+	for _, p := range players {
 		if ctrl, ok := p.takeControlChange(); ok {
 			controls = append(controls, ctrl)
 		}
 	}
-	for _, id := range c.closedIDs {
-		controls = append(controls, vmprotocol.AudioControl{ID: id, Closed: true})
-	}
-	c.closedIDs = c.closedIDs[:0]
 	slices.SortFunc(controls[start:], func(a, b vmprotocol.AudioControl) int {
 		return cmp.Compare(a.ID, b.ID)
 	})
 	return controls
 }
 
+func (c *Context) snapshotPlayersAndDrainClosedIDs(controls []vmprotocol.AudioControl) ([]*Player, []vmprotocol.AudioControl) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	players := make([]*Player, 0, len(c.players))
+	for _, wp := range c.players {
+		if p := wp.Value(); p != nil {
+			players = append(players, p)
+		}
+	}
+	for _, id := range c.closedIDs {
+		controls = append(controls, vmprotocol.AudioControl{ID: id, Closed: true})
+	}
+	c.closedIDs = c.closedIDs[:0]
+
+	return players, controls
+}
+
 // read reads player id's samples into buf and reports whether its source has ended. The player is kept
-// until Close, so a finished source can be sought back and replayed.
+// until Close, so a source that reached its end can be sought back and replayed.
 func (c *Context) read(id int64, buf []byte) (n int, eof bool) {
 	p, suspended := c.playerForRead(id)
 	if p == nil {
@@ -193,8 +204,7 @@ func (c *Context) read(id int64, buf []byte) (n int, eof bool) {
 		return 0, true
 	}
 
-	// The source read runs without c.mu held, so a blocking read does not stall the map or the control
-	// push.
+	// The source read runs without c.mu held, so a blocking read does not stall access to the player map.
 	return p.read(buf, suspended)
 }
 
@@ -222,20 +232,31 @@ func (c *Context) closePlayer(id int64) {
 // Player is a virtual audio player: the audio package controls it through the device player methods
 // (Play, Pause, and the rest), while the host pulls its source on demand.
 type Player struct {
-	// c is the owning context, used by Close to remove the player; it is fixed at creation.
-	c  *Context
-	id int64
+	// c is the owning context, used by Close to remove the player. c, id, and src are fixed at creation.
+	c   *Context
+	id  int64
+	src io.Reader
 
 	mu      sync.Mutex
-	src     io.Reader
 	playing bool
 	volume  float64
 	eof     bool
-	err     error
+
+	// err is the first error the source returned other than io.EOF.
+	err error
 
 	// buf holds bytes read from the source but not yet returned (a short or unaligned source read can
 	// leave a partial frame behind).
 	buf []byte
+
+	// reading reports whether a read is calling src.Read with mu released.
+	reading bool
+
+	// readCond is broadcast when reading becomes false. Its L is &mu.
+	readCond *sync.Cond
+
+	// srcBuf receives the bytes of the source read in progress. Only the read that set reading uses it.
+	srcBuf []byte
 
 	// lastSent is the control state last reported to the host. Its zero value has ID 0, which no player
 	// has, so the first comparison always differs and the player's creation is reported.
@@ -259,9 +280,14 @@ func (p *Player) Pause() {
 // closed safely. The data buffered from the source is kept.
 // PauseAndStopReading blocks until an ongoing read from the source finishes, if any.
 func (p *Player) PauseAndStopReading() {
-	// A paused virtual player reads nothing, and mu is held for a whole source read, so pausing
-	// waits for an ongoing read and forbids the next one.
-	p.Pause()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.playing = false
+	// A read calls the source only while the player is playing, so once the read in progress (if any)
+	// finishes, the source is not read until Play.
+	for p.reading {
+		p.readCond.Wait()
+	}
 }
 
 func (p *Player) IsPlaying() bool {
@@ -307,13 +333,20 @@ func (p *Player) Close() error {
 }
 
 // Seek seeks the source, which must be an io.Seeker, and discards the bytes buffered from the old
-// position.
+// position. A player at the end of its source can be played again after Seek, while a player whose source
+// failed stays finished.
+// Seek returns an error wrapping [errors.ErrUnsupported] when the source is not an [io.Seeker].
 func (p *Player) Seek(offset int64, whence int) (int64, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	s, ok := p.src.(io.Seeker)
 	if !ok {
-		return 0, fmt.Errorf("vmaudio: the source must be an io.Seeker")
+		return 0, fmt.Errorf("vmaudio: source must be io.Seeker: %w", errors.ErrUnsupported)
+	}
+	// Do not seek the source while it is being read. A read in progress buffers its bytes before it
+	// finishes, so discarding the buffer below drops them as well.
+	for p.reading {
+		p.readCond.Wait()
 	}
 	n, err := s.Seek(offset, whence)
 	if err != nil {
@@ -346,44 +379,79 @@ func (p *Player) takeControlChange() (vmprotocol.AudioControl, bool) {
 // reports whether the source has ended. A paused or suspended player consumes no source and produces
 // nothing, but is not finished. A source past its end ends the player once its buffer can no longer
 // form a frame; a source with no data available now (e.g. a real-time stream) yields a short read
-// rather than blocking. p.mu is held for the duration.
+// rather than blocking.
 func (p *Player) read(buf []byte, suspended bool) (n int, eof bool) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	if !p.playing || suspended {
+	if suspended {
 		return 0, false
 	}
 
 	// Keep whole stereo frames (8 bytes); a trailing partial frame stays buffered for the next read.
 	need := len(buf) - len(buf)%8
-	for len(p.buf) < need && !p.eof && p.err == nil {
-		m := len(p.buf)
-		p.buf = slices.Grow(p.buf, need-m)[:need]
-		read, err := p.src.Read(p.buf[m:])
-		p.buf = p.buf[:m+read]
-		if err != nil {
-			if errors.Is(err, io.EOF) {
-				p.eof = true
-			} else {
-				p.err = err
-			}
+	for {
+		srcBuf, ok := p.startSourceRead(need)
+		if !ok {
+			break
 		}
-		if read == 0 && err == nil {
+		read, err := p.src.Read(srcBuf)
+		p.finishSourceRead(srcBuf[:read], err)
+		if read == 0 {
 			break
 		}
 	}
+	return p.takeFrames(buf[:need])
+}
 
-	consume := min(len(p.buf), need)
+// startSourceRead waits for any source read in progress and reports whether to read the source toward
+// need buffered bytes. If so, it marks a read in progress and returns the buffer to read into.
+func (p *Player) startSourceRead(need int) ([]byte, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for p.reading {
+		p.readCond.Wait()
+	}
+	if !p.playing || p.eof || p.err != nil || len(p.buf) >= need {
+		return nil, false
+	}
+	p.reading = true
+	n := need - len(p.buf)
+	p.srcBuf = slices.Grow(p.srcBuf[:0], n)[:n]
+	return p.srcBuf, true
+}
+
+// finishSourceRead buffers data, records err, and ends the read in progress.
+func (p *Player) finishSourceRead(data []byte, err error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.buf = append(p.buf, data...)
+	if err != nil {
+		if errors.Is(err, io.EOF) {
+			p.eof = true
+		} else {
+			p.err = err
+		}
+	}
+	p.reading = false
+	p.readCond.Broadcast()
+}
+
+// takeFrames moves buffered whole frames into buf, up to len(buf) bytes, and reports whether the player
+// is finished. A paused player gives nothing and is not finished.
+func (p *Player) takeFrames(buf []byte) (n int, eof bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.playing {
+		return 0, false
+	}
+	consume := min(len(p.buf), len(buf))
 	consume -= consume % 8
 	n = copy(buf, p.buf[:consume])
 	p.buf = p.buf[:copy(p.buf, p.buf[consume:])]
-
 	return n, p.finishedLocked()
 }
 
-// finishedLocked reports whether the player can produce no more samples until a Seek: its source failed,
-// or ended with too little buffered to form a frame. p.mu must be held.
+// finishedLocked reports whether the player can produce no more samples: its source failed, which no Seek
+// recovers from, or the source ended with too little buffered to form a frame, which a Seek can undo.
+// p.mu must be held.
 func (p *Player) finishedLocked() bool {
 	return p.err != nil || (p.eof && len(p.buf) < 8)
 }

@@ -24,10 +24,10 @@ import (
 type Filter int
 
 const (
-	// FilterNearest represents nearest (crisp-edged) filter
+	// FilterNearest represents the nearest (crisp-edged) filter.
 	FilterNearest Filter = Filter(builtinshader.FilterNearest)
 
-	// FilterLinear represents linear filter
+	// FilterLinear represents the linear filter.
 	FilterLinear Filter = Filter(builtinshader.FilterLinear)
 
 	// FilterPixelated represents a pixelated filter.
@@ -42,7 +42,7 @@ const (
 	// GraphicsLibraryAuto represents the automatic choice of graphics library by Ebitengine.
 	GraphicsLibraryAuto GraphicsLibrary = GraphicsLibrary(ui.GraphicsLibraryAuto)
 
-	// GraphicsLibraryUnknown represents the state at which graphics library cannot be determined,
+	// GraphicsLibraryUnknown represents the state in which the graphics library cannot be determined,
 	// e.g. hasn't loaded yet or failed to initialize.
 	GraphicsLibraryUnknown GraphicsLibrary = GraphicsLibrary(ui.GraphicsLibraryUnknown)
 
@@ -68,7 +68,7 @@ func (g GraphicsLibrary) String() string {
 	return ui.GraphicsLibrary(g).String()
 }
 
-// Ensures GraphicsLibraryAuto is zero (the default value for RunOptions).
+// Ensures GraphicsLibraryAuto is zero (the default value for RunGameOptions).
 var _ [GraphicsLibraryAuto]int = [0]int{}
 
 // DebugInfo is a struct to store debug info about the graphics.
@@ -83,8 +83,13 @@ type DebugInfo struct {
 
 // ReadDebugInfo writes debug info (e.g. current graphics library) into a provided struct.
 //
+// ReadDebugInfo panics if d is nil.
+//
 // ReadDebugInfo is concurrent-safe.
 func ReadDebugInfo(d *DebugInfo) {
+	if d == nil {
+		panic("ebiten: the given DebugInfo to ReadDebugInfo must not be nil")
+	}
 	d.GraphicsLibrary = GraphicsLibrary(ui.Get().GraphicsLibrary())
 	d.TotalGPUImageMemoryUsageInBytes = atlas.TotalGPUImageMemoryUsageInBytes()
 }

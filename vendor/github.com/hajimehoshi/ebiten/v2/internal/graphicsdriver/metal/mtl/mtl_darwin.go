@@ -90,8 +90,8 @@ const (
 	FeatureSet_macOS_ReadWriteTextureTier2 FeatureSet = 10002
 )
 
-// TextureType defines The dimension of each image, including whether multiple images are arranged into an array or
-// a cube.
+// TextureType defines the dimension of each image, including whether multiple images are arranged into an array
+// or a cube.
 //
 // Reference: https://developer.apple.com/documentation/metal/mtltexturetype?language=objc.
 type TextureType uint16
@@ -253,7 +253,7 @@ const (
 
 // IndexType is the index type for an index buffer that references vertices of geometric primitives.
 //
-// Reference: https://developer.apple.com/documentation/metal/mtlstoragemode?language=objc
+// Reference: https://developer.apple.com/documentation/metal/mtlindextype?language=objc
 type IndexType uint8
 
 const (
@@ -319,32 +319,6 @@ const (
 	ColorWriteMaskAll   ColorWriteMask = 0xf
 )
 
-type StencilOperation uint8
-
-const (
-	StencilOperationKeep           StencilOperation = 0
-	StencilOperationZero           StencilOperation = 1
-	StencilOperationReplace        StencilOperation = 2
-	StencilOperationIncrementClamp StencilOperation = 3
-	StencilOperationDecrementClamp StencilOperation = 4
-	StencilOperationInvert         StencilOperation = 5
-	StencilOperationIncrementWrap  StencilOperation = 6
-	StencilOperationDecrementWrap  StencilOperation = 7
-)
-
-type CompareFunction uint8
-
-const (
-	CompareFunctionNever        CompareFunction = 0
-	CompareFunctionLess         CompareFunction = 1
-	CompareFunctionEqual        CompareFunction = 2
-	CompareFunctionLessEqual    CompareFunction = 3
-	CompareFunctionGreater      CompareFunction = 4
-	CompareFunctionNotEqual     CompareFunction = 5
-	CompareFunctionGreaterEqual CompareFunction = 6
-	CompareFunctionAlways       CompareFunction = 7
-)
-
 type CommandBufferStatus uint8
 
 const (
@@ -355,6 +329,26 @@ const (
 	CommandBufferStatusCompleted   CommandBufferStatus = 4 // The command buffer completed execution successfully.
 	CommandBufferStatusError       CommandBufferStatus = 5 // Execution of the command buffer was aborted due to an error during execution.
 )
+
+// CommandBufferErrorCode represents a reason why the execution of a command buffer failed.
+//
+// Reference: https://developer.apple.com/documentation/metal/mtlcommandbuffererror?language=objc.
+type CommandBufferErrorCode int
+
+const (
+	CommandBufferErrorCodeNotPermitted CommandBufferErrorCode = 7 // The process does not have access to use the device.
+)
+
+// CommandBufferError is an error that occurred during the execution of a command buffer.
+type CommandBufferError struct {
+	Code        CommandBufferErrorCode
+	Description string
+}
+
+// Error returns a message with the description and the code.
+func (e CommandBufferError) Error() string {
+	return fmt.Sprintf("mtl: %s (code: %d)", e.Description, e.Code)
+}
 
 // Resource represents a memory allocation for storing specialized data
 // that is accessible to the GPU.
@@ -407,7 +401,7 @@ type RenderPipelineColorAttachmentDescriptor struct {
 //
 // Reference: https://developer.apple.com/documentation/metal/mtlrenderpassdescriptor?language=objc.
 type RenderPassDescriptor struct {
-	// ColorAttachments is array of state information for attachments that store color data.
+	// ColorAttachments is an array of state information for attachments that store color data.
 	ColorAttachments [1]RenderPassColorAttachmentDescriptor
 
 	// StencilAttachment is state information for an attachment that stores stencil data.
@@ -461,7 +455,7 @@ type TextureDescriptor struct {
 	Usage       TextureUsage
 }
 
-// Device is abstract representation of the GPU that
+// Device is an abstract representation of the GPU that
 // serves as the primary interface for a Metal app.
 //
 // Reference: https://developer.apple.com/documentation/metal/mtldevice?language=objc.
@@ -481,90 +475,85 @@ type Device struct {
 var (
 	class_MTLRenderPipelineDescriptor = objc.GetClass("MTLRenderPipelineDescriptor")
 	class_MTLTextureDescriptor        = objc.GetClass("MTLTextureDescriptor")
-	class_MTLDepthStencilDescriptor   = objc.GetClass("MTLDepthStencilDescriptor")
 	class_MTLRenderPassDescriptor     = objc.GetClass("MTLRenderPassDescriptor")
 )
 
 var (
-	sel_length                                                                                                                        = objc.RegisterName("length")
-	sel_isHeadless                                                                                                                    = objc.RegisterName("isHeadless")
-	sel_isLowPower                                                                                                                    = objc.RegisterName("isLowPower")
-	sel_name                                                                                                                          = objc.RegisterName("name")
-	sel_supportsFamily                                                                                                                = objc.RegisterName("supportsFamily:")
-	sel_supportsFeatureSet                                                                                                            = objc.RegisterName("supportsFeatureSet:")
-	sel_newCommandQueue                                                                                                               = objc.RegisterName("newCommandQueue")
-	sel_newLibraryWithSource_options_error                                                                                            = objc.RegisterName("newLibraryWithSource:options:error:")
-	sel_newLibraryWithData_error                                                                                                      = objc.RegisterName("newLibraryWithData:error:")
-	sel_release                                                                                                                       = objc.RegisterName("release")
-	sel_retain                                                                                                                        = objc.RegisterName("retain")
-	sel_new                                                                                                                           = objc.RegisterName("new")
-	sel_localizedDescription                                                                                                          = objc.RegisterName("localizedDescription")
-	sel_setVertexFunction                                                                                                             = objc.RegisterName("setVertexFunction:")
-	sel_setFragmentFunction                                                                                                           = objc.RegisterName("setFragmentFunction:")
-	sel_colorAttachments                                                                                                              = objc.RegisterName("colorAttachments")
-	sel_objectAtIndexedSubscript                                                                                                      = objc.RegisterName("objectAtIndexedSubscript:")
-	sel_setPixelFormat                                                                                                                = objc.RegisterName("setPixelFormat:")
-	sel_setBlendingEnabled                                                                                                            = objc.RegisterName("setBlendingEnabled:")
-	sel_setDestinationAlphaBlendFactor                                                                                                = objc.RegisterName("setDestinationAlphaBlendFactor:")
-	sel_setDestinationRGBBlendFactor                                                                                                  = objc.RegisterName("setDestinationRGBBlendFactor:")
-	sel_setSourceAlphaBlendFactor                                                                                                     = objc.RegisterName("setSourceAlphaBlendFactor:")
-	sel_setSourceRGBBlendFactor                                                                                                       = objc.RegisterName("setSourceRGBBlendFactor:")
-	sel_setAlphaBlendOperation                                                                                                        = objc.RegisterName("setAlphaBlendOperation:")
-	sel_setRgbBlendOperation                                                                                                          = objc.RegisterName("setRgbBlendOperation:")
-	sel_setWriteMask                                                                                                                  = objc.RegisterName("setWriteMask:")
-	sel_setStencilAttachmentPixelFormat                                                                                               = objc.RegisterName("setStencilAttachmentPixelFormat:")
-	sel_newRenderPipelineStateWithDescriptor_error                                                                                    = objc.RegisterName("newRenderPipelineStateWithDescriptor:error:")
-	sel_newBufferWithBytes_length_options                                                                                             = objc.RegisterName("newBufferWithBytes:length:options:")
-	sel_newBufferWithLength_options                                                                                                   = objc.RegisterName("newBufferWithLength:options:")
-	sel_setTextureType                                                                                                                = objc.RegisterName("setTextureType:")
-	sel_didModifyRange                                                                                                                = objc.RegisterName("didModifyRange:")
-	sel_setWidth                                                                                                                      = objc.RegisterName("setWidth:")
-	sel_setHeight                                                                                                                     = objc.RegisterName("setHeight:")
-	sel_width                                                                                                                         = objc.RegisterName("width")
-	sel_height                                                                                                                        = objc.RegisterName("height")
-	sel_contents                                                                                                                      = objc.RegisterName("contents")
-	sel_setStorageMode                                                                                                                = objc.RegisterName("setStorageMode:")
-	sel_setUsage                                                                                                                      = objc.RegisterName("setUsage:")
-	sel_newTextureWithDescriptor                                                                                                      = objc.RegisterName("newTextureWithDescriptor:")
-	sel_commandBuffer                                                                                                                 = objc.RegisterName("commandBuffer")
-	sel_status                                                                                                                        = objc.RegisterName("status")
-	sel_presentDrawable                                                                                                               = objc.RegisterName("presentDrawable:")
-	sel_commit                                                                                                                        = objc.RegisterName("commit")
-	sel_waitUntilCompleted                                                                                                            = objc.RegisterName("waitUntilCompleted")
-	sel_waitUntilScheduled                                                                                                            = objc.RegisterName("waitUntilScheduled")
-	sel_renderCommandEncoderWithDescriptor                                                                                            = objc.RegisterName("renderCommandEncoderWithDescriptor:")
-	sel_stencilAttachment                                                                                                             = objc.RegisterName("stencilAttachment")
-	sel_setLoadAction                                                                                                                 = objc.RegisterName("setLoadAction:")
-	sel_setStoreAction                                                                                                                = objc.RegisterName("setStoreAction:")
-	sel_setTexture                                                                                                                    = objc.RegisterName("setTexture:")
-	sel_setClearColor                                                                                                                 = objc.RegisterName("setClearColor:")
-	sel_blitCommandEncoder                                                                                                            = objc.RegisterName("blitCommandEncoder")
-	sel_endEncoding                                                                                                                   = objc.RegisterName("endEncoding")
-	sel_setRenderPipelineState                                                                                                        = objc.RegisterName("setRenderPipelineState:")
-	sel_setViewport                                                                                                                   = objc.RegisterName("setViewport:")
-	sel_setScissorRect                                                                                                                = objc.RegisterName("setScissorRect:")
-	sel_setVertexBuffer_offset_atIndex                                                                                                = objc.RegisterName("setVertexBuffer:offset:atIndex:")
-	sel_setVertexBytes_length_atIndex                                                                                                 = objc.RegisterName("setVertexBytes:length:atIndex:")
-	sel_setFragmentBytes_length_atIndex                                                                                               = objc.RegisterName("setFragmentBytes:length:atIndex:")
-	sel_setFragmentTexture_atIndex                                                                                                    = objc.RegisterName("setFragmentTexture:atIndex:")
-	sel_setBlendColorRed_green_blue_alpha                                                                                             = objc.RegisterName("setBlendColorRed:green:blue:alpha:")
-	sel_setDepthStencilState                                                                                                          = objc.RegisterName("setDepthStencilState:")
-	sel_drawPrimitives_vertexStart_vertexCount                                                                                        = objc.RegisterName("drawPrimitives:vertexStart:vertexCount:")
-	sel_drawIndexedPrimitives_indexCount_indexType_indexBuffer_indexBufferOffset                                                      = objc.RegisterName("drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:")
-	sel_synchronizeResource                                                                                                           = objc.RegisterName("synchronizeResource:")
-	sel_synchronizeTexture_slice_level                                                                                                = objc.RegisterName("synchronizeTexture:slice:level:")
-	sel_copyFromTexture_sourceSlice_sourceLevel_sourceOrigin_sourceSize_toTexture_destinationSlice_destinationLevel_destinationOrigin = objc.RegisterName("copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:")
-	sel_newFunctionWithName                                                                                                           = objc.RegisterName("newFunctionWithName:")
-	sel_backFaceStencil                                                                                                               = objc.RegisterName("backFaceStencil")
-	sel_frontFaceStencil                                                                                                              = objc.RegisterName("frontFaceStencil")
-	sel_setStencilFailureOperation                                                                                                    = objc.RegisterName("setStencilFailureOperation:")
-	sel_setDepthFailureOperation                                                                                                      = objc.RegisterName("setDepthFailureOperation:")
-	sel_setDepthStencilPassOperation                                                                                                  = objc.RegisterName("setDepthStencilPassOperation:")
-	sel_setStencilCompareFunction                                                                                                     = objc.RegisterName("setStencilCompareFunction:")
-	sel_newDepthStencilStateWithDescriptor                                                                                            = objc.RegisterName("newDepthStencilStateWithDescriptor:")
-	sel_replaceRegion_mipmapLevel_withBytes_bytesPerRow                                                                               = objc.RegisterName("replaceRegion:mipmapLevel:withBytes:bytesPerRow:")
-	sel_getBytes_bytesPerRow_fromRegion_mipmapLevel                                                                                   = objc.RegisterName("getBytes:bytesPerRow:fromRegion:mipmapLevel:")
-	sel_respondsToSelector                                                                                                            = objc.RegisterName("respondsToSelector:")
+	sel_length                                                                                                                                     = objc.RegisterName("length")
+	sel_isHeadless                                                                                                                                 = objc.RegisterName("isHeadless")
+	sel_isLowPower                                                                                                                                 = objc.RegisterName("isLowPower")
+	sel_name                                                                                                                                       = objc.RegisterName("name")
+	sel_supportsFamily                                                                                                                             = objc.RegisterName("supportsFamily:")
+	sel_supportsFeatureSet                                                                                                                         = objc.RegisterName("supportsFeatureSet:")
+	sel_newCommandQueue                                                                                                                            = objc.RegisterName("newCommandQueue")
+	sel_newLibraryWithSource_options_error                                                                                                         = objc.RegisterName("newLibraryWithSource:options:error:")
+	sel_newLibraryWithData_error                                                                                                                   = objc.RegisterName("newLibraryWithData:error:")
+	sel_release                                                                                                                                    = objc.RegisterName("release")
+	sel_retain                                                                                                                                     = objc.RegisterName("retain")
+	sel_new                                                                                                                                        = objc.RegisterName("new")
+	sel_localizedDescription                                                                                                                       = objc.RegisterName("localizedDescription")
+	sel_setVertexFunction                                                                                                                          = objc.RegisterName("setVertexFunction:")
+	sel_setFragmentFunction                                                                                                                        = objc.RegisterName("setFragmentFunction:")
+	sel_colorAttachments                                                                                                                           = objc.RegisterName("colorAttachments")
+	sel_objectAtIndexedSubscript                                                                                                                   = objc.RegisterName("objectAtIndexedSubscript:")
+	sel_setPixelFormat                                                                                                                             = objc.RegisterName("setPixelFormat:")
+	sel_setBlendingEnabled                                                                                                                         = objc.RegisterName("setBlendingEnabled:")
+	sel_setDestinationAlphaBlendFactor                                                                                                             = objc.RegisterName("setDestinationAlphaBlendFactor:")
+	sel_setDestinationRGBBlendFactor                                                                                                               = objc.RegisterName("setDestinationRGBBlendFactor:")
+	sel_setSourceAlphaBlendFactor                                                                                                                  = objc.RegisterName("setSourceAlphaBlendFactor:")
+	sel_setSourceRGBBlendFactor                                                                                                                    = objc.RegisterName("setSourceRGBBlendFactor:")
+	sel_setAlphaBlendOperation                                                                                                                     = objc.RegisterName("setAlphaBlendOperation:")
+	sel_setRgbBlendOperation                                                                                                                       = objc.RegisterName("setRgbBlendOperation:")
+	sel_setWriteMask                                                                                                                               = objc.RegisterName("setWriteMask:")
+	sel_setStencilAttachmentPixelFormat                                                                                                            = objc.RegisterName("setStencilAttachmentPixelFormat:")
+	sel_newRenderPipelineStateWithDescriptor_error                                                                                                 = objc.RegisterName("newRenderPipelineStateWithDescriptor:error:")
+	sel_newBufferWithBytes_length_options                                                                                                          = objc.RegisterName("newBufferWithBytes:length:options:")
+	sel_newBufferWithLength_options                                                                                                                = objc.RegisterName("newBufferWithLength:options:")
+	sel_setTextureType                                                                                                                             = objc.RegisterName("setTextureType:")
+	sel_didModifyRange                                                                                                                             = objc.RegisterName("didModifyRange:")
+	sel_setWidth                                                                                                                                   = objc.RegisterName("setWidth:")
+	sel_setHeight                                                                                                                                  = objc.RegisterName("setHeight:")
+	sel_width                                                                                                                                      = objc.RegisterName("width")
+	sel_height                                                                                                                                     = objc.RegisterName("height")
+	sel_contents                                                                                                                                   = objc.RegisterName("contents")
+	sel_setStorageMode                                                                                                                             = objc.RegisterName("setStorageMode:")
+	sel_setUsage                                                                                                                                   = objc.RegisterName("setUsage:")
+	sel_newTextureWithDescriptor                                                                                                                   = objc.RegisterName("newTextureWithDescriptor:")
+	sel_commandBuffer                                                                                                                              = objc.RegisterName("commandBuffer")
+	sel_status                                                                                                                                     = objc.RegisterName("status")
+	sel_error                                                                                                                                      = objc.RegisterName("error")
+	sel_code                                                                                                                                       = objc.RegisterName("code")
+	sel_presentDrawable                                                                                                                            = objc.RegisterName("presentDrawable:")
+	sel_commit                                                                                                                                     = objc.RegisterName("commit")
+	sel_waitUntilCompleted                                                                                                                         = objc.RegisterName("waitUntilCompleted")
+	sel_waitUntilScheduled                                                                                                                         = objc.RegisterName("waitUntilScheduled")
+	sel_renderCommandEncoderWithDescriptor                                                                                                         = objc.RegisterName("renderCommandEncoderWithDescriptor:")
+	sel_stencilAttachment                                                                                                                          = objc.RegisterName("stencilAttachment")
+	sel_setLoadAction                                                                                                                              = objc.RegisterName("setLoadAction:")
+	sel_setStoreAction                                                                                                                             = objc.RegisterName("setStoreAction:")
+	sel_setTexture                                                                                                                                 = objc.RegisterName("setTexture:")
+	sel_setClearColor                                                                                                                              = objc.RegisterName("setClearColor:")
+	sel_blitCommandEncoder                                                                                                                         = objc.RegisterName("blitCommandEncoder")
+	sel_endEncoding                                                                                                                                = objc.RegisterName("endEncoding")
+	sel_setRenderPipelineState                                                                                                                     = objc.RegisterName("setRenderPipelineState:")
+	sel_setViewport                                                                                                                                = objc.RegisterName("setViewport:")
+	sel_setScissorRect                                                                                                                             = objc.RegisterName("setScissorRect:")
+	sel_setVertexBuffer_offset_atIndex                                                                                                             = objc.RegisterName("setVertexBuffer:offset:atIndex:")
+	sel_setVertexBytes_length_atIndex                                                                                                              = objc.RegisterName("setVertexBytes:length:atIndex:")
+	sel_setFragmentBytes_length_atIndex                                                                                                            = objc.RegisterName("setFragmentBytes:length:atIndex:")
+	sel_setFragmentTexture_atIndex                                                                                                                 = objc.RegisterName("setFragmentTexture:atIndex:")
+	sel_drawPrimitives_vertexStart_vertexCount                                                                                                     = objc.RegisterName("drawPrimitives:vertexStart:vertexCount:")
+	sel_drawIndexedPrimitives_indexCount_indexType_indexBuffer_indexBufferOffset                                                                   = objc.RegisterName("drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:")
+	sel_synchronizeResource                                                                                                                        = objc.RegisterName("synchronizeResource:")
+	sel_copyFromBuffer_sourceOffset_sourceBytesPerRow_sourceBytesPerImage_sourceSize_toTexture_destinationSlice_destinationLevel_destinationOrigin = objc.RegisterName("copyFromBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:")
+	sel_copyFromTexture_sourceSlice_sourceLevel_sourceOrigin_sourceSize_toBuffer_destinationOffset_destinationBytesPerRow_destinationBytesPerImage = objc.RegisterName("copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toBuffer:destinationOffset:destinationBytesPerRow:destinationBytesPerImage:")
+	sel_newFunctionWithName                                                                                                                        = objc.RegisterName("newFunctionWithName:")
+	sel_getBytes_bytesPerRow_fromRegion_mipmapLevel                                                                                                = objc.RegisterName("getBytes:bytesPerRow:fromRegion:mipmapLevel:")
+	sel_respondsToSelector                                                                                                                         = objc.RegisterName("respondsToSelector:")
+	sel_newResidencySetWithDescriptor_error                                                                                                        = objc.RegisterName("newResidencySetWithDescriptor:error:")
+	sel_addAllocation                                                                                                                              = objc.RegisterName("addAllocation:")
+	sel_removeAllocation                                                                                                                           = objc.RegisterName("removeAllocation:")
+	sel_addResidencySet                                                                                                                            = objc.RegisterName("addResidencySet:")
 )
 
 // CreateSystemDefaultDevice returns the preferred system default Metal device.
@@ -630,9 +619,15 @@ func (d Device) SupportsFeatureSet(fs FeatureSet) bool {
 
 // NewCommandQueue creates a queue you use to submit rendering and computation commands to a GPU.
 //
+// NewCommandQueue returns an error if the device cannot create a queue.
+//
 // Reference: https://developer.apple.com/documentation/metal/mtldevice/1433388-newcommandqueue?language=objc.
-func (d Device) NewCommandQueue() CommandQueue {
-	return CommandQueue{d.device.Send(sel_newCommandQueue)}
+func (d Device) NewCommandQueue() (CommandQueue, error) {
+	cq := d.device.Send(sel_newCommandQueue)
+	if cq == 0 {
+		return CommandQueue{}, errors.New("mtl: newCommandQueue returned nil")
+	}
+	return CommandQueue{cq}, nil
 }
 
 // NewLibraryWithSource synchronously creates a Metal library instance by compiling the functions in a source string.
@@ -656,13 +651,13 @@ func (d Device) NewLibraryWithSource(source string, opt CompileOptions) (Library
 	return Library{l}, nil
 }
 
-// NewLibraryWithData Creates a Metal library instance that contains the functions in a precompiled Metal library.
+// NewLibraryWithData creates a Metal library instance that contains the functions in a precompiled Metal library.
 //
 // Reference: https://developer.apple.com/documentation/metal/mtldevice/1433391-newlibrarywithdata?language=objc.
 func (d Device) NewLibraryWithData(buffer []byte) (Library, error) {
 	defer runtime.KeepAlive(buffer)
 
-	data := dispatchDataCreate(unsafe.Pointer(&buffer[0]), uint(len(buffer)), 0, 0)
+	data := dispatchDataCreate(unsafe.Pointer(unsafe.SliceData(buffer)), uint(len(buffer)), 0, 0)
 	defer dispatchRelease(data)
 
 	var err cocoa.NSError
@@ -710,22 +705,36 @@ func (d Device) NewRenderPipelineStateWithDescriptor(rpd RenderPipelineDescripto
 
 // NewBufferWithBytes allocates a new buffer of a given length and initializes its contents by copying existing data into it.
 //
+// NewBufferWithBytes returns an error if the buffer cannot be allocated.
+//
 // Reference: https://developer.apple.com/documentation/metal/mtldevice/1433429-newbufferwithbytes?language=objc.
-func (d Device) NewBufferWithBytes(bytes unsafe.Pointer, length uintptr, opt ResourceOptions) Buffer {
-	return Buffer{d.device.Send(sel_newBufferWithBytes_length_options, bytes, length, uintptr(opt))}
+func (d Device) NewBufferWithBytes(bytes unsafe.Pointer, length uintptr, opt ResourceOptions) (Buffer, error) {
+	b := d.device.Send(sel_newBufferWithBytes_length_options, bytes, length, uintptr(opt))
+	if b == 0 {
+		return Buffer{}, errors.New("mtl: newBufferWithBytes returned nil")
+	}
+	return Buffer{b}, nil
 }
 
 // NewBufferWithLength allocates a new zero-filled buffer of a given length.
 //
+// NewBufferWithLength returns an error if the buffer cannot be allocated.
+//
 // Reference: https://developer.apple.com/documentation/metal/mtldevice/1433375-newbufferwithlength?language=objc.
-func (d Device) NewBufferWithLength(length uintptr, opt ResourceOptions) Buffer {
-	return Buffer{d.device.Send(sel_newBufferWithLength_options, length, uintptr(opt))}
+func (d Device) NewBufferWithLength(length uintptr, opt ResourceOptions) (Buffer, error) {
+	b := d.device.Send(sel_newBufferWithLength_options, length, uintptr(opt))
+	if b == 0 {
+		return Buffer{}, errors.New("mtl: newBufferWithLength returned nil")
+	}
+	return Buffer{b}, nil
 }
 
 // NewTextureWithDescriptor creates a new texture instance.
 //
+// NewTextureWithDescriptor returns an error if the texture cannot be allocated.
+//
 // Reference: https://developer.apple.com/documentation/metal/mtldevice/1433425-newtexturewithdescriptor?language=objc.
-func (d Device) NewTextureWithDescriptor(td TextureDescriptor) Texture {
+func (d Device) NewTextureWithDescriptor(td TextureDescriptor) (Texture, error) {
 	textureDescriptor := objc.ID(class_MTLTextureDescriptor).Send(sel_new)
 	textureDescriptor.Send(sel_setTextureType, uintptr(td.TextureType))
 	textureDescriptor.Send(sel_setPixelFormat, uintptr(td.PixelFormat))
@@ -735,31 +744,40 @@ func (d Device) NewTextureWithDescriptor(td TextureDescriptor) Texture {
 	textureDescriptor.Send(sel_setUsage, uintptr(td.Usage))
 	texture := d.device.Send(sel_newTextureWithDescriptor, textureDescriptor)
 	textureDescriptor.Send(sel_release)
+	if texture == 0 {
+		return Texture{}, errors.New("mtl: newTextureWithDescriptor returned nil")
+	}
 	return Texture{
 		texture: texture,
-	}
+	}, nil
 }
 
-// NewDepthStencilStateWithDescriptor creates a depth-stencil state instance.
+// NewResidencySet creates a residency set, which can move resources in and out of memory residency.
 //
-// Reference: https://developer.apple.com/documentation/metal/mtldevice/1433412-newdepthstencilstatewithdescript?language=objc.
-func (d Device) NewDepthStencilStateWithDescriptor(dsd DepthStencilDescriptor) DepthStencilState {
-	depthStencilDescriptor := objc.ID(class_MTLDepthStencilDescriptor).Send(sel_new)
-	backFaceStencil := depthStencilDescriptor.Send(sel_backFaceStencil)
-	backFaceStencil.Send(sel_setStencilFailureOperation, uintptr(dsd.BackFaceStencil.StencilFailureOperation))
-	backFaceStencil.Send(sel_setDepthFailureOperation, uintptr(dsd.BackFaceStencil.DepthFailureOperation))
-	backFaceStencil.Send(sel_setDepthStencilPassOperation, uintptr(dsd.BackFaceStencil.DepthStencilPassOperation))
-	backFaceStencil.Send(sel_setStencilCompareFunction, uintptr(dsd.BackFaceStencil.StencilCompareFunction))
-	frontFaceStencil := depthStencilDescriptor.Send(sel_frontFaceStencil)
-	frontFaceStencil.Send(sel_setStencilFailureOperation, uintptr(dsd.FrontFaceStencil.StencilFailureOperation))
-	frontFaceStencil.Send(sel_setDepthFailureOperation, uintptr(dsd.FrontFaceStencil.DepthFailureOperation))
-	frontFaceStencil.Send(sel_setDepthStencilPassOperation, uintptr(dsd.FrontFaceStencil.DepthStencilPassOperation))
-	frontFaceStencil.Send(sel_setStencilCompareFunction, uintptr(dsd.FrontFaceStencil.StencilCompareFunction))
-	depthStencilState := d.device.Send(sel_newDepthStencilStateWithDescriptor, depthStencilDescriptor)
-	depthStencilDescriptor.Send(sel_release)
-	return DepthStencilState{
-		depthStencilState: depthStencilState,
+// NewResidencySet returns an error wrapping [errors.ErrUnsupported] if residency sets are not available.
+//
+// Reference: https://developer.apple.com/documentation/metal/mtldevice/makeresidencyset(descriptor:)?language=objc.
+func (d Device) NewResidencySet() (ResidencySet, error) {
+	class := objc.GetClass("MTLResidencySetDescriptor")
+	if class == 0 || !d.RespondsToSelector(sel_newResidencySetWithDescriptor_error) {
+		return ResidencySet{}, fmt.Errorf("mtl: residency sets are not available: %w", errors.ErrUnsupported)
 	}
+	// Residency sets require the Apple6 GPU family or later.
+	if !d.SupportsFamily(GPUFamilyApple6) {
+		return ResidencySet{}, fmt.Errorf("mtl: residency sets are not supported by the GPU: %w", errors.ErrUnsupported)
+	}
+	desc := objc.ID(class).Send(sel_new)
+	defer desc.Send(sel_release)
+
+	var err cocoa.NSError
+	r := d.device.Send(sel_newResidencySetWithDescriptor_error, desc, unsafe.Pointer(&err))
+	if r == 0 {
+		if err.ID == 0 {
+			return ResidencySet{}, errors.New("mtl: newResidencySetWithDescriptor:error: returned nil")
+		}
+		return ResidencySet{}, errors.New(cocoa.NSString{ID: err.Send(sel_localizedDescription)}.String())
+	}
+	return ResidencySet{r}, nil
 }
 
 // CompileOptions specifies optional compilation settings for
@@ -786,15 +804,24 @@ type CommandQueue struct {
 	commandQueue objc.ID
 }
 
-func (cq CommandQueue) Release() {
-	cq.commandQueue.Send(sel_release)
+// AddResidencySet applies a residency set to a queue, which Metal applies to the queue’s command buffers as you commit them.
+//
+// Reference: https://developer.apple.com/documentation/metal/mtlcommandqueue/addresidencyset(_:)?language=objc.
+func (cq CommandQueue) AddResidencySet(r ResidencySet) {
+	cq.commandQueue.Send(sel_addResidencySet, r.residencySet)
 }
 
 // CommandBuffer returns a command buffer from the command queue that maintains strong references to resources.
 //
+// CommandBuffer returns an error if the queue cannot provide a command buffer.
+//
 // Reference: https://developer.apple.com/documentation/metal/mtlcommandqueue/1508686-commandbuffer?language=objc.
-func (cq CommandQueue) CommandBuffer() CommandBuffer {
-	return CommandBuffer{cq.commandQueue.Send(sel_commandBuffer)}
+func (cq CommandQueue) CommandBuffer() (CommandBuffer, error) {
+	cb := cq.commandQueue.Send(sel_commandBuffer)
+	if cb == 0 {
+		return CommandBuffer{}, errors.New("mtl: commandBuffer returned nil")
+	}
+	return CommandBuffer{cb}, nil
 }
 
 // CommandBuffer is a container that stores encoded commands
@@ -818,6 +845,23 @@ func (cb CommandBuffer) Release() {
 // Reference: https://developer.apple.com/documentation/metal/mtlcommandbuffer/1443048-status?language=objc.
 func (cb CommandBuffer) Status() CommandBufferStatus {
 	return CommandBufferStatus(cb.commandBuffer.Send(sel_status))
+}
+
+// Error returns the error that occurred during the execution of the command buffer as a [CommandBufferError], or nil.
+//
+// Reference: https://developer.apple.com/documentation/metal/mtlcommandbuffer/error?language=objc.
+func (cb CommandBuffer) Error() error {
+	pool := cocoa.NSAutoreleasePool_new()
+	defer pool.Release()
+
+	err := cb.commandBuffer.Send(sel_error)
+	if err == 0 {
+		return nil
+	}
+	return CommandBufferError{
+		Code:        CommandBufferErrorCode(err.Send(sel_code)),
+		Description: cocoa.NSString{ID: err.Send(sel_localizedDescription)}.String(),
+	}
 }
 
 // PresentDrawable registers a drawable presentation to occur as soon as possible.
@@ -850,8 +894,10 @@ func (cb CommandBuffer) WaitUntilScheduled() {
 
 // RenderCommandEncoderWithDescriptor creates a render command encoder from a descriptor.
 //
+// RenderCommandEncoderWithDescriptor returns an error if the encoder cannot be created.
+//
 // Reference: https://developer.apple.com/documentation/metal/mtlcommandbuffer/1442999-rendercommandencoderwithdescript?language=objc.
-func (cb CommandBuffer) RenderCommandEncoderWithDescriptor(rpd RenderPassDescriptor) RenderCommandEncoder {
+func (cb CommandBuffer) RenderCommandEncoderWithDescriptor(rpd RenderPassDescriptor) (RenderCommandEncoder, error) {
 	var renderPassDescriptor = objc.ID(class_MTLRenderPassDescriptor).Send(sel_new)
 	var colorAttachments0 = renderPassDescriptor.Send(sel_colorAttachments).Send(sel_objectAtIndexedSubscript, 0)
 	colorAttachments0.Send(sel_setLoadAction, int(rpd.ColorAttachments[0].LoadAction))
@@ -864,22 +910,30 @@ func (cb CommandBuffer) RenderCommandEncoderWithDescriptor(rpd RenderPassDescrip
 	stencilAttachment.Send(sel_setTexture, rpd.StencilAttachment.Texture.texture)
 	var rce = cb.commandBuffer.Send(sel_renderCommandEncoderWithDescriptor, renderPassDescriptor)
 	renderPassDescriptor.Send(sel_release)
-	return RenderCommandEncoder{CommandEncoder{rce}}
+	if rce == 0 {
+		return RenderCommandEncoder{}, errors.New("mtl: renderCommandEncoderWithDescriptor returned nil")
+	}
+	return RenderCommandEncoder{CommandEncoder{rce}}, nil
 }
 
 // BlitCommandEncoder creates an encoder object that can encode
 // memory operation (blit) commands into this command buffer.
 //
+// BlitCommandEncoder returns an error if the encoder cannot be created.
+//
 // Reference: https://developer.apple.com/documentation/metal/mtlcommandbuffer/1443001-makeblitcommandencoder?language=objc.
-func (cb CommandBuffer) BlitCommandEncoder() BlitCommandEncoder {
+func (cb CommandBuffer) BlitCommandEncoder() (BlitCommandEncoder, error) {
 	ce := cb.commandBuffer.Send(sel_blitCommandEncoder)
-	return BlitCommandEncoder{CommandEncoder{ce}}
+	if ce == 0 {
+		return BlitCommandEncoder{}, errors.New("mtl: blitCommandEncoder returned nil")
+	}
+	return BlitCommandEncoder{CommandEncoder{ce}}, nil
 }
 
 // CommandEncoder is an encoder that writes sequential GPU commands
 // into a command buffer.
 //
-// Reference: https://developer.apple.com/documentation/metal/mtlcommandbuffer/1443001-blitcommandencoder?language=objc.
+// Reference: https://developer.apple.com/documentation/metal/mtlcommandencoder?language=objc.
 type CommandEncoder struct {
 	commandEncoder objc.ID
 }
@@ -897,10 +951,6 @@ func (ce CommandEncoder) EndEncoding() {
 // Reference: https://developer.apple.com/documentation/metal/mtlrendercommandencoder?language=objc.
 type RenderCommandEncoder struct {
 	CommandEncoder
-}
-
-func (rce RenderCommandEncoder) Release() {
-	rce.commandEncoder.Send(sel_release)
 }
 
 // SetRenderPipelineState sets the current render pipeline state object.
@@ -947,17 +997,6 @@ func (rce RenderCommandEncoder) SetFragmentTexture(texture Texture, index int) {
 	rce.commandEncoder.Send(sel_setFragmentTexture_atIndex, texture.texture, index)
 }
 
-func (rce RenderCommandEncoder) SetBlendColor(red, green, blue, alpha float32) {
-	rce.commandEncoder.Send(sel_setBlendColorRed_green_blue_alpha, red, green, blue, alpha)
-}
-
-// SetDepthStencilState sets the depth and stencil test state.
-//
-// Reference: https://developer.apple.com/documentation/metal/mtlrendercommandencoder/1516119-setdepthstencilstate?language=objc.
-func (rce RenderCommandEncoder) SetDepthStencilState(depthStencilState DepthStencilState) {
-	rce.commandEncoder.Send(sel_setDepthStencilState, depthStencilState.depthStencilState)
-}
-
 // DrawPrimitives renders one instance of primitives using vertex data
 // in contiguous array elements.
 //
@@ -994,22 +1033,20 @@ func (bce BlitCommandEncoder) Synchronize(resource Resource) {
 	bce.commandEncoder.Send(sel_synchronizeResource, resource.resource())
 }
 
-// SynchronizeTexture encodes a command that synchronizes a part of the CPU’s copy of a texture so that it matches the GPU’s copy.
+// CopyFromBuffer encodes a command that copies image data from a buffer into a texture slice.
 //
-// Reference: https://developer.apple.com/documentation/metal/mtlblitcommandencoder/1400757-synchronizetexture?language=objc.
-func (bce BlitCommandEncoder) SynchronizeTexture(texture Texture, slice int, level int) {
-	if runtime.GOOS == "ios" {
-		return
-	}
-	bce.commandEncoder.Send(sel_synchronizeTexture_slice_level, texture.texture, slice, level)
+// Reference: https://developer.apple.com/documentation/metal/mtlblitcommandencoder/copy(from:sourceoffset:sourcebytesperrow:sourcebytesperimage:sourcesize:to:destinationslice:destinationlevel:destinationorigin:)?language=objc.
+func (bce BlitCommandEncoder) CopyFromBuffer(sourceBuffer Buffer, sourceOffset uintptr, sourceBytesPerRow uintptr, sourceBytesPerImage uintptr, sourceSize Size, destinationTexture Texture, destinationSlice int, destinationLevel int, destinationOrigin Origin) {
+	bce.commandEncoder.Send(sel_copyFromBuffer_sourceOffset_sourceBytesPerRow_sourceBytesPerImage_sourceSize_toTexture_destinationSlice_destinationLevel_destinationOrigin,
+		sourceBuffer.buffer, sourceOffset, sourceBytesPerRow, sourceBytesPerImage, sourceSize, destinationTexture, destinationSlice, destinationLevel, destinationOrigin)
 }
 
-// CopyFromTexture encodes a command that copies image data from a texture’s slice into another slice.
+// CopyFromTextureToBuffer encodes a command that copies image data from a texture slice into a buffer.
 //
-// Reference: https://developer.apple.com/documentation/metal/mtlblitcommandencoder/1400754-copyfromtexture?language=objc.
-func (bce BlitCommandEncoder) CopyFromTexture(sourceTexture Texture, sourceSlice int, sourceLevel int, sourceOrigin Origin, sourceSize Size, destinationTexture Texture, destinationSlice int, destinationLevel int, destinationOrigin Origin) {
-	bce.commandEncoder.Send(sel_copyFromTexture_sourceSlice_sourceLevel_sourceOrigin_sourceSize_toTexture_destinationSlice_destinationLevel_destinationOrigin,
-		sourceTexture, sourceSlice, sourceLevel, sourceOrigin, sourceSize, destinationTexture, destinationSlice, destinationLevel, destinationOrigin)
+// Reference: https://developer.apple.com/documentation/metal/mtlblitcommandencoder/copy(from:sourceslice:sourcelevel:sourceorigin:sourcesize:to:destinationoffset:destinationbytesperrow:destinationbytesperimage:)?language=objc.
+func (bce BlitCommandEncoder) CopyFromTextureToBuffer(sourceTexture Texture, sourceSlice int, sourceLevel int, sourceOrigin Origin, sourceSize Size, destinationBuffer Buffer, destinationOffset uintptr, destinationBytesPerRow uintptr, destinationBytesPerImage uintptr) {
+	bce.commandEncoder.Send(sel_copyFromTexture_sourceSlice_sourceLevel_sourceOrigin_sourceSize_toBuffer_destinationOffset_destinationBytesPerRow_destinationBytesPerImage,
+		sourceTexture.texture, sourceSlice, sourceLevel, sourceOrigin, sourceSize, destinationBuffer.buffer, destinationOffset, destinationBytesPerRow, destinationBytesPerImage)
 }
 
 // Library is a collection of compiled graphics or compute functions.
@@ -1055,6 +1092,10 @@ func (t Texture) resource() unsafe.Pointer {
 	return *(*unsafe.Pointer)(unsafe.Pointer(&t.texture))
 }
 
+func (t Texture) Retain() {
+	t.texture.Send(sel_retain)
+}
+
 func (t Texture) Release() {
 	t.texture.Send(sel_release)
 }
@@ -1084,19 +1125,6 @@ func (t Texture) GetBytes(pixels []byte, bytesPerRow int, region Region, level i
 		return err
 	}
 	t.texture.Send(sel_getBytes_bytesPerRow_fromRegion_mipmapLevel, &pixels[0], uintptr(bytesPerRow), region, level)
-	return nil
-}
-
-// ReplaceRegion copies a block of pixels from pixels into the storage allocation for slice 0 of a texture.
-//
-// ReplaceRegion returns an error if len(pixels) is less than region.Size.Height * bytesPerRow.
-//
-// Reference: https://developer.apple.com/documentation/metal/mtltexture/1515464-replaceregion?language=objc.
-func (t Texture) ReplaceRegion(region Region, level int, pixels []byte, bytesPerRow int) error {
-	if err := checkPixelsForTransfer(pixels, bytesPerRow, region, "ReplaceRegion"); err != nil {
-		return err
-	}
-	t.texture.Send(sel_replaceRegion_mipmapLevel_withBytes_bytesPerRow, region, level, unsafe.Pointer(&pixels[0]), bytesPerRow)
 	return nil
 }
 
@@ -1134,20 +1162,69 @@ func (b Buffer) Length() uintptr {
 	return uintptr(b.buffer.Send(sel_length))
 }
 
-func (b Buffer) CopyToContents(data unsafe.Pointer, lengthInBytes uintptr) {
+// CopyToBufferAt copies data into the buffer's contents starting at offset, in bytes.
+//
+// CopyToBufferAt panics if data does not fit in the buffer.
+func CopyToBufferAt[T byte | uint32 | float32](b Buffer, data []T, offset uintptr) {
+	if len(data) == 0 {
+		return
+	}
+	size := unsafe.Sizeof(data[0]) * uintptr(len(data))
+	if l := b.Length(); offset > l || size > l-offset {
+		panic(fmt.Sprintf("mtl: data (offset: %d, length: %d) does not fit in the buffer (length: %d)", offset, size, l))
+	}
 	contents := b.buffer.Send(sel_contents)
-	copy(unsafe.Slice((*byte)(unsafe.Pointer(contents)), lengthInBytes), unsafe.Slice((*byte)(data), lengthInBytes))
+	copy(unsafe.Slice((*byte)(unsafe.Add(unsafe.Pointer(contents), offset)), size), unsafe.Slice((*byte)(unsafe.Pointer(&data[0])), size))
 	if runtime.GOOS != "ios" {
-		b.buffer.Send(sel_didModifyRange, 0, lengthInBytes)
+		b.buffer.Send(sel_didModifyRange, offset, size)
 	}
 }
 
-func (b Buffer) Retain() {
-	b.buffer.Send(sel_retain)
+// CopyFromBufferAt copies the buffer's contents starting at offset, in bytes, into data.
+//
+// CopyFromBufferAt panics if data does not fit in the buffer.
+func CopyFromBufferAt(b Buffer, data []byte, offset uintptr) {
+	if len(data) == 0 {
+		return
+	}
+	size := uintptr(len(data))
+	if l := b.Length(); offset > l || size > l-offset {
+		panic(fmt.Sprintf("mtl: data (offset: %d, length: %d) does not fit in the buffer (length: %d)", offset, size, l))
+	}
+	contents := b.buffer.Send(sel_contents)
+	copy(data, unsafe.Slice((*byte)(unsafe.Add(unsafe.Pointer(contents), offset)), size))
 }
 
 func (b Buffer) Release() {
 	b.buffer.Send(sel_release)
+}
+
+// ResidencySet is a collection of resource allocations that can move in and out of resident memory.
+//
+// Reference: https://developer.apple.com/documentation/metal/mtlresidencyset?language=objc.
+type ResidencySet struct {
+	residencySet objc.ID
+}
+
+// AddAllocation stages a single resource to join the residency set’s list of allocations.
+//
+// Reference: https://developer.apple.com/documentation/metal/mtlresidencyset/addallocation(_:)?language=objc.
+func (r ResidencySet) AddAllocation(resource Resource) {
+	r.residencySet.Send(sel_addAllocation, resource.resource())
+}
+
+// RemoveAllocation stages a single resource to leave the residency set’s list of allocations.
+//
+// Reference: https://developer.apple.com/documentation/metal/mtlresidencyset/removeallocation(_:)?language=objc.
+func (r ResidencySet) RemoveAllocation(resource Resource) {
+	r.residencySet.Send(sel_removeAllocation, resource.resource())
+}
+
+// Commit applies any pending additions to and removals from the residency set.
+//
+// Reference: https://developer.apple.com/documentation/metal/mtlresidencyset/commit()?language=objc.
+func (r ResidencySet) Commit() {
+	r.residencySet.Send(sel_commit)
 }
 
 // Function represents a programmable graphics or compute function executed by the GPU.
@@ -1237,43 +1314,4 @@ type ScissorRect struct {
 	Y      int
 	Width  int
 	Height int
-}
-
-// DepthStencilState is a depth and stencil state object that specifies the depth and stencil configuration and operations used in a render pass.
-//
-// Reference: https://developer.apple.com/documentation/metal/mtldepthstencilstate?language=objc.
-type DepthStencilState struct {
-	depthStencilState objc.ID
-}
-
-func (d DepthStencilState) Release() {
-	d.depthStencilState.Send(sel_release)
-}
-
-// DepthStencilDescriptor is an object that configures new MTLDepthStencilState objects.
-//
-// Reference: https://developer.apple.com/documentation/metal/mtldepthstencildescriptor?language=objc.
-type DepthStencilDescriptor struct {
-	// BackFaceStencil is the stencil descriptor for back-facing primitives.
-	BackFaceStencil StencilDescriptor
-
-	// FrontFaceStencil is The stencil descriptor for front-facing primitives.
-	FrontFaceStencil StencilDescriptor
-}
-
-// StencilDescriptor is an object that defines the front-facing or back-facing stencil operations of a depth and stencil state object.
-//
-// Reference: https://developer.apple.com/documentation/metal/mtlstencildescriptor?language=objc.
-type StencilDescriptor struct {
-	// StencilFailureOperation is the operation that is performed to update the values in the stencil attachment when the stencil test fails.
-	StencilFailureOperation StencilOperation
-
-	// DepthFailureOperation is the operation that is performed to update the values in the stencil attachment when the stencil test passes, but the depth test fails.
-	DepthFailureOperation StencilOperation
-
-	// DepthStencilPassOperation is the operation that is performed to update the values in the stencil attachment when both the stencil test and the depth test pass.
-	DepthStencilPassOperation StencilOperation
-
-	// StencilCompareFunction is the comparison that is performed between the masked reference value and a masked value in the stencil attachment.
-	StencilCompareFunction CompareFunction
 }

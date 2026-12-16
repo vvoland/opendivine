@@ -64,6 +64,7 @@ type userInterfaceImpl struct {
 	context       *context
 	inputState    InputState
 	nativeTouches []C.struct_Touch
+	touchIDs      touchIDAllocator
 
 	mu sync.Mutex
 }
@@ -152,7 +153,7 @@ func (*UserInterface) Window() Window {
 	return &nullWindow{}
 }
 
-func (u *UserInterface) updateIconIfNeeded() error {
+func (u *UserInterface) updateWindowImagesIfNeeded() error {
 	return nil
 }
 

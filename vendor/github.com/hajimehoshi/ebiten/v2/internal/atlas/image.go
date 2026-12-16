@@ -37,6 +37,22 @@ var (
 	maxSize            = 0
 )
 
+// maxPageSizeOn32Bit is the maximum width and height of an atlas page on 32-bit architectures.
+//
+// Textures can be in the process's address space, e.g. with a software rasterizer. Extending a page allocates
+// a larger texture while the current one is alive: extending an 8192x4096 page to 8192x8192 needs a contiguous
+// 256 MiB block in addition to the current 128 MiB. A 32-bit address space fragmented by other allocations often
+// has no free block that large, while a 4096x4096 page needs only 64 MiB (#3882).
+const maxPageSizeOn32Bit = 4096
+
+// maxPageSize returns the maximum width and height of an atlas page.
+func maxPageSize() int {
+	if bits.UintSize == 32 {
+		return min(maxSize, maxPageSizeOn32Bit)
+	}
+	return maxSize
+}
+
 func appendDeferred(f func()) {
 	deferredM.Lock()
 	defer deferredM.Unlock()
@@ -91,6 +107,16 @@ func putImagesOnSourceBackend() {
 	imagesToPutOnSourceBackend.clear()
 }
 
+type backendType uint8
+
+const (
+	backendTypeSource backendType = iota
+	backendTypeDestination
+
+	// backendTypeIsolatedDestination is reserved for destinations moved repeatedly due to source conflicts.
+	backendTypeIsolatedDestination
+)
+
 // backend is a big texture atlas that can have multiple images.
 // backend is a texture in GPU.
 type backend struct {
@@ -107,13 +133,7 @@ type backend struct {
 	// screen indicates whether this backend is used as a screen image or not.
 	screen bool
 
-	// source reports whether this backend is mainly used a rendering source, but this is not 100%.
-	//
-	// If a non-source (destination) image is used as a source many times,
-	// the image's backend might be turned into a source backend to optimize draw calls.
-	//
-	// source is always false when the image type is not ImageTypeRegular.
-	source bool
+	typ backendType
 
 	// sourceInThisFrame reports whether this backend is used as a source in this frame.
 	// sourceInThisFrame is reset every frame.
@@ -178,13 +198,55 @@ func clearImage(dst *graphicscommand.Image, region image.Rectangle) {
 	dst.DrawTriangles([graphics.ShaderSrcImageCount]*graphicscommand.Image{}, vs, is, graphicsdriver.BlendClear, region, [graphics.ShaderSrcImageCount]image.Rectangle{}, clearShader.ensureShader(), nil)
 }
 
+// locks holds the mutexes for the backends and the flushes.
+// The mutexes must be locked and unlocked only by the methods of locks.
+type locks struct {
+	// backendsMu is a mutex for critical sections of the backend and packing.Node objects.
+	backendsMu sync.Mutex
+
+	// flushMu serializes the flushes of the graphics commands that can happen between frames.
+	flushMu sync.Mutex
+}
+
+func (l *locks) lockBackends() {
+	l.backendsMu.Lock()
+}
+
+func (l *locks) unlockBackends() {
+	l.backendsMu.Unlock()
+}
+
+// lockFlush locks flushMu.
+// lockFlush must not be called with backendsMu locked. Use lockFlushAndBackends to lock both.
+func (l *locks) lockFlush() {
+	l.flushMu.Lock()
+}
+
+func (l *locks) unlockFlush() {
+	l.flushMu.Unlock()
+}
+
+// lockFlushAndBackends locks flushMu and backendsMu.
+func (l *locks) lockFlushAndBackends() {
+	l.flushMu.Lock()
+	l.backendsMu.Lock()
+}
+
+// unlockFlushAndBackends unlocks the mutexes locked by lockFlushAndBackends.
+func (l *locks) unlockFlushAndBackends() {
+	l.backendsMu.Unlock()
+	l.flushMu.Unlock()
+}
+
 var (
-	// backendsM is a mutex for critical sections of the backend and packing.Node objects.
-	backendsM sync.Mutex
+	theLocks locks
 
 	// inFrame indicates whether the current state is in between BeginFrame and EndFrame or not.
 	// If inFrame is false, function calls on an image should be deferred until the next BeginFrame.
 	inFrame bool
+
+	// theDeferredReadPixels is the pixel read-backs requested between frames and not queued yet.
+	theDeferredReadPixels []*deferredReadPixels
 
 	initOnce  sync.Once
 	inited    atomic.Bool
@@ -232,6 +294,7 @@ type imageImpl struct {
 
 	backend                   *backend
 	backendCreatedInThisFrame bool
+	relocatedFromSource       bool
 
 	node *packing.Node
 
@@ -243,9 +306,7 @@ type imageImpl struct {
 	// The type is int64 instead of int to avoid overflow when comparing the limitation.
 	//
 	// usedAsSourceCount is increased if the image is used as a rendering source, or set to 0 if the image is
-	// modified.
-	//
-	// WritePixels doesn't affect this value since WritePixels can be done on images on an atlas.
+	// modified. WritePixels also resets this value.
 	usedAsSourceCount int64
 
 	// usedAsDestinationCount represents how many times an image is used as a rendering destination at DrawTriangles.
@@ -260,10 +321,14 @@ type imageImpl struct {
 //
 // moveTo is similar to C++'s move semantics.
 func (i *Image) moveTo(dst *Image) {
+	// Backend migration must preserve the destination image's usage history.
+	usedAsDestinationCount := dst.usedAsDestinationCount
+
 	dst.deallocateImpl()
 	dst.cleanup.Stop()
 
 	impl := *i.imageImpl
+	impl.usedAsDestinationCount = usedAsDestinationCount
 	dst.imageImpl = &impl
 	if dst.backend != nil {
 		dst.cleanup = runtime.AddCleanup(dst, (*imageImpl).cleanup, dst.imageImpl)
@@ -282,7 +347,7 @@ func (i *Image) isOnSourceBackend() bool {
 	if i.backend == nil {
 		return false
 	}
-	return i.backend.source
+	return i.backend.typ == backendTypeSource
 }
 
 func (i *Image) resetUsedAsSourceCount() {
@@ -305,14 +370,7 @@ func (i *Image) ensureIsolatedFromSource(backends []*backend) {
 	imagesUsedAsDestination.add(i)
 
 	if i.backend == nil {
-		// `sourceInThisFrame` of `backends` should be true, so `backends` should be in `bs`.
-		var bs []*backend
-		for _, b := range theBackends {
-			if b.sourceInThisFrame {
-				bs = append(bs, b)
-			}
-		}
-		i.allocate(bs, false)
+		i.allocate(backendTypeDestination)
 		i.backendCreatedInThisFrame = true
 		return
 	}
@@ -321,24 +379,19 @@ func (i *Image) ensureIsolatedFromSource(backends []*backend) {
 		return
 	}
 
-	// Check if i has the same backend as the given backends.
-	if !slices.ContainsFunc(backends, func(b *backend) bool {
-		return i.backend == b
-	}) {
+	if !slices.Contains(backends, i.backend) {
 		return
 	}
 
-	newI := NewImage(i.width, i.height, i.imageType)
-
-	// Call allocate explicitly in order to have an isolated backend from the specified backends.
-	// `sourceInThisFrame` of `backends` should be true, so `backends` should be in `bs`.
-	bs := []*backend{i.backend}
-	for _, b := range theBackends {
-		if b.sourceInThisFrame {
-			bs = append(bs, b)
-		}
+	// After the first move, the image can still batch with new destinations.
+	// After another conflict, keep new destinations off its page so that
+	// drawing from each of them doesn't copy the entire image again (#4092).
+	typ := backendTypeDestination
+	if i.relocatedFromSource {
+		typ = backendTypeIsolatedDestination
 	}
-	newI.allocate(bs, false)
+	newI := NewImage(i.width, i.height, i.imageType)
+	newI.allocate(typ)
 
 	w, h := float32(i.width), float32(i.height)
 	vs := make([]float32, 4*graphics.VertexFloatCount)
@@ -349,11 +402,12 @@ func (i *Image) ensureIsolatedFromSource(backends []*backend) {
 
 	newI.drawTriangles([graphics.ShaderSrcImageCount]*Image{i}, vs, is, graphicsdriver.BlendCopy, dr, [graphics.ShaderSrcImageCount]image.Rectangle{sr}, NearestFilterShader, nil)
 	newI.moveTo(i)
+	i.relocatedFromSource = true
 }
 
 func (i *Image) putOnSourceBackend() {
 	if i.backend == nil {
-		i.allocate(nil, true)
+		i.allocate(backendTypeSource)
 		return
 	}
 
@@ -362,7 +416,7 @@ func (i *Image) putOnSourceBackend() {
 	}
 
 	if !i.canBePutOnAtlas() {
-		panic("atlas: putOnSourceBackend cannot be called on a image that cannot be on an atlas")
+		panic("atlas: putOnSourceBackend cannot be called on an image that cannot be on an atlas")
 	}
 
 	if i.imageType != ImageTypeRegular {
@@ -370,7 +424,7 @@ func (i *Image) putOnSourceBackend() {
 	}
 
 	newI := NewImage(i.width, i.height, ImageTypeRegular)
-	newI.allocate(nil, true)
+	newI.allocate(backendTypeSource)
 
 	w, h := float32(i.width), float32(i.height)
 	vs := make([]float32, 4*graphics.VertexFloatCount)
@@ -384,13 +438,13 @@ func (i *Image) putOnSourceBackend() {
 	i.usedAsSourceCount = 0
 
 	if !i.isOnSourceBackend() {
-		panic("atlas: i must be on a source backend but not")
+		panic("atlas: image must be on a source backend")
 	}
 }
 
 func (i *imageImpl) regionWithPadding() image.Rectangle {
 	if i.backend == nil {
-		panic("atlas: backend must not be nil: not allocated yet?")
+		panic("atlas: backend must not be nil: not allocated yet")
 	}
 	if !i.isOnAtlas() {
 		return image.Rect(0, 0, i.width+i.paddingSize(), i.height+i.paddingSize())
@@ -416,8 +470,15 @@ func (i *imageImpl) regionWithPadding() image.Rectangle {
 //	10: Custom2
 //	11: Custom3
 func (i *Image) DrawTriangles(srcs [graphics.ShaderSrcImageCount]*Image, vertices []float32, indices []uint32, blend graphicsdriver.Blend, dstRegion image.Rectangle, srcRegions [graphics.ShaderSrcImageCount]image.Rectangle, shader *Shader, uniforms []uint32) {
-	backendsM.Lock()
-	defer backendsM.Unlock()
+	// Check this before deferring the draw, so that the panic is at the caller.
+	for _, src := range srcs {
+		if src == i {
+			panic("atlas: Image.DrawTriangles: source must be different from the receiver")
+		}
+	}
+
+	theLocks.lockBackends()
+	defer theLocks.unlockBackends()
 
 	if !inFrame {
 		vs := make([]float32, len(vertices))
@@ -443,9 +504,8 @@ func (i *Image) drawTriangles(srcs [graphics.ShaderSrcImageCount]*Image, vertice
 			continue
 		}
 		if src.backend == nil {
-			// It is possible to spcify i.backend as a forbidden backend, but this might prevent a good allocation for a source image.
-			// If the backend becomes the same as i's, i's backend will be changed at ensureIsolatedFromSource.
-			src.allocate(nil, i.imageType == ImageTypeRegular)
+			// ensureIsolatedFromSource moves the destination if it shares the source's backend.
+			src.allocateAsSource()
 		}
 		backends = append(backends, src.backend)
 		src.backend.sourceInThisFrame = true
@@ -471,14 +531,16 @@ func (i *Image) drawTriangles(srcs [graphics.ShaderSrcImageCount]*Image, vertice
 	if srcs[0] != nil {
 		r := srcs[0].regionWithPadding()
 		oxf, oyf = float32(r.Min.X), float32(r.Min.Y)
-		n := len(vertices)
-		for i := 0; i < n; i += graphics.VertexFloatCount {
-			vertices[i] += dx
-			vertices[i+1] += dy
-			vertices[i+2] += oxf
-			vertices[i+3] += oyf
+		if dx != 0 || dy != 0 || oxf != 0 || oyf != 0 {
+			n := len(vertices)
+			for i := 0; i < n; i += graphics.VertexFloatCount {
+				vertices[i] += dx
+				vertices[i+1] += dy
+				vertices[i+2] += oxf
+				vertices[i+3] += oyf
+			}
 		}
-	} else {
+	} else if dx != 0 || dy != 0 {
 		n := len(vertices)
 		for i := 0; i < n; i += graphics.VertexFloatCount {
 			vertices[i] += dx
@@ -511,8 +573,8 @@ func (i *Image) drawTriangles(srcs [graphics.ShaderSrcImageCount]*Image, vertice
 
 // WritePixels replaces the pixels on the image.
 func (i *Image) WritePixels(pix []byte, region image.Rectangle) {
-	backendsM.Lock()
-	defer backendsM.Unlock()
+	theLocks.lockBackends()
+	defer theLocks.unlockBackends()
 
 	if !inFrame {
 		copied := make([]byte, len(pix))
@@ -529,7 +591,7 @@ func (i *Image) WritePixels(pix []byte, region image.Rectangle) {
 
 func (i *Image) writePixels(pix []byte, region image.Rectangle) {
 	if l := 4 * region.Dx() * region.Dy(); len(pix) != l {
-		panic(fmt.Sprintf("atlas: len(p) must be %d but %d", l, len(pix)))
+		panic(fmt.Sprintf("atlas: len(pix) must be %d but %d", l, len(pix)))
 	}
 
 	i.resetUsedAsSourceCount()
@@ -539,7 +601,7 @@ func (i *Image) writePixels(pix []byte, region image.Rectangle) {
 			return
 		}
 		// Allocate as a source as this image will likely be used as a source.
-		i.allocate(nil, i.imageType == ImageTypeRegular)
+		i.allocateAsSource()
 	}
 
 	r := i.regionWithPadding()
@@ -585,31 +647,64 @@ func (i *Image) writePixels(pix []byte, region image.Rectangle) {
 		}
 
 		// Copy the content.
-		for j := 0; j < region.Dy(); j++ {
+		for j := range region.Dy() {
 			copy(bs[4*j*r.Dx():], pix[4*j*region.Dx():4*(j+1)*region.Dx()])
 		}
 	})
 	i.backend.backendImage.WritePixels(pixb, r)
 }
 
-func (i *Image) ReadPixels(graphicsDriver graphicsdriver.Graphics, pixels []byte, region image.Rectangle) (ok bool, err error) {
-	backendsM.Lock()
-	defer backendsM.Unlock()
+// deferredReadPixels is a pixel read-back requested between frames.
+type deferredReadPixels struct {
+	result *graphicscommand.PixelReadback
+
+	// queued is closed when the read-back is queued or aborted.
+	queued chan struct{}
+}
+
+// ReadPixelsAsync starts a pixel read-back and returns its result without waiting for a frame.
+func (i *Image) ReadPixelsAsync(pixels []byte, region image.Rectangle) *graphicscommand.PixelReadback {
+	theLocks.lockBackends()
+	defer theLocks.unlockBackends()
+
+	result := graphicscommand.NewPixelReadback()
 
 	if !inFrame {
-		// Not ready to read pixels. Try this later.
-		return false, nil
+		// Queue the read-back at the next BeginFrame, in order with the other deferred operations, so
+		// that it includes the operations before it and excludes the operations after it.
+		d := &deferredReadPixels{
+			result: result,
+			queued: make(chan struct{}),
+		}
+		theDeferredReadPixels = append(theDeferredReadPixels, d)
+		appendDeferred(func() {
+			idx := slices.Index(theDeferredReadPixels, d)
+			if idx < 0 {
+				// The read-back has been aborted.
+				return
+			}
+			theDeferredReadPixels = slices.Delete(theDeferredReadPixels, idx, idx+1)
+			i.readPixelsAsync(pixels, region, result)
+			close(d.queued)
+		})
+		return result
 	}
 
 	// In the tests, BeginFrame might not be called often and then images might not be disposed (#2292).
 	// To prevent memory leaks, flush the deferred functions here.
 	flushDeferred()
 
+	i.readPixelsAsync(pixels, region, result)
+	return result
+}
+
+// readPixelsAsync queues a pixel read-back that completes result.
+// readPixelsAsync must be called in a frame with backendsMu locked.
+func (i *Image) readPixelsAsync(pixels []byte, region image.Rectangle, result *graphicscommand.PixelReadback) {
 	if i.backend == nil || i.backend.backendImage == nil {
-		for i := range pixels {
-			pixels[i] = 0
-		}
-		return true, nil
+		clear(pixels)
+		result.Complete(nil)
+		return
 	}
 
 	args := []graphicsdriver.PixelsArgs{
@@ -618,19 +713,16 @@ func (i *Image) ReadPixels(graphicsDriver graphicsdriver.Graphics, pixels []byte
 			Region: region.Add(i.regionWithPadding().Min),
 		},
 	}
-	if err := i.backend.backendImage.ReadPixels(graphicsDriver, args); err != nil {
-		return false, err
-	}
-	return true, nil
+	i.backend.backendImage.ReadPixelsAsync(args, result)
 }
 
 // Deallocate deallocates the internal state.
 // Even after this call, the image is still available as a new cleared image.
 func (i *Image) Deallocate() {
-	backendsM.Lock()
-	defer backendsM.Unlock()
+	theLocks.lockBackends()
+	defer theLocks.unlockBackends()
 
-	// i.cleanup is rewritten under backendsM e.g. at moveTo.
+	// i.cleanup is rewritten under backendsMu e.g. at moveTo.
 	i.cleanup.Stop()
 
 	if !inFrame {
@@ -651,6 +743,7 @@ func (i *imageImpl) deallocateImpl() {
 
 	i.usedAsSourceCount = 0
 	i.usedAsDestinationCount = 0
+	i.relocatedFromSource = false
 
 	if i.backend == nil {
 		// Not allocated yet.
@@ -686,8 +779,8 @@ func (i *imageImpl) deallocateImpl() {
 // MaxImageSize returns the maximum width and height of an image in pixels.
 // MaxImageSize returns 0 before the graphics driver is ready.
 func MaxImageSize() int {
-	backendsM.Lock()
-	defer backendsM.Unlock()
+	theLocks.lockBackends()
+	defer theLocks.unlockBackends()
 	return maxSize
 }
 
@@ -709,7 +802,8 @@ func (i *Image) canBePutOnAtlas() bool {
 	if i.imageType != ImageTypeRegular {
 		return false
 	}
-	return i.width <= maxSize && i.height <= maxSize
+	s := maxPageSize()
+	return i.width <= s && i.height <= s
 }
 
 func (i *imageImpl) cleanup() {
@@ -720,7 +814,15 @@ func (i *imageImpl) cleanup() {
 	})
 }
 
-func (i *Image) allocate(forbiddenBackends []*backend, asSource bool) {
+func (i *Image) allocateAsSource() {
+	if i.imageType == ImageTypeRegular {
+		i.allocate(backendTypeSource)
+	} else {
+		i.allocate(backendTypeDestination)
+	}
+}
+
+func (i *Image) allocate(typ backendType) {
 	if i.backend != nil {
 		panic("atlas: the image is already allocated")
 	}
@@ -728,7 +830,7 @@ func (i *Image) allocate(forbiddenBackends []*backend, asSource bool) {
 	i.cleanup = runtime.AddCleanup(i, (*imageImpl).cleanup, i.imageImpl)
 
 	if i.imageType == ImageTypeScreen {
-		if asSource {
+		if typ == backendTypeSource {
 			panic("atlas: a screen image cannot be created as a source")
 		}
 		// A screen image doesn't have a padding.
@@ -737,6 +839,7 @@ func (i *Image) allocate(forbiddenBackends []*backend, asSource bool) {
 			height:       i.height,
 			backendImage: graphicscommand.NewImage(i.width, i.height, true, ""),
 			screen:       true,
+			typ:          backendTypeDestination,
 		}
 		i.backend.clear(image.Rect(0, 0, i.width, i.height))
 		theBackends = append(theBackends, i.backend)
@@ -755,7 +858,7 @@ func (i *Image) allocate(forbiddenBackends []*backend, asSource bool) {
 			width:        wp,
 			height:       hp,
 			backendImage: graphicscommand.NewImage(wp, hp, false, ""),
-			source:       asSource,
+			typ:          typ,
 		}
 		i.backend.clear(image.Rect(0, 0, wp, hp))
 		theBackends = append(theBackends, i.backend)
@@ -763,15 +866,13 @@ func (i *Image) allocate(forbiddenBackends []*backend, asSource bool) {
 	}
 
 	// Check if an existing backend is available.
-loop:
 	for _, b := range theBackends {
-		if b.source != asSource {
+		if b.typ != typ {
 			continue
 		}
-		for _, bb := range forbiddenBackends {
-			if b == bb {
-				continue loop
-			}
+		// drawTriangles marks all source backends before allocating the destination.
+		if typ != backendTypeSource && b.sourceInThisFrame {
+			continue
 		}
 
 		if n, ok := b.tryAlloc(wp, hp); ok {
@@ -782,32 +883,33 @@ loop:
 	}
 
 	var width, height int
-	if asSource {
+	if typ == backendTypeSource {
 		width, height = minSourceSize, minSourceSize
 	} else {
 		width, height = minDestinationSize, minDestinationSize
 	}
+	maxPage := maxPageSize()
 	for i.width > width {
-		if width == maxSize {
+		if width == maxPage {
 			panic(fmt.Sprintf("atlas: the image being put on an atlas is too big: width: %d, height: %d", i.width, i.height))
 		}
 		width *= 2
 	}
 	for i.height > height {
-		if height == maxSize {
+		if height == maxPage {
 			panic(fmt.Sprintf("atlas: the image being put on an atlas is too big: width: %d, height: %d", i.width, i.height))
 		}
 		height *= 2
 	}
 
 	// Only a regular image can be put on an atlas, so every image on this page has the same padding.
-	page := packing.NewPage(width, height, maxSize, i.paddingSize())
+	page := packing.NewPage(width, height, maxPage, i.paddingSize())
 	b := &backend{
 		width:        width,
 		height:       height,
 		backendImage: graphicscommand.NewImage(width, height, false, ""),
 		page:         page,
-		source:       asSource,
+		typ:          typ,
 	}
 	b.clear(image.Rect(0, 0, width, height))
 	theBackends = append(theBackends, b)
@@ -821,8 +923,8 @@ loop:
 }
 
 func (i *Image) DumpScreenshot(graphicsDriver graphicsdriver.Graphics, path string, blackbg bool) (string, error) {
-	backendsM.Lock()
-	defer backendsM.Unlock()
+	theLocks.lockBackends()
+	defer theLocks.unlockBackends()
 
 	if !inFrame {
 		panic("atlas: DumpScreenshot must be called in between BeginFrame and EndFrame")
@@ -831,9 +933,64 @@ func (i *Image) DumpScreenshot(graphicsDriver graphicsdriver.Graphics, path stri
 	return i.backend.backendImage.Dump(graphicsDriver, path, blackbg, image.Rect(0, 0, i.width, i.height))
 }
 
+// FlushAndPollPixelReadbacks submits pending commands and checks read-back completion.
+func FlushAndPollPixelReadbacks(graphicsDriver graphicsdriver.Graphics) error {
+	theLocks.lockFlushAndBackends()
+	defer theLocks.unlockFlushAndBackends()
+
+	return graphicscommand.FlushAndPollPixelReadbacks(graphicsDriver)
+}
+
+// FlushAndWaitPixelReadbacks submits pending commands and completes the given read-backs.
+// A read-back requested between frames is waited for until the next frame queues it.
+func FlushAndWaitPixelReadbacks(graphicsDriver graphicsdriver.Graphics, results []*graphicscommand.PixelReadback) error {
+	// backendsMu must not be held while waiting, as BeginFrame needs it to queue the read-backs.
+	for {
+		queued := deferredReadPixelsQueued(results)
+		if queued == nil {
+			break
+		}
+		<-queued
+	}
+
+	theLocks.lockFlushAndBackends()
+	defer theLocks.unlockFlushAndBackends()
+
+	return graphicscommand.FlushAndWaitPixelReadbacks(graphicsDriver, results)
+}
+
+// deferredReadPixelsQueued returns the channel closed when the first of results that is not queued yet
+// is queued, or nil when all of results are queued.
+func deferredReadPixelsQueued(results []*graphicscommand.PixelReadback) <-chan struct{} {
+	theLocks.lockBackends()
+	defer theLocks.unlockBackends()
+
+	for _, d := range theDeferredReadPixels {
+		if slices.Contains(results, d.result) {
+			return d.queued
+		}
+	}
+	return nil
+}
+
+// AbortReadPixels completes pending, queued, and deferred pixel read-backs with an error.
+func AbortReadPixels() {
+	theLocks.lockFlushAndBackends()
+	defer theLocks.unlockFlushAndBackends()
+
+	for _, d := range theDeferredReadPixels {
+		d.result.Abort()
+		close(d.queued)
+	}
+	clear(theDeferredReadPixels)
+	theDeferredReadPixels = theDeferredReadPixels[:0]
+
+	graphicscommand.AbortReadPixels()
+}
+
 func EndFrame(graphicsDriver graphicsdriver.Graphics) error {
-	backendsM.Lock()
-	defer backendsM.Unlock()
+	theLocks.lockBackends()
+	defer theLocks.unlockBackends()
 	defer func() {
 		inFrame = false
 	}()
@@ -847,8 +1004,6 @@ func EndFrame(graphicsDriver graphicsdriver.Graphics) error {
 	}
 
 	if theGPUResourcesState.isSavingGPUResourcesRequested() {
-		defer theGPUResourcesState.finishSavingGPUResources()
-
 		flushDeferred()
 		for _, b := range theBackends {
 			if b.backendImage == nil {
@@ -875,6 +1030,8 @@ func EndFrame(graphicsDriver graphicsdriver.Graphics) error {
 						err = b.backendImage.ReadPixels(graphicsDriver, args)
 					})
 					if err != nil {
+						// The saved pixels are incomplete, so the resources cannot be restored from them.
+						theGPUResourcesState.finishSavingGPUResources(false)
 						return err
 					}
 				}
@@ -886,14 +1043,39 @@ func EndFrame(graphicsDriver graphicsdriver.Graphics) error {
 				region: region,
 			}
 		}
+		theGPUResourcesState.finishSavingGPUResources(true)
 	}
 
 	return nil
 }
 
+// FlushCommands flushes the recorded graphics commands, and presents the screen if present is true.
+// FlushCommands must be called between EndFrame and the next BeginFrame.
 func FlushCommands(graphicsDriver graphicsdriver.Graphics, present bool) error {
-	backendsM.Lock()
-	defer backendsM.Unlock()
+	theLocks.lockFlush()
+	defer theLocks.unlockFlush()
+
+	logBackendImagesBetweenFrames()
+
+	mode := graphicsdriver.FlushModeEndFrame
+	if present {
+		mode = graphicsdriver.FlushModePresent
+	}
+	// backendsMu is not locked during the flush, which can wait for the display with vsync on. Image operations
+	// from other goroutines are only deferred between frames, but they need backendsMu to do so (#4103).
+	// Graphics commands are recorded only in a frame, so no command is recorded during this flush.
+	if err := graphicscommand.FlushCommands(graphicsDriver, mode); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+// logBackendImagesBetweenFrames logs the backend images in the debug mode.
+// logBackendImagesBetweenFrames must be called between frames.
+func logBackendImagesBetweenFrames() {
+	theLocks.lockBackends()
+	defer theLocks.unlockBackends()
 
 	if inFrame {
 		panic("atlas: inFrame must be false in FlushCommands")
@@ -910,16 +1092,6 @@ func FlushCommands(graphicsDriver graphicsdriver.Graphics, present bool) error {
 		}
 		graphicscommand.LogImagesInfo(imgs)
 	}
-
-	mode := graphicsdriver.FlushModeEndFrame
-	if present {
-		mode = graphicsdriver.FlushModePresent
-	}
-	if err := graphicscommand.FlushCommands(graphicsDriver, mode); err != nil {
-		return err
-	}
-
-	return nil
 }
 
 func floorPowerOf2(x int) int {
@@ -930,8 +1102,8 @@ func floorPowerOf2(x int) int {
 }
 
 func BeginFrame(graphicsDriver graphicsdriver.Graphics) error {
-	backendsM.Lock()
-	defer backendsM.Unlock()
+	theLocks.lockBackends()
+	defer theLocks.unlockBackends()
 
 	if inFrame {
 		panic("atlas: inFrame must be false in BeginFrame")
@@ -946,7 +1118,7 @@ func BeginFrame(graphicsDriver graphicsdriver.Graphics) error {
 			return
 		}
 		if len(theBackends) != 0 {
-			panic("atlas: all the images must be not on an atlas before the game starts")
+			panic("atlas: no images must be on an atlas before the game starts")
 		}
 
 		// min*Size and maxSize can already be set for testings.
@@ -1009,8 +1181,8 @@ func BeginFrame(graphicsDriver graphicsdriver.Graphics) error {
 }
 
 func DumpImages(graphicsDriver graphicsdriver.Graphics, dir string) (string, error) {
-	backendsM.Lock()
-	defer backendsM.Unlock()
+	theLocks.lockBackends()
+	defer theLocks.unlockBackends()
 
 	if !inFrame {
 		panic("atlas: DumpImages must be called in between BeginFrame and EndFrame")
@@ -1027,8 +1199,8 @@ func DumpImages(graphicsDriver graphicsdriver.Graphics, dir string) (string, err
 }
 
 func TotalGPUImageMemoryUsageInBytes() int64 {
-	backendsM.Lock()
-	defer backendsM.Unlock()
+	theLocks.lockBackends()
+	defer theLocks.unlockBackends()
 
 	var sum int64
 	for _, b := range theBackends {

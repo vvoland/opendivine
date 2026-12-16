@@ -65,6 +65,7 @@ const (
 	_DM_PELSWIDTH                                              = 0x00080000
 	_DM_PELSHEIGHT                                             = 0x00100000
 	_DM_DISPLAYFREQUENCY                                       = 0x00400000
+	_DM_POINTERHITTEST                                         = 0x0250
 	_DWM_BB_BLURREGION                                         = 0x00000002
 	_DWM_BB_ENABLE                                             = 0x00000001
 	_EDS_ROTATEDMODE                                           = 0x00000004
@@ -122,6 +123,7 @@ const (
 	_PFD_STEREO                                                = 0x00000002
 	_PFD_SUPPORT_OPENGL                                        = 0x00000020
 	_PFD_TYPE_RGBA                                             = 0
+	_PT_TOUCHPAD                                               = 5
 	_QS_ALLEVENTS                                              = _QS_INPUT | _QS_POSTMESSAGE | _QS_TIMER | _QS_PAINT | _QS_HOTKEY
 	_QS_ALLINPUT                                               = _QS_INPUT | _QS_POSTMESSAGE | _QS_TIMER | _QS_PAINT | _QS_HOTKEY | _QS_SENDMESSAGE
 	_QS_HOTKEY                                                 = 0x0080
@@ -137,6 +139,7 @@ const (
 	_QS_TIMER                                                  = 0x0010
 	_RID_INPUT                                                 = 0x10000003
 	_RIDEV_REMOVE                                              = 0x00000001
+	_RIM_TYPEMOUSE                                             = 0
 	_SC_KEYMENU                                                = 0xf100
 	_SC_MONITORPOWER                                           = 0xf170
 	_SC_SCREENSAVE                                             = 0xf140
@@ -157,6 +160,8 @@ const (
 	_SM_REMOTESESSION                                          = 0x1000
 	_SPI_GETFOREGROUNDLOCKTIMEOUT                              = 0x2000
 	_SPI_GETMOUSETRAILS                                        = 94
+	_SPI_GETWHEELSCROLLCHARS                                   = 0x006C
+	_SPI_GETWHEELSCROLLLINES                                   = 0x0068
 	_SPI_SETFOREGROUNDLOCKTIMEOUT                              = 0x2001
 	_SPI_SETMOUSETRAILS                                        = 93
 	_SPIF_SENDCHANGE                                           = _SPIF_SENDWININICHANGE
@@ -207,6 +212,7 @@ const (
 	_VK_SUBTRACT                                               = 0x6D
 	_WAIT_FAILED                                               = 0xffffffff
 	_WHEEL_DELTA                                               = 120
+	_WHEEL_PAGESCROLL                                          = 0xFFFFFFFF
 	_WGL_ACCUM_BITS_ARB                                        = 0x201D
 	_WGL_ACCELERATION_ARB                                      = 0x2003
 	_WGL_ACCUM_ALPHA_BITS_ARB                                  = 0x2021
@@ -737,6 +743,7 @@ var (
 	dwmapi   = windows.NewLazySystemDLL("dwmapi.dll")
 	gdi32    = windows.NewLazySystemDLL("gdi32.dll")
 	kernel32 = windows.NewLazySystemDLL("kernel32.dll")
+	ole32    = windows.NewLazySystemDLL("ole32.dll")
 	opengl32 = windows.NewLazySystemDLL("opengl32.dll")
 	shcore   = windows.NewLazySystemDLL("shcore.dll")
 	shell32  = windows.NewLazySystemDLL("shell32.dll")
@@ -759,6 +766,8 @@ var (
 
 	procGetModuleHandleExW      = kernel32.NewProc("GetModuleHandleExW")
 	procSetThreadExecutionState = kernel32.NewProc("SetThreadExecutionState")
+
+	procCoCreateInstance = ole32.NewProc("CoCreateInstance")
 
 	procWGLCreateContext     = opengl32.NewProc("wglCreateContext")
 	procWGLDeleteContext     = opengl32.NewProc("wglDeleteContext")
@@ -806,6 +815,7 @@ var (
 	procFlashWindow                   = user32.NewProc("FlashWindow")
 	procGetActiveWindow               = user32.NewProc("GetActiveWindow")
 	procGetClassLongPtrW              = user32.NewProc("GetClassLongPtrW")
+	procGetClassLongW                 = user32.NewProc("GetClassLongW")
 	procGetClientRect                 = user32.NewProc("GetClientRect")
 	procGetCursorPos                  = user32.NewProc("GetCursorPos")
 	procGetDC                         = user32.NewProc("GetDC")
@@ -814,6 +824,7 @@ var (
 	procGetLayeredWindowAttributes    = user32.NewProc("GetLayeredWindowAttributes")
 	procGetMessageTime                = user32.NewProc("GetMessageTime")
 	procGetMonitorInfoW               = user32.NewProc("GetMonitorInfoW")
+	procGetPointerType                = user32.NewProc("GetPointerType")
 	procGetRawInputData               = user32.NewProc("GetRawInputData")
 	procGetSystemMetrics              = user32.NewProc("GetSystemMetrics")
 	procGetSystemMetricsForDpi        = user32.NewProc("GetSystemMetricsForDpi")
@@ -988,6 +999,17 @@ func _CreateDIBSection(hdc _HDC, pbmi *_BITMAPV5HEADER, usage uint32, hSection w
 		return 0, nil, fmt.Errorf("glfw: CreateDIBSection failed: %w", e)
 	}
 	return _HBITMAP(r), bits, nil
+}
+
+func _CoCreateInstance(rclsid *windows.GUID, pUnkOuter unsafe.Pointer, dwClsContext uint32, riid *windows.GUID) (unsafe.Pointer, error) {
+	var ptr unsafe.Pointer
+	r, _, _ := procCoCreateInstance.Call(uintptr(unsafe.Pointer(rclsid)), uintptr(pUnkOuter), uintptr(dwClsContext), uintptr(unsafe.Pointer(riid)), uintptr(unsafe.Pointer(&ptr)))
+	runtime.KeepAlive(rclsid)
+	runtime.KeepAlive(riid)
+	if uint32(r) != uint32(windows.S_OK) {
+		return nil, fmt.Errorf("glfw: CoCreateInstance failed: %w", handleError(windows.Handle(uint32(r))))
+	}
+	return ptr, nil
 }
 
 func _CreateRectRgn(x1, y1, x2, y2 int32) (_HRGN, error) {
@@ -1182,7 +1204,11 @@ func _EnumDisplayDevicesW(device string, iDevNum uint32, dwFlags uint32) (_DISPL
 	return displayDevice, true
 }
 
-func _EnumDisplayMonitors(hdc _HDC, lprcClip *_RECT, lpfnEnum uintptr, dwData _LPARAM) error {
+func _EnumDisplayMonitors(hdc _HDC, lprcClip *_RECT, lpfnEnum uintptr, dwData unsafe.Pointer) error {
+	// dwData is an unsafe.Pointer rather than an _LPARAM, and is converted to uintptr only in Call's arguments.
+	// Call is marked //go:uintptrescapes, so the compiler moves dwData's referent to the heap and keeps it
+	// alive until Call returns. An _LPARAM is just an integer to the compiler, so its referent could stay on
+	// the stack, move when a callback grows the stack, and reach the next callback as a stale address.
 	r, _, e := procEnumDisplayMonitors.Call(uintptr(hdc), uintptr(unsafe.Pointer(lprcClip)), uintptr(lpfnEnum), uintptr(dwData))
 	if int32(r) == 0 && !errors.Is(e, windows.ERROR_SUCCESS) {
 		return fmt.Errorf("glfw: EnumDisplayMonitors failed: %w", e)
@@ -1250,10 +1276,18 @@ func _GetActiveWindow() windows.HWND {
 
 func _GetClassLongPtrW(hWnd windows.HWND, nIndex int32) (uintptr, error) {
 	r, _, e := procGetClassLongPtrW.Call(uintptr(hWnd), uintptr(nIndex))
-	if r == 0 {
+	if r == 0 && !errors.Is(e, windows.ERROR_SUCCESS) {
 		return 0, fmt.Errorf("glfw: GetClassLongPtrW failed: %w", e)
 	}
 	return r, nil
+}
+
+func _GetClassLongW(hWnd windows.HWND, nIndex int32) (uint32, error) {
+	r, _, e := procGetClassLongW.Call(uintptr(hWnd), uintptr(nIndex))
+	if uint32(r) == 0 && !errors.Is(e, windows.ERROR_SUCCESS) {
+		return 0, fmt.Errorf("glfw: GetClassLongW failed: %w", e)
+	}
+	return uint32(r), nil
 }
 
 func _GetClientRect(hWnd windows.HWND) (_RECT, error) {
@@ -1363,6 +1397,15 @@ func _GetDpiForMonitor(hmonitor _HMONITOR, dpiType _MONITOR_DPI_TYPE) (dpiX, dpi
 		return 0, 0, fmt.Errorf("glfw: GetDpiForMonitor failed: %w", handleError(windows.Handle(uint32(r))))
 	}
 	return dpiX, dpiY, nil
+}
+
+func _GetPointerType(pointerId uint32) (uint32, error) {
+	var pointerType uint32
+	r, _, e := procGetPointerType.Call(uintptr(pointerId), uintptr(unsafe.Pointer(&pointerType)))
+	if int32(r) == 0 {
+		return 0, fmt.Errorf("glfw: GetPointerType failed: %w", e)
+	}
+	return pointerType, nil
 }
 
 func _GetRawInputData(hRawInput _HRAWINPUT, uiCommand uint32, pData unsafe.Pointer, pcbSize *uint32) (uint32, error) {
@@ -1592,7 +1635,7 @@ func _SetCursorPos(x, y int32) error {
 
 func _SetFocus(hWnd windows.HWND) (windows.HWND, error) {
 	r, _, e := procSetFocus.Call(uintptr(hWnd))
-	if windows.HWND(r) == 0 {
+	if windows.HWND(r) == 0 && !errors.Is(e, windows.ERROR_SUCCESS) {
 		return 0, fmt.Errorf("glfw: SetFocus failed: %w", e)
 	}
 	return windows.HWND(r), nil
@@ -1698,8 +1741,8 @@ func _SwapBuffers(unnamedParam1 _HDC) error {
 	return nil
 }
 
-func _SystemParametersInfoW(uiAction uint32, uiParam uint32, pvParam uintptr, fWinIni uint32) error {
-	r, _, e := procSystemParametersInfoW.Call(uintptr(uiAction), uintptr(uiParam), pvParam, uintptr(fWinIni))
+func _SystemParametersInfoW(uiAction uint32, uiParam uint32, pvParam unsafe.Pointer, fWinIni uint32) error {
+	r, _, e := procSystemParametersInfoW.Call(uintptr(uiAction), uintptr(uiParam), uintptr(pvParam), uintptr(fWinIni))
 	if int32(r) == 0 && !errors.Is(e, windows.ERROR_SUCCESS) {
 		return fmt.Errorf("glfw: SystemParametersInfoW failed: %w", e)
 	}

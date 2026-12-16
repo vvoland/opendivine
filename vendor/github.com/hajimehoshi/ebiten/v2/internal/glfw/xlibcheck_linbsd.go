@@ -83,6 +83,7 @@ var (
 	sizeofXIMText                = uintptr(C.sizeof_XIMText)
 	sizeofXIMPreeditDrawCB       = uintptr(C.sizeof_XIMPreeditDrawCallbackStruct)
 	sizeofXIMPreeditCaretCB      = uintptr(C.sizeof_XIMPreeditCaretCallbackStruct)
+	sizeofXPoint                 = uintptr(C.sizeof_XPoint)
 	sizeofXRectangle             = uintptr(C.sizeof_XRectangle)
 	sizeofXkbDescRec             = uintptr(C.sizeof_XkbDescRec)
 	sizeofXkbNamesRec            = uintptr(C.sizeof_XkbNamesRec)
@@ -102,6 +103,15 @@ var (
 	sizeofXIEventMask            = uintptr(C.sizeof_XIEventMask)
 	sizeofXIValuatorState        = uintptr(C.sizeof_XIValuatorState)
 	sizeofXIRawEvent             = uintptr(C.sizeof_XIRawEvent)
+	sizeofXIButtonState          = uintptr(C.sizeof_XIButtonState)
+	sizeofXIModifierState        = uintptr(C.sizeof_XIModifierState)
+	sizeofXIDeviceEvent          = uintptr(C.sizeof_XIDeviceEvent)
+	sizeofXIDeviceChangedEvent   = uintptr(C.sizeof_XIDeviceChangedEvent)
+	sizeofXIGesturePinchEvent    = uintptr(C.sizeof_XIGesturePinchEvent)
+	sizeofXIAnyClassInfo         = uintptr(C.sizeof_XIAnyClassInfo)
+	sizeofXIValuatorClassInfo    = uintptr(C.sizeof_XIValuatorClassInfo)
+	sizeofXIScrollClassInfo      = uintptr(C.sizeof_XIScrollClassInfo)
+	sizeofXIDeviceInfo           = uintptr(C.sizeof_XIDeviceInfo)
 )
 
 // offsetof* report offsetof of the read fields of XkbStateNotifyEvent, whose

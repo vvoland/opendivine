@@ -51,13 +51,18 @@ func (g *Graphics) makeContextCurrent() error {
 	return g.presenter.MakeContextCurrent()
 }
 
+func (g *Graphics) Terminate() error {
+	g.clearPixelPackBuffers()
+	return g.presenter.ClearCurrentContext()
+}
+
 func (g *Graphics) swapBuffers() error {
 	// Call SwapInterval even though vsync is not changed.
 	// When toggling to fullscreen, vsync state might be reset unexpectedly (#1787).
 
 	// SwapInterval is affected by the current monitor of the window.
 	// This needs to be called at least after SetMonitor.
-	// Without SwapInterval after SetMonitor, vsynch doesn't work (#375).
+	// Without SwapInterval after SetMonitor, vsync doesn't work (#375).
 	var interval int
 	if g.vsync {
 		interval = 1

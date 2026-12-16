@@ -44,7 +44,7 @@ type nativeGamepadImpl struct {
 }
 
 func (*nativeGamepadImpl) update(gamepad *gamepads) error {
-	// Do nothing. The state of gamepads are given via APIs in extern_android.go.
+	// Do nothing. The state of gamepads is given via APIs in extern_android.go.
 	return nil
 }
 
@@ -108,5 +108,9 @@ func (g *nativeGamepadImpl) hatState(hat int) int {
 }
 
 func (g *nativeGamepadImpl) vibrate(duration time.Duration, strongMagnitude float64, weakMagnitude float64) {
-	// TODO: Implement this (#1452)
+	// TODO: Implement this (#3532)
+}
+
+func (g *nativeGamepadImpl) isVibrationAvailable() bool {
+	return false // TODO: Implement vibration (#3532)
 }

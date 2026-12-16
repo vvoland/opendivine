@@ -56,7 +56,8 @@ type view struct {
 	device mtl.Device
 	ml     ca.MetalLayer
 
-	once sync.Once
+	// attachedUIView is used only on the rendering thread, and only on iOS.
+	attachedUIView uintptr
 
 	caDisplayLink    uintptr
 	metalDisplayLink uintptr
@@ -64,7 +65,7 @@ type view struct {
 	// queuedPresents is the number of drawables that are queued for presentation and not presented yet.
 	// While vsync is disabled on macOS, this is used to skip a frame instead of blocking until a
 	// drawable is available (see nextDrawable). This is also used to wait for all the queued
-	// presentations before switching to transaction-synced presentation (see updatePresentsWithTransaction).
+	// presentations before switching to transaction-synced presentation (see updatePresentationState).
 	// queuedPresents is incremented on the rendering thread and decremented on Metal's presentation thread.
 	queuedPresents atomic.Int32
 
@@ -97,12 +98,22 @@ type view struct {
 	runOnMainThread func(f func())
 
 	// The following members are used only with CAMetalDisplayLink.
-	drawableCh               chan ca.MetalDrawable
-	drawableDoneCh           chan struct{}
-	drawableTimer            *time.Timer
-	drawableFromDisplayLink  bool
-	metalDisplayLinkRunLoop  cocoa.NSRunLoop
-	metalDisplayLinkDelegate objc.ID
+	drawableCh                  chan ca.MetalDrawable
+	drawableDoneCh              chan struct{}
+	drawableTimer               *time.Timer
+	drawableFromDisplayLink     bool
+	metalDisplayLinkRunLoop     cocoa.NSRunLoop
+	metalDisplayLinkDelegate    objc.ID
+	completionChannelPool       sync.Pool
+	metalDisplayLinkChannelPool sync.Pool
+
+	// drawableRequested reports whether a drawable has been requested in the current frame.
+	// This is used only on the rendering thread.
+	drawableRequested bool
+
+	// metalDisplayLinkPaused reports whether the display link is paused.
+	// This is used only on the rendering thread.
+	metalDisplayLinkPaused bool
 
 	// The following members are used only with CADisplayLink.
 	handleToSelf viewHandle

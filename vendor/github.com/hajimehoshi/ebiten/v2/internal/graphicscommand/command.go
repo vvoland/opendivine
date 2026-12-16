@@ -17,9 +17,9 @@ package graphicscommand
 import (
 	"fmt"
 	"image"
-	"math"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/hajimehoshi/ebiten/v2/internal/graphics"
 	"github.com/hajimehoshi/ebiten/v2/internal/graphicsdriver"
@@ -39,37 +39,22 @@ type command interface {
 	NeedsSync() bool
 }
 
-type drawTrianglesCommandPool struct {
-	pool []*drawTrianglesCommand
-}
-
-func (p *drawTrianglesCommandPool) get() *drawTrianglesCommand {
-	if len(p.pool) == 0 {
+var theDrawTrianglesCommandPool = sync.Pool{
+	New: func() any {
 		return &drawTrianglesCommand{}
-	}
-	v := p.pool[len(p.pool)-1]
-	p.pool[len(p.pool)-1] = nil
-	p.pool = p.pool[:len(p.pool)-1]
-	return v
-}
-
-func (p *drawTrianglesCommandPool) put(v *drawTrianglesCommand) {
-	if len(p.pool) >= 1024 {
-		return
-	}
-	p.pool = append(p.pool, v)
+	},
 }
 
 // drawTrianglesCommand represents a drawing command to draw an image on another image.
 type drawTrianglesCommand struct {
-	dst         *Image
-	srcs        [graphics.ShaderSrcImageCount]*Image
-	vertices    []float32
-	blend       graphicsdriver.Blend
-	dstRegions  []graphicsdriver.DstRegion
-	shader      *Shader
-	uniforms    []uint32
-	firstCaller string
+	dst              *Image
+	srcs             [graphics.ShaderSrcImageCount]*Image
+	vertexFloatCount int
+	blend            graphicsdriver.Blend
+	dstRegions       []graphicsdriver.DstRegion
+	shader           *Shader
+	uniforms         []uint32
+	firstCaller      string
 }
 
 func (c *drawTrianglesCommand) String() string {
@@ -165,10 +150,6 @@ func (c *drawTrianglesCommand) NeedsSync() bool {
 	return false
 }
 
-func (c *drawTrianglesCommand) numVertices() int {
-	return len(c.vertices)
-}
-
 func (c *drawTrianglesCommand) numIndices() int {
 	var nindices int
 	for _, dstRegion := range c.dstRegions {
@@ -177,13 +158,9 @@ func (c *drawTrianglesCommand) numIndices() int {
 	return nindices
 }
 
-func (c *drawTrianglesCommand) setVertices(vertices []float32) {
-	c.vertices = vertices
-}
-
 // CanMergeWithDrawTrianglesCommand returns a boolean value indicating whether the other drawTrianglesCommand can be merged
 // with the drawTrianglesCommand c.
-func (c *drawTrianglesCommand) CanMergeWithDrawTrianglesCommand(dst *Image, srcs [graphics.ShaderSrcImageCount]*Image, vertices []float32, blend graphicsdriver.Blend, shader *Shader, uniforms []uint32) bool {
+func (c *drawTrianglesCommand) CanMergeWithDrawTrianglesCommand(dst *Image, srcs [graphics.ShaderSrcImageCount]*Image, blend graphicsdriver.Blend, shader *Shader, uniforms []uint32) bool {
 	if c.shader != shader {
 		return false
 	}
@@ -200,28 +177,6 @@ func (c *drawTrianglesCommand) CanMergeWithDrawTrianglesCommand(dst *Image, srcs
 		return false
 	}
 	return true
-}
-
-var (
-	posInf32 = float32(math.Inf(1))
-	negInf32 = float32(math.Inf(-1))
-)
-
-func dstRegionFromVertices(vertices []float32) (minX, minY, maxX, maxY float32) {
-	minX = posInf32
-	minY = posInf32
-	maxX = negInf32
-	maxY = negInf32
-
-	for i := 0; i < len(vertices); i += graphics.VertexFloatCount {
-		x := vertices[i]
-		y := vertices[i+1]
-		minX = min(minX, x)
-		minY = min(minY, y)
-		maxX = max(maxX, x)
-		maxY = max(maxY, y)
-	}
-	return
 }
 
 // writePixelsCommand represents a command to replace pixels of an image.
@@ -266,31 +221,6 @@ func (c *writePixelsCommand) Exec(commandQueue *commandQueue, graphicsDriver gra
 
 func (c *writePixelsCommand) NeedsSync() bool {
 	return false
-}
-
-type readPixelsCommand struct {
-	img  *Image
-	args []graphicsdriver.PixelsArgs
-}
-
-// Exec executes a readPixelsCommand.
-func (c *readPixelsCommand) Exec(commandQueue *commandQueue, graphicsDriver graphicsdriver.Graphics, indexOffset int) error {
-	if err := c.img.image.ReadPixels(c.args); err != nil {
-		return err
-	}
-	return nil
-}
-
-func (c *readPixelsCommand) NeedsSync() bool {
-	return true
-}
-
-func (c *readPixelsCommand) String() string {
-	var args []string
-	for _, a := range c.args {
-		args = append(args, fmt.Sprintf("region: %s", a.Region.String()))
-	}
-	return fmt.Sprintf("read-pixels: image: %d, args: %v", c.img.id, strings.Join(args, ", "))
 }
 
 // disposeImageCommand represents a command to dispose an image.
@@ -387,47 +317,46 @@ func (c *newShaderCommand) NeedsSync() bool {
 	return true
 }
 
-// InitializeGraphicsDriverState initialize the current graphics driver state.
-func InitializeGraphicsDriverState(graphicsDriver graphicsdriver.Graphics) (err error) {
-	runOnRenderThread(func() {
-		err = graphicsDriver.Initialize()
-	}, true)
-	return
+// InitializeGraphicsDriverState initializes the current graphics driver state.
+func InitializeGraphicsDriverState(graphicsDriver graphicsdriver.Graphics) error {
+	return runOnRenderThread(graphicsdriver.Graphics.Initialize, graphicsDriver)
+}
+
+// TerminateGraphicsDriverState releases the graphics driver's rendering state.
+func TerminateGraphicsDriverState(graphicsDriver graphicsdriver.Graphics) error {
+	// Wait for queued graphics calls even when the driver has no termination operation.
+	return runOnRenderThread(func(g graphicsdriver.Graphics) error {
+		if t, ok := g.(interface{ Terminate() error }); ok {
+			return t.Terminate()
+		}
+		return nil
+	}, graphicsDriver)
 }
 
 // ResetGraphicsDriverState resets the current graphics driver state.
 // If the graphics driver doesn't have an API to reset, ResetGraphicsDriverState does nothing.
-func ResetGraphicsDriverState(graphicsDriver graphicsdriver.Graphics) (err error) {
+func ResetGraphicsDriverState(graphicsDriver graphicsdriver.Graphics) error {
 	if r, ok := graphicsDriver.(graphicsdriver.Resetter); ok {
-		runOnRenderThread(func() {
-			err = r.Reset()
-		}, true)
+		return runOnRenderThread(graphicsdriver.Resetter.Reset, r)
 	}
 	return nil
 }
 
 // MaxImageSize returns the maximum size of an image.
 func MaxImageSize(graphicsDriver graphicsdriver.Graphics) int {
-	var size int
-	runOnRenderThread(func() {
-		size = graphicsDriver.MaxImageSize()
-	}, true)
-	return size
+	return runOnRenderThread(graphicsdriver.Graphics.MaxImageSize, graphicsDriver)
 }
 
 // FinishForcedFrame waits for a frame forced while the game loop is blocked to finish.
 // If the graphics driver doesn't have an API to wait, FinishForcedFrame does nothing.
 func FinishForcedFrame(graphicsDriver graphicsdriver.Graphics) error {
-	f, ok := graphicsDriver.(interface{ FinishForcedFrame() error })
+	type frameFinisher interface{ FinishForcedFrame() error }
+	f, ok := graphicsDriver.(frameFinisher)
 	if !ok {
 		return nil
 	}
 
 	// Run this on the render thread so that it is ordered after the frame's flush, which can be
 	// asynchronous.
-	var err error
-	runOnRenderThread(func() {
-		err = f.FinishForcedFrame()
-	}, true)
-	return err
+	return runOnRenderThread(frameFinisher.FinishForcedFrame, f)
 }

@@ -21,8 +21,10 @@
 // The stream format must be 16-bit little endian or 32-bit float little endian, and 2 channels. The format is as follows:
 //
 //	[data]      = [sample 1] [sample 2] [sample 3] ...
-//	[sample *]  = [channel 1] ...
+//	[sample *]  = [channel 1] [channel 2]
 //	[channel *] = [byte 1] [byte 2] ...
+//
+// A channel is 2 bytes in the 16-bit integer format, and 4 bytes in the 32-bit float format.
 //
 // An audio context (audio.Context object) has a sample rate you can specify
 // and all streams you want to play must have the same sample rate.
@@ -32,7 +34,7 @@
 // When multiple players play, mixing is automatically done.
 // Note that too many players may cause distortion.
 //
-// For the simplest example to play sound, see wav package in the examples.
+// For the simplest example to play sound, see the wav package in the examples.
 package audio
 
 import (
@@ -70,8 +72,18 @@ type Context struct {
 
 	playingPlayers map[*playerImpl]struct{}
 
-	m         sync.Mutex
-	semaphore chan struct{}
+	m sync.Mutex
+	// cond is signalled under m when a player is added to playingPlayers or when the context is
+	// closed. The goroutine updating the players waits on it while playingPlayers is empty.
+	cond *sync.Cond
+
+	// closed reports that the goroutine updating the players must exit. A context lives until the
+	// process exits, so this is set only when a test discards the context.
+	closed bool
+
+	// updater tracks the goroutine updating the players, so that a test discarding the context can wait
+	// for the goroutine to exit.
+	updater sync.WaitGroup
 }
 
 var (
@@ -102,13 +114,12 @@ func NewContext(sampleRate int) *Context {
 		sampleRate:     sampleRate,
 		playerFactory:  newPlayerFactory(sampleRate),
 		playingPlayers: map[*playerImpl]struct{}{},
-		semaphore:      make(chan struct{}, 1),
 	}
+	c.cond = sync.NewCond(&c.m)
 	theContext = c
 
 	h := getHook()
 	h.OnSuspendAudio(func() error {
-		c.semaphore <- struct{}{}
 		if err := c.playerFactory.suspend(); err != nil {
 			return err
 		}
@@ -118,7 +129,6 @@ func NewContext(sampleRate int) *Context {
 		return nil
 	})
 	h.OnResumeAudio(func() error {
-		<-c.semaphore
 		if err := c.playerFactory.resume(); err != nil {
 			return err
 		}
@@ -144,7 +154,7 @@ func NewContext(sampleRate int) *Context {
 		// keeps the device from being created before the environment is known (#969, #970,
 		// #2715, #3438). This also initializes the device when there is no player and the
 		// program waits for IsReady() to be true.
-		ready, err := c.playerFactory.initContextIfNeeded(vmGuest)
+		ready, err := c.playerFactory.initDriverIfNeeded(vmGuest)
 		if err != nil {
 			return err
 		}
@@ -157,18 +167,25 @@ func NewContext(sampleRate int) *Context {
 		return nil
 	})
 
-	// In the current Ebitengine implementation, update might not be called when the window is in background (#3154).
-	// In this case, an audio player position is not updated correctly with AppendHookOnBeforeUpdateWithVMGuestInfo.
+	// In the current Ebitengine implementation, update might not be called when the window is in the background (#3154).
+	// In this case, an audio player's position is not updated correctly with AppendHookOnBeforeUpdateWithVMGuestInfo.
 	// Use a distinct goroutine to update the player states.
-	go func() {
+	c.updater.Go(func() {
 		for {
+			// Block while there is no player to update, so that an idle context does not wake
+			// up periodically. The sweep itself can remove the last player, so the check is
+			// repeated after every sweep.
+			if !c.waitForPlayingPlayers() {
+				return
+			}
+			// A failure is local to the player which reported it. Record it and keep updating
+			// the other players (#3647).
 			if err := c.updatePlayers(); err != nil {
 				c.setError(err)
-				return
 			}
 			time.Sleep(time.Second / 100)
 		}
-	}()
+	})
 
 	return c
 }
@@ -182,20 +199,19 @@ func CurrentContext() *Context {
 }
 
 func (c *Context) setError(err error) {
-	// TODO: What if c.err already exists?
 	c.m.Lock()
-	c.err = err
-	c.m.Unlock()
+	defer c.m.Unlock()
+	c.err = errors.Join(c.err, err)
 }
 
 func (c *Context) error() error {
 	c.m.Lock()
 	defer c.m.Unlock()
 	if c.err != nil {
-		return fmt.Errorf("audio: audio error: %w", c.err)
+		return fmt.Errorf("audio: context error: %w", c.err)
 	}
 	if err := c.playerFactory.error(); err != nil {
-		return fmt.Errorf("audio: audio error: %w", err)
+		return fmt.Errorf("audio: context error: %w", err)
 	}
 	return nil
 }
@@ -206,10 +222,35 @@ func (c *Context) setReady() {
 	c.m.Unlock()
 }
 
+// waitForPlayingPlayers blocks until at least one player is registered as playing, and reports
+// whether the players should be updated. It returns false once the context is closed.
+func (c *Context) waitForPlayingPlayers() bool {
+	c.m.Lock()
+	defer c.m.Unlock()
+	for len(c.playingPlayers) == 0 && !c.closed {
+		c.cond.Wait()
+	}
+	return !c.closed
+}
+
+// close makes the goroutine updating the players exit, and waits for it to exit.
+func (c *Context) close() {
+	c.markClosed()
+	c.updater.Wait()
+}
+
+func (c *Context) markClosed() {
+	c.m.Lock()
+	defer c.m.Unlock()
+	c.closed = true
+	c.cond.Broadcast()
+}
+
 func (c *Context) addPlayingPlayer(p *playerImpl) {
 	c.m.Lock()
 	defer c.m.Unlock()
 	c.playingPlayers[p] = struct{}{}
+	c.cond.Signal()
 
 	// An uncomparable ident is out of the duplication check (#3039).
 	ident := p.sourceIdent()
@@ -228,7 +269,7 @@ func (c *Context) addPlayingPlayer(p *playerImpl) {
 			continue
 		}
 		if playingIdent == ident {
-			c.err = errors.New("audio: the same source must not be used by multiple Player objects")
+			c.err = errors.Join(c.err, errors.New("audio: the same source must not be used by multiple Player objects"))
 			return
 		}
 	}
@@ -293,17 +334,26 @@ func (c *Context) updatePlayers() error {
 	}
 	c.m.Unlock()
 
-	// Now reader players cannot call removePlayers from themselves in the current implementation.
+	// In the current implementation, players cannot remove themselves from the context when the underlying player stops by itself.
 	// The underlying player can become paused after finishing playback,
 	// but there is no way to notify this to players so far.
 	// Instead, let's check the states proactively every frame.
+	//
+	// A failing player must not stop the sweep: the other players still need their positions
+	// updated and their pending plays started (#3647). Collect the errors and go on.
+	var errs []error
 	for _, p := range players {
 		if err := p.Err(); err != nil {
-			return err
+			errs = append(errs, err)
+			// A player whose device player failed does not play again. Drop it from the playing
+			// players so that its error is reported once, not on every sweep.
+			c.removePlayingPlayer(p)
+			continue
 		}
 		// Start playing if Play was requested before the audio device was created.
 		if err := p.startIfPending(); err != nil {
-			return err
+			errs = append(errs, err)
+			continue
 		}
 		p.updatePosition()
 		// The player itself decides whether it is removed, so that a player restarted between
@@ -311,7 +361,7 @@ func (c *Context) updatePlayers() error {
 		p.removeFromContextIfNotPlaying()
 	}
 
-	return nil
+	return errors.Join(errs...)
 }
 
 // IsReady returns a boolean value indicating whether the audio is ready or not.
@@ -330,7 +380,7 @@ func (c *Context) SampleRate() int {
 
 // Player is an audio player which has one stream.
 //
-// Even when all references to a Player object is gone,
+// Even when all references to a Player object are gone,
 // the object is not GCed until the player finishes playing.
 // This means that if a Player plays an infinite stream,
 // the object is never GCed unless [Player.Pause] or [Player.PauseAndStopReading] is called.
@@ -356,7 +406,7 @@ type Player struct {
 // A Player doesn't close src even if src implements io.Closer.
 // Closing the source is src owner's responsibility.
 //
-// For new code, NewPlayerF32 is preferrable to NewPlayer, since Ebitengine will treat only 32bit float audio internally in the future.
+// For new code, NewPlayerF32 is preferable to NewPlayer, since Ebitengine will treat only 32bit float audio internally in the future.
 //
 // A Player for 16bit integer must be used with 16bit integer version of audio APIs, like vorbis.DecodeWithoutResampling or audio.NewInfiniteLoop, not vorbis.DecodeF32 or audio.NewInfiniteLoopF32.
 func (c *Context) NewPlayer(src io.Reader) (*Player, error) {
@@ -391,7 +441,7 @@ func (c *Context) NewPlayer(src io.Reader) (*Player, error) {
 // A Player doesn't close src even if src implements io.Closer.
 // Closing the source is src owner's responsibility.
 //
-// For new code, NewPlayerF32 is preferrable to NewPlayer, since Ebitengine will treat only 32bit float audio internally in the future.
+// For new code, NewPlayerF32 is preferable to NewPlayer, since Ebitengine will treat only 32bit float audio internally in the future.
 //
 // A Player for 32bit float must be used with 32bit float version of audio APIs, like vorbis.DecodeF32 or audio.NewInfiniteLoopF32, not vorbis.DecodeWithoutResampling or audio.NewInfiniteLoop.
 func (c *Context) NewPlayerF32(src io.Reader) (*Player, error) {
@@ -424,7 +474,7 @@ func (c *Context) NewPlayerFromBytes(src []byte) *Player {
 	p, err := c.NewPlayer(bytes.NewReader(src))
 	if err != nil {
 		// Errors should never happen.
-		panic(fmt.Sprintf("audio: %v at NewPlayerFromBytes", err))
+		panic(fmt.Sprintf("audio: NewPlayerFromBytes failed: %v", err))
 	}
 	return p
 }
@@ -439,7 +489,7 @@ func (c *Context) NewPlayerF32FromBytes(src []byte) *Player {
 	p, err := c.NewPlayerF32(bytes.NewReader(src))
 	if err != nil {
 		// Errors should never happen.
-		panic(fmt.Sprintf("audio: %v at NewPlayerF32FromBytes", err))
+		panic(fmt.Sprintf("audio: NewPlayerF32FromBytes failed: %v", err))
 	}
 	return p
 }
@@ -482,7 +532,7 @@ func (p *Player) Play() {
 	p.p.Play()
 }
 
-// IsPlaying returns boolean indicating whether the player is playing.
+// IsPlaying returns a boolean indicating whether the player is playing.
 func (p *Player) IsPlaying() bool {
 	defer runtime.KeepAlive(p)
 	return p.p.IsPlaying()
@@ -491,6 +541,8 @@ func (p *Player) IsPlaying() bool {
 // Rewind rewinds the current position to the start.
 //
 // The passed source to NewPlayer must be io.Seeker, or Rewind panics.
+// For a non-seekable source, Rewind does not panic before Play is called,
+// as the player has not read the source yet.
 //
 // Rewind returns error when seeking the source stream returns error.
 func (p *Player) Rewind() error {
@@ -501,8 +553,11 @@ func (p *Player) Rewind() error {
 // SetPosition sets the position with the given offset.
 //
 // The passed source to NewPlayer must be io.Seeker, or SetPosition panics.
+// For a non-seekable source, a zero offset does not panic before Play is called,
+// as the player has not read the source yet.
 //
 // SetPosition returns error when seeking the source stream returns an error.
+// SetPosition returns an error for a negative offset.
 func (p *Player) SetPosition(offset time.Duration) error {
 	defer runtime.KeepAlive(p)
 	return p.p.SetPosition(offset)
@@ -563,6 +618,7 @@ func (p *Player) SetVolume(volume float64) {
 
 // SetBufferSize adjusts the buffer size of the player.
 // If a nonpositive value or a value too large to represent is specified, the default buffer size is used.
+// A positive, representable size is rounded down to a whole number of frames, with a minimum of one frame.
 // A small buffer size is useful if you want to play a real-time PCM for example.
 // Note that the audio quality might be affected if you modify the buffer size.
 func (p *Player) SetBufferSize(bufferSize time.Duration) {
@@ -607,17 +663,20 @@ func (h *hookerImpl) AppendHookOnBeforeUpdateWithVMGuestInfo(f func(vmGuest bool
 //
 // If the source ends before length bytes, the remainder of the result is silence.
 //
-// If the original sample rate equals to the new one, ResampleReader returns source as it is.
+// If the original sample rate equals the new one, ResampleReader returns source as it is and does not apply length.
+// When the rates differ, the returned value's Read returns only whole samples (4 bytes each), and its Seek rounds a position in
+// the middle of a sample down to a sample boundary.
+// For a non-empty buffer shorter than one sample, Read returns [io.ErrShortBuffer], or [io.EOF] once the stream has ended.
 //
-// The returned value implements io.Seeker when the source implements io.Seeker.
-// The returned value might implement io.Seeker even when the source doesn't implement io.Seeker, but
-// there is no guarantee that the Seek function works correctly.
+// When the rates differ, the returned value implements [io.Seeker]. Its Seek returns an error wrapping
+// [errors.ErrUnsupported] if source is not an io.Seeker, or if seeking from the end when the length is unknown.
+// Its Read returns an error wrapping [errors.ErrUnsupported] if it requires seeking a non-seekable source.
 func ResampleReader(source io.Reader, length int64, from, to int) io.Reader {
 	validateResamplingSampleRates(from, to)
 	if from == to {
 		return source
 	}
-	return convert.NewResampling(source, length, from, to, bitDepthInBytesInt16)
+	return convert.NewResampling(source, resamplingSourceLength(length), from, to, bitDepthInBytesInt16)
 }
 
 // ResampleReaderF32 converts the sample rate of the given 32bit float, little-endian, 2 channels (stereo) stream.
@@ -628,17 +687,20 @@ func ResampleReader(source io.Reader, length int64, from, to int) io.Reader {
 //
 // If the source ends before length bytes, the remainder of the result is silence.
 //
-// If the original sample rate equals to the new one, ResampleReaderF32 returns source as it is.
+// If the original sample rate equals the new one, ResampleReaderF32 returns source as it is and does not apply length.
+// When the rates differ, the returned value's Read returns only whole samples (8 bytes each), and its Seek rounds a position in
+// the middle of a sample down to a sample boundary.
+// For a non-empty buffer shorter than one sample, Read returns [io.ErrShortBuffer], or [io.EOF] once the stream has ended.
 //
-// The returned value implements io.Seeker when the source implements io.Seeker.
-// The returned value might implement io.Seeker even when the source doesn't implement io.Seeker, but
-// there is no guarantee that the Seek function works correctly.
+// When the rates differ, the returned value implements [io.Seeker]. Its Seek returns an error wrapping
+// [errors.ErrUnsupported] if source is not an io.Seeker, or if seeking from the end when the length is unknown.
+// Its Read returns an error wrapping [errors.ErrUnsupported] if it requires seeking a non-seekable source.
 func ResampleReaderF32(source io.Reader, length int64, from, to int) io.Reader {
 	validateResamplingSampleRates(from, to)
 	if from == to {
 		return source
 	}
-	return convert.NewResampling(source, length, from, to, bitDepthInBytesFloat32)
+	return convert.NewResampling(source, resamplingSourceLength(length), from, to, bitDepthInBytesFloat32)
 }
 
 // Resample converts the sample rate of the given signed 16bit integer, little-endian, 2 channels (stereo) stream.
@@ -649,7 +711,10 @@ func ResampleReaderF32(source io.Reader, length int64, from, to int) io.Reader {
 //
 // If the source ends before length bytes, the remainder of the result is silence.
 //
-// If the original sample rate equals to the new one, Resample returns source as it is.
+// If the original sample rate equals the new one, Resample returns source as it is and does not apply length.
+// When the rates differ, the returned value's Read returns only whole samples (4 bytes each), and its Seek rounds a position in
+// the middle of a sample down to a sample boundary.
+// For a non-empty buffer shorter than one sample, Read returns [io.ErrShortBuffer], or [io.EOF] once the stream has ended.
 //
 // Deprecated: as of v2.9. Use ResampleReader instead.
 func Resample(source io.ReadSeeker, length int64, from, to int) io.ReadSeeker {
@@ -657,7 +722,7 @@ func Resample(source io.ReadSeeker, length int64, from, to int) io.ReadSeeker {
 	if from == to {
 		return source
 	}
-	return convert.NewResampling(source, length, from, to, bitDepthInBytesInt16)
+	return convert.NewResampling(source, resamplingSourceLength(length), from, to, bitDepthInBytesInt16)
 }
 
 // ResampleF32 converts the sample rate of the given 32bit float, little-endian, 2 channels (stereo) stream.
@@ -668,7 +733,10 @@ func Resample(source io.ReadSeeker, length int64, from, to int) io.ReadSeeker {
 //
 // If the source ends before length bytes, the remainder of the result is silence.
 //
-// If the original sample rate equals to the new one, ResampleF32 returns source as it is.
+// If the original sample rate equals the new one, ResampleF32 returns source as it is and does not apply length.
+// When the rates differ, the returned value's Read returns only whole samples (8 bytes each), and its Seek rounds a position in
+// the middle of a sample down to a sample boundary.
+// For a non-empty buffer shorter than one sample, Read returns [io.ErrShortBuffer], or [io.EOF] once the stream has ended.
 //
 // Deprecated: as of v2.9. Use ResampleReaderF32 instead.
 func ResampleF32(source io.ReadSeeker, length int64, from, to int) io.ReadSeeker {
@@ -676,7 +744,19 @@ func ResampleF32(source io.ReadSeeker, length int64, from, to int) io.ReadSeeker
 	if from == to {
 		return source
 	}
-	return convert.NewResampling(source, length, from, to, bitDepthInBytesFloat32)
+	return convert.NewResampling(source, resamplingSourceLength(length), from, to, bitDepthInBytesFloat32)
+}
+
+// resamplingSourceLength converts a length given to ResampleReader, ResampleReaderF32, Resample, or ResampleF32,
+// where 0 indicates an unknown length, to a length for convert.NewResampling,
+// where a negative value indicates an unknown length and 0 an empty stream.
+//
+// TODO: Let these functions take a negative value instead of 0 for an unknown length (#3395).
+func resamplingSourceLength(length int64) int64 {
+	if length == 0 {
+		return -1
+	}
+	return length
 }
 
 func validateResamplingSampleRates(from, to int) {

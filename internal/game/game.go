@@ -17,8 +17,9 @@ import (
 )
 
 type Game struct {
-	gameDir string
-	region  int
+	gameDir    string
+	region     int
+	difficulty int
 
 	floorTiles  map[int16]*ebiten.Image // lazily decoded floor tiles
 	floorReader *cpacked.Reader

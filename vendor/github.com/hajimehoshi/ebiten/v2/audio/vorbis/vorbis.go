@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package vorbis provides Ogg/Vorbis decoder.
+// Package vorbis provides an Ogg/Vorbis decoder.
 package vorbis
 
 import (
@@ -24,6 +24,7 @@ import (
 
 	"github.com/hajimehoshi/ebiten/v2/audio"
 	"github.com/hajimehoshi/ebiten/v2/audio/internal/convert"
+	"github.com/hajimehoshi/ebiten/v2/internal/mathutil"
 )
 
 const (
@@ -38,14 +39,22 @@ type Stream struct {
 	sampleRate int
 }
 
-// Read is implementation of io.Reader's Read.
+// Read is an implementation of io.Reader's Read.
+//
+// Read returns only whole samples (4 bytes each in the 16-bit integer format, 8 bytes each in the 32-bit float format).
+// For a non-empty buffer shorter than one sample, Read returns [io.ErrShortBuffer], or [io.EOF] once the stream has ended.
 func (s *Stream) Read(p []byte) (int, error) {
 	return s.readSeeker.Read(p)
 }
 
-// Seek is implementation of io.Seeker's Seek.
+// Seek is an implementation of io.Seeker's Seek.
+//
+// When seeking fails because the source is not an io.Seeker, the error wraps [errors.ErrUnsupported].
 //
 // Note that Seek can take long since decoding is a relatively heavy task.
+//
+// The returned position can differ from the requested one with a nil error: a position in the middle of a sample is
+// rounded down to a sample boundary.
 func (s *Stream) Seek(offset int64, whence int) (int64, error) {
 	return s.readSeeker.Seek(offset, whence)
 }
@@ -93,7 +102,7 @@ func DecodeF32(src io.Reader) (*Stream, error) {
 		sampleRate: r.SampleRate(),
 	}
 	// Read some data for performance (#297).
-	if seekable {
+	if seekable && r.Length() > 0 {
 		if _, err := stream.Read(make([]byte, 65536)); err != nil && err != io.EOF {
 			return nil, err
 		}
@@ -119,10 +128,7 @@ func (s *i16Stream) Read(b []byte) (int, error) {
 	l := int64(len(b))
 retry:
 	n, err := s.i16Reader.Read(b[:l])
-	if err != nil && err != io.EOF {
-		return 0, err
-	}
-	if n == 0 && l > 0 && err != io.EOF {
+	if n == 0 && l > 0 && err == nil {
 		// When l is too small, decoder's Read might return 0 for a while. Let's retry.
 		goto retry
 	}
@@ -132,22 +138,29 @@ retry:
 
 func (s *i16Stream) Seek(offset int64, whence int) (int64, error) {
 	if !s.seekable {
-		return 0, fmt.Errorf("vorbis: the source must be io.Seeker but not: %w", errors.ErrUnsupported)
+		return 0, fmt.Errorf("vorbis: source must be io.Seeker: %w", errors.ErrUnsupported)
 	}
 
-	var next int64
+	var base int64
 	switch whence {
 	case io.SeekStart:
-		next = offset
 	case io.SeekCurrent:
-		next = int64(s.posInBytes) + offset
+		// A query does not seek the decoder, which decodes again from the page before the position.
+		if offset == 0 {
+			return s.posInBytes, nil
+		}
+		base = s.posInBytes
 	case io.SeekEnd:
-		next = int64(s.totalBytes()) + offset
+		if s.totalBytes() == 0 {
+			return 0, fmt.Errorf("vorbis: seeking from the end is not possible when the length is unknown: %w", errors.ErrUnsupported)
+		}
+		base = s.totalBytes()
 	default:
 		return 0, fmt.Errorf("vorbis: whence must be io.SeekStart, io.SeekCurrent, or io.SeekEnd but was %d", whence)
 	}
-	if next < 0 {
-		return 0, fmt.Errorf("vorbis: position must be >= 0 but was %d", next)
+	next, ok := mathutil.AddForSeek(base, offset)
+	if !ok {
+		return 0, fmt.Errorf("vorbis: invalid seek position")
 	}
 	sampleSize := int64(s.vorbisReader.Channels()) * bitDepthInBytesInt16
 	pos := next / sampleSize * sampleSize
@@ -159,13 +172,14 @@ func (s *i16Stream) Seek(offset int64, whence int) (int64, error) {
 	return s.posInBytes, nil
 }
 
+// totalBytes returns the length of the decoded 16bit stream in bytes, or 0 when oggvorbis cannot determine the length.
+//
+// TODO: Return -1 instead of 0 for an unknown length (#3395).
 func (s *i16Stream) totalBytes() int64 {
-	// TODO: r.Length() returns 0 when the format is unknown.
-	// Should we check that?
 	return s.vorbisReader.Length() * int64(s.vorbisReader.Channels()) * bitDepthInBytesInt16
 }
 
-// decodeI16 accepts an ogg stream and returns a decorded stream.
+// decodeI16 accepts an ogg stream and returns a decoded stream.
 func decodeI16(in io.Reader) (*i16Stream, error) {
 	r, err := oggvorbis.NewReader(in)
 	if err != nil {
@@ -182,7 +196,7 @@ func decodeI16(in io.Reader) (*i16Stream, error) {
 		vorbisReader: r,
 	}
 	// Read some data for performance (#297).
-	if seekable {
+	if seekable && r.Length() > 0 {
 		if _, err := s.Read(make([]byte, 65536)); err != nil && err != io.EOF {
 			return nil, err
 		}
@@ -224,7 +238,7 @@ func DecodeWithoutResampling(src io.Reader) (*Stream, error) {
 
 // DecodeWithSampleRate decodes Ogg/Vorbis data to playable stream in signed 16bit integer, little endian, 2 channels (stereo) format.
 //
-// DecodeWithSampleRate returns error when decoding fails or IO error happens.
+// DecodeWithSampleRate returns error when decoding fails or IO error happens, or when sampleRate is not positive.
 //
 // DecodeWithSampleRate automatically resamples the stream to fit with sampleRate if necessary.
 //
@@ -236,6 +250,9 @@ func DecodeWithoutResampling(src io.Reader) (*Stream, error) {
 // Resampling can be a very heavy task. Stream has a cache for resampling, but the size is limited.
 // Do not expect that Stream has a resampling cache even after whole data is played.
 func DecodeWithSampleRate(sampleRate int, src io.Reader) (*Stream, error) {
+	if sampleRate <= 0 {
+		return nil, fmt.Errorf("vorbis: sample rate must be positive but was %d", sampleRate)
+	}
 	i16Stream, err := decodeI16(src)
 	if err != nil {
 		return nil, err
@@ -248,9 +265,20 @@ func DecodeWithSampleRate(sampleRate int, src io.Reader) (*Stream, error) {
 		length *= 2
 	}
 	if i16Stream.vorbisReader.SampleRate() != sampleRate {
-		r := convert.NewResampling(s, length, i16Stream.vorbisReader.SampleRate(), sampleRate, bitDepthInBytesInt16)
+		// totalBytes yields 0 when the length is unknown, and convert.NewResampling takes a negative value for that.
+		// TODO: Remove this conversion when totalBytes returns -1 for an unknown length (#3395).
+		srcLength := length
+		if srcLength == 0 {
+			srcLength = -1
+		}
+		var source io.Reader = s
+		if !i16Stream.seekable {
+			source = struct{ io.Reader }{source}
+		}
+		r := convert.NewResampling(source, srcLength, i16Stream.vorbisReader.SampleRate(), sampleRate, bitDepthInBytesInt16)
 		s = r
-		length = r.Length()
+		// TODO: Let Stream.Length return -1 instead of 0 for an unknown length (#3395).
+		length = max(r.Length(), 0)
 	}
 	stream := &Stream{
 		readSeeker: s,

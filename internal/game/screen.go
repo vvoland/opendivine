@@ -49,19 +49,23 @@ func (s gameScreen) Layout(w, h int) (int, int) { return s.g.Layout(w, h) }
 // ScreenQuit sentinel.
 type shell struct {
 	current Screen
+	pending Screen
 	music   *audio.MusicManager
 }
 
 func (s *shell) Update() error {
-	next, err := s.current.Update()
-	if err != nil {
-		return err
-	}
-	if next == ScreenQuit {
-		return ebiten.Termination
-	}
-	if next != nil {
-		s.current = next
+	// Several updates can share a frame. Don't repeat a transition.
+	if s.pending == nil {
+		next, err := s.current.Update()
+		if err != nil {
+			return err
+		}
+
+		if next == ScreenQuit {
+			return ebiten.Termination
+		}
+
+		s.pending = next
 	}
 
 	if s.music != nil {
@@ -73,4 +77,11 @@ func (s *shell) Update() error {
 
 func (s *shell) Draw(screen *ebiten.Image) { s.current.Draw(screen) }
 
-func (s *shell) Layout(w, h int) (int, int) { return s.current.Layout(w, h) }
+func (s *shell) Layout(w, h int) (int, int) {
+	// Switch before sizing the frame so Draw always gets its own layout.
+	if s.pending != nil {
+		s.current, s.pending = s.pending, nil
+	}
+
+	return s.current.Layout(w, h)
+}

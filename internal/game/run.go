@@ -11,6 +11,7 @@ import (
 
 	"grono.dev/opendivine/internal/game/audio"
 	"grono.dev/opendivine/internal/game/mainmenu"
+	"grono.dev/opendivine/pkg/assets/assetid"
 	"grono.dev/opendivine/pkg/assets/tga"
 )
 
@@ -43,6 +44,10 @@ type Config struct {
 
 	// Class is the hero class folder name under static\heroes\.
 	Class string
+	// HeroName and Portrait are set together by the character creator.
+	HeroName   string
+	Portrait   int
+	Difficulty int // 0 easy, 1 normal, 2 hard
 
 	// SkipMenu boots directly into the world (legacy path / dev shortcut).
 	SkipMenu bool
@@ -58,7 +63,7 @@ type Config struct {
 }
 
 // Run boots OpenDivine. By default it opens the main menu; choosing
-// "New Game" then constructs the in-world *Game and swaps it in.
+// "New Game" opens character creation before entering the world.
 // SkipMenu bypasses the menu and goes straight to the world (matches
 // the pre-menu boot behaviour).
 func Run(cfg Config) error {
@@ -82,6 +87,10 @@ func Run(cfg Config) error {
 		log.Printf("audio init: %v (continuing silently)", err)
 	} else {
 		defer music.Close()
+	}
+
+	if err := setCursor(cfg.GamedataDir); err != nil {
+		log.Printf("cursor: %v (using system cursor)", err)
 	}
 
 	if cfg.SkipMenu {
@@ -124,6 +133,22 @@ func Run(cfg Config) error {
 	return ebiten.RunGame(sh)
 }
 
+func setCursor(dir string) error {
+	r, err := openImagelist(dir, assetid.Controls)
+	if err != nil {
+		return err
+	}
+
+	cell, err := r.DecodeCell(assetid.CursorDefault)
+	if err != nil {
+		return err
+	}
+
+	ebiten.SetCustomCursorShape(ebiten.NewCustomCursorShape(imageFromObject(cell), 0, 0))
+
+	return nil
+}
+
 // menuScreen adapts mainmenu.Menu to Screen and handles transitions out of it.
 // Run owns the music manager across menu and world playback.
 type menuScreen struct {
@@ -140,15 +165,13 @@ func (s *menuScreen) Update() (Screen, error) {
 	case mainmenu.ActionQuit:
 		return ScreenQuit, nil
 	case mainmenu.ActionNewGame:
-		g, err := New(s.cfg)
+		c, err := newCreator(s)
 		if err != nil {
-			log.Printf("new game: %v", err)
+			log.Printf("character creation: %v", err)
 			return nil, nil
 		}
 
-		g.startRegionMusic(s.music)
-
-		return gameScreen{g: g}, nil
+		return c, nil
 	case mainmenu.ActionResume,
 		mainmenu.ActionLoadGame,
 		mainmenu.ActionSaveGame,
@@ -174,6 +197,11 @@ func loadMenuBackdrop(gamedataDir string, winW int) (*ebiten.Image, error) {
 	case 1024:
 		name = "backe.tga"
 	}
+
+	return loadBackdrop(gamedataDir, name)
+}
+
+func loadBackdrop(gamedataDir, name string) (*ebiten.Image, error) {
 	path := filepath.Join(gamedataDir, "static", name)
 	f, err := os.Open(path)
 	if err != nil {

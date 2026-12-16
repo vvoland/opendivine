@@ -22,6 +22,7 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	"github.com/hajimehoshi/ebiten/v2/internal/atlas"
 	"github.com/hajimehoshi/ebiten/v2/internal/graphicscommand"
 	"github.com/hajimehoshi/ebiten/v2/internal/thread"
 	"github.com/hajimehoshi/ebiten/v2/internal/vmguest"
@@ -50,7 +51,7 @@ func (u *UserInterface) runMultiThread(game Game, options *RunOptions) error {
 	wg.Go(func() error {
 		defer cancel()
 
-		graphicscommand.LoopRenderThread(ctx)
+		graphicscommand.LoopRenderThread(ctx.Done())
 		return nil
 	})
 
@@ -58,15 +59,17 @@ func (u *UserInterface) runMultiThread(game Game, options *RunOptions) error {
 	wg.Go(func() error {
 		defer cancel()
 
-		var err error
-		u.mainThread.Call(func() {
-			if mainErr := u.initOnMainThread(options); mainErr != nil {
-				err = mainErr
-			}
-		})
-		if err != nil {
+		type args struct {
+			u       *UserInterface
+			options *RunOptions
+		}
+		if err := thread.CallWithArgAndResult(u.mainThread, func(a args) error {
+			return a.u.initOnMainThread(a.options)
+		}, args{u: u, options: options}); err != nil {
 			return err
 		}
+
+		defer atlas.AbortReadPixels()
 
 		// setRunning(true) should be called in initOnMainThread for each platform.
 		defer u.setRunning(false)
@@ -76,7 +79,7 @@ func (u *UserInterface) runMultiThread(game Game, options *RunOptions) error {
 
 	// Run the main thread. The loop is the thread's whole life, so a call arriving after
 	// it ends is a no-op rather than a block forever.
-	_ = u.mainThread.LoopAndStop(ctx)
+	u.mainThread.LoopAndStop(ctx.Done())
 	return wg.Wait()
 }
 
@@ -92,6 +95,8 @@ func (u *UserInterface) runSingleThread(game Game, options *RunOptions) error {
 	if err := u.initOnMainThread(options); err != nil {
 		return err
 	}
+
+	defer atlas.AbortReadPixels()
 
 	if err := u.loopGame(); err != nil {
 		return err

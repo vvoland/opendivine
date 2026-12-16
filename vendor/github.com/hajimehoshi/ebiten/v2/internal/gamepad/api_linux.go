@@ -17,6 +17,8 @@
 package gamepad
 
 import (
+	"structs"
+	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
@@ -38,6 +40,19 @@ const (
 	_ABS_HAT3Y = 0x17
 	_ABS_MAX   = 0x3f
 	_ABS_CNT   = _ABS_MAX + 1
+
+	_ABS_MT_SLOT        = 0x2f
+	_ABS_MT_POSITION_X  = 0x35
+	_ABS_MT_POSITION_Y  = 0x36
+	_ABS_MT_TRACKING_ID = 0x39
+
+	_INPUT_PROP_ACCELEROMETER = 0x06
+	_INPUT_PROP_CNT           = 0x20
+
+	// BTN_JOYSTICK up to BTN_DIGI are the buttons of joysticks and gamepads; the digitizer codes
+	// that follow are those of touch devices.
+	_BTN_JOYSTICK = 0x120
+	_BTN_DIGI     = 0x140
 
 	_BTN_MISC       = 0x100
 	_BTN_GAMEPAD    = 0x130
@@ -118,11 +133,24 @@ func _EVIOCGNAME(len uint) uint {
 	return _IOC(_IOC_READ, 'E', 0x06, len)
 }
 
+func _EVIOCGUNIQ(len uint) uint {
+	return _IOC(_IOC_READ, 'E', 0x08, len)
+}
+
+func _EVIOCGPROP(len uint) uint {
+	return _IOC(_IOC_READ, 'E', 0x09, len)
+}
+
+func _EVIOCGMTSLOTS(len uint) uint {
+	return _IOC(_IOC_READ, 'E', 0x0a, len)
+}
+
 func _EVIOCSFF() uint {
 	return _IOW('E', 0x80, uint(unsafe.Sizeof(ff_effect{})))
 }
 
 type ff_envelope struct {
+	_             structs.HostLayout
 	attack_length uint16
 	attack_level  uint16
 	fade_length   uint16
@@ -130,16 +158,19 @@ type ff_envelope struct {
 }
 
 type ff_rumble_effect struct {
+	_                structs.HostLayout
 	strong_magnitude uint16
 	weak_magnitude   uint16
 }
 
 type ff_trigger struct {
+	_        structs.HostLayout
 	button   uint16
 	interval uint16
 }
 
 type ff_replay struct {
+	_      structs.HostLayout
 	length uint16
 	delay  uint16
 }
@@ -149,6 +180,7 @@ type ff_replay struct {
 // union the size and alignment of the kernel's largest union member,
 // ff_periodic_effect.
 type ff_effect_union struct {
+	_      structs.HostLayout
 	rumble ff_rumble_effect
 	_      [6]byte
 	_      ff_envelope
@@ -157,6 +189,7 @@ type ff_effect_union struct {
 }
 
 type ff_effect struct {
+	_         structs.HostLayout
 	typ       uint16
 	id        int16
 	direction uint16
@@ -166,6 +199,7 @@ type ff_effect struct {
 }
 
 type input_absinfo struct {
+	_          structs.HostLayout
 	value      int32
 	minimum    int32
 	maximum    int32
@@ -175,6 +209,7 @@ type input_absinfo struct {
 }
 
 type input_event struct {
+	_     structs.HostLayout
 	time  unix.Timeval
 	typ   uint16
 	code  uint16
@@ -182,6 +217,7 @@ type input_event struct {
 }
 
 type input_id struct {
+	_       structs.HostLayout
 	bustype uint16
 	vendor  uint16
 	product uint16
@@ -189,9 +225,16 @@ type input_id struct {
 }
 
 func ioctl(fd int, request uint, ptr unsafe.Pointer) error {
-	r, _, e := unix.Syscall(unix.SYS_IOCTL, uintptr(fd), uintptr(request), uintptr(ptr))
-	if int32(r) < 0 {
-		return unix.Errno(e)
+	// Retry on EINTR: a signal like the Go runtime's preemption can interrupt the
+	// ioctl, and these ioctls just read or write the device state again.
+	for {
+		// syscall.Syscall keeps ptr's referent alive during the call on every architecture.
+		r, _, e := syscall.Syscall(unix.SYS_IOCTL, uintptr(fd), uintptr(request), uintptr(ptr))
+		if int32(r) >= 0 {
+			return nil
+		}
+		if unix.Errno(e) != unix.EINTR {
+			return unix.Errno(e)
+		}
 	}
-	return nil
 }

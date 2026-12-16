@@ -15,13 +15,6 @@ import (
 	"grono.dev/opendivine/pkg/assets/cpacked"
 )
 
-const (
-	// objectImagelistID is the imagelist containing world object sprites.
-	objectImagelistID = 0
-	// floorImagelistID is the imagelist containing floor and overlay tiles.
-	floorImagelistID = 2
-)
-
 // floorTile returns the cached *ebiten.Image for the given floor tile ID,
 // decoding it from the imagelist on first access.
 func (g *Game) floorTile(id int16) *ebiten.Image {
@@ -53,15 +46,15 @@ func (g *Game) objectSprite(id int) *sprite {
 	return spr
 }
 
-// openObjectAnimations reads the world-object animation table. APacked list
-// 1 stores frames whose images are in CPacked imagelist 0.
-func openObjectAnimations(gameDir string) (*apacked.File, error) {
+func openAnimations(gameDir string, list int) (*apacked.File, error) {
 	base := gameDir + "/static/imagelists"
-	index, err := os.ReadFile(base + "/APackedi.1")
+
+	index, err := os.ReadFile(fmt.Sprintf("%s/APackedi.%d", base, list))
 	if err != nil {
 		return nil, err
 	}
-	frames, err := os.ReadFile(base + "/APackedb.1")
+
+	frames, err := os.ReadFile(fmt.Sprintf("%s/APackedb.%d", base, list))
 	if err != nil {
 		return nil, err
 	}
@@ -126,9 +119,12 @@ func decodeFloorTile(r *cpacked.Reader, id int) (*ebiten.Image, error) {
 	return ebiten.NewImageFromImage(img), nil
 }
 
-// ebitenImageFromObject converts a cpacked.Cell (sparse RGB565 sprite,
-// transparent pixels stored as 0) into an ebiten.Image with alpha.
 func ebitenImageFromObject(c *cpacked.Cell) *ebiten.Image {
+	return ebiten.NewImageFromImage(imageFromObject(c))
+}
+
+// Packed sprites use RGB565 with zero for transparent pixels.
+func imageFromObject(c *cpacked.Cell) *image.NRGBA {
 	img := image.NewNRGBA(image.Rect(0, 0, c.Width, c.Height))
 	for y := range c.Height {
 		for x := range c.Width {
@@ -146,5 +142,6 @@ func ebitenImageFromObject(c *cpacked.Cell) *ebiten.Image {
 			})
 		}
 	}
-	return ebiten.NewImageFromImage(img)
+
+	return img
 }

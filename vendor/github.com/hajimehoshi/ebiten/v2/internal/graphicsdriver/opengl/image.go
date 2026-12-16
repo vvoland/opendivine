@@ -48,9 +48,11 @@ func (i *Image) ID() graphicsdriver.ImageID {
 func (i *Image) Dispose() {
 	if i.framebuffer != nil {
 		i.graphics.context.deleteFramebuffer(i.framebuffer.native)
+		i.framebuffer = nil
 	}
 	if i.texture != 0 {
 		i.graphics.context.deleteTexture(i.texture)
+		i.texture = 0
 	}
 
 	i.graphics.removeImage(i)
@@ -61,18 +63,6 @@ func (i *Image) setViewport() error {
 		return err
 	}
 	i.graphics.context.setViewport(i.framebuffer)
-	return nil
-}
-
-func (i *Image) ReadPixels(args []graphicsdriver.PixelsArgs) error {
-	if err := i.ensureFramebuffer(); err != nil {
-		return err
-	}
-	for _, arg := range args {
-		if err := i.graphics.context.framebufferPixels(arg.Pixels, i.framebuffer, arg.Region); err != nil {
-			return err
-		}
-	}
 	return nil
 }
 

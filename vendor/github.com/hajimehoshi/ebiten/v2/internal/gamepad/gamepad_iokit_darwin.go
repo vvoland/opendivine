@@ -18,6 +18,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -80,9 +81,15 @@ func (g *nativeGamepadsIOKit) init(gamepads *gamepads) error {
 		defer _CFRelease(_CFTypeRef(usageRef))
 
 		usagePageKey := _CFStringCreateWithCString(kCFAllocatorDefault, kIOHIDDeviceUsagePageKey, kCFStringEncodingUTF8)
+		if usagePageKey == 0 {
+			return errors.New("gamepad: CFStringCreateWithCString returned nil")
+		}
 		defer _CFRelease(_CFTypeRef(usagePageKey))
 
 		usageKey := _CFStringCreateWithCString(kCFAllocatorDefault, kIOHIDDeviceUsageKey, kCFStringEncodingUTF8)
+		if usageKey == 0 {
+			return errors.New("gamepad: CFStringCreateWithCString returned nil")
+		}
 		defer _CFRelease(_CFTypeRef(usageKey))
 
 		keys := []_CFStringRef{
@@ -110,11 +117,14 @@ func (g *nativeGamepadsIOKit) init(gamepads *gamepads) error {
 		(*unsafe.Pointer)(unsafe.Pointer(&dicts[0])),
 		_CFIndex(len(dicts)), *(**_CFArrayCallBacks)(unsafe.Pointer(&kCFTypeArrayCallBacks)))
 	if matching == 0 {
-		return errors.New("gamepad: CFArrayCreateMutable returned nil")
+		return errors.New("gamepad: CFArrayCreate returned nil")
 	}
 	defer _CFRelease(_CFTypeRef(matching))
 
 	g.hidManager = _IOHIDManagerCreate(kCFAllocatorDefault, kIOHIDOptionsTypeNone)
+	if g.hidManager == 0 {
+		return errors.New("gamepad: IOHIDManagerCreate returned nil")
+	}
 	if _IOHIDManagerOpen(g.hidManager, kIOHIDOptionsTypeNone) != kIOReturnSuccess {
 		_CFRelease(_CFTypeRef(g.hidManager))
 		g.hidManager = 0
@@ -290,8 +300,11 @@ func (g *nativeGamepadsIOKit) addDevice(device _IOHIDDeviceRef, gamepads *gamepa
 	}
 	gp := gamepads.add(name, sdlID)
 	gp.native = n
+	n.cleanup = runtime.AddCleanup(gp, func(n *nativeGamepadHID) {
+		n.close()
+	}, n)
 
-	for i := _CFIndex(0); i < _CFArrayGetCount(elements); i++ {
+	for i := range _CFArrayGetCount(elements) {
 		native := (_IOHIDElementRef)(_CFArrayGetValueAtIndex(elements, i))
 		if _CFGetTypeID(_CFTypeRef(native)) != _IOHIDElementGetTypeID() {
 			continue
@@ -386,6 +399,7 @@ type nativeGamepadHID struct {
 	axes    []element
 	buttons []element
 	hats    []element
+	cleanup runtime.Cleanup
 
 	axisValues   []float64
 	buttonValues []bool
@@ -394,6 +408,7 @@ type nativeGamepadHID struct {
 
 // close releases g's native resources. close can be called multiple times.
 func (g *nativeGamepadHID) close() {
+	g.cleanup.Stop()
 	if g.device == 0 {
 		return
 	}
@@ -519,5 +534,38 @@ func (g *nativeGamepadHID) hatState(hat int) int {
 }
 
 func (g *nativeGamepadHID) vibrate(duration time.Duration, strongMagnitude float64, weakMagnitude float64) {
-	// TODO: Implement this (#1452)
+	// TODO: Implement this
+}
+
+func (g *nativeGamepadHID) isVibrationAvailable() bool {
+	return false // TODO: Implement vibration
+}
+
+// hidDeviceRegistryIDForService returns the registry ID of the HID device containing serviceID.
+func hidDeviceRegistryIDForService(serviceID uint64) uint64 {
+	matching := _IORegistryEntryIDMatching(serviceID)
+	if matching == 0 {
+		return 0
+	}
+	// IOServiceGetMatchingService consumes matching. Each registry entry is owned by this loop.
+	entry := _IOServiceGetMatchingService(0, matching)
+	for entry != 0 {
+		if _IOObjectConformsTo(entry, "IOHIDDevice") {
+			var id uint64
+			result := _IORegistryEntryGetRegistryEntryID(entry, &id)
+			_IOObjectRelease(entry)
+			if result != kIOReturnSuccess {
+				return 0
+			}
+			return id
+		}
+		var parent uint32
+		result := _IORegistryEntryGetParentEntry(entry, "IOService", &parent)
+		_IOObjectRelease(entry)
+		if result != kIOReturnSuccess {
+			return 0
+		}
+		entry = parent
+	}
+	return 0
 }

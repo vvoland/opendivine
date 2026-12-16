@@ -26,18 +26,18 @@ import (
 // Giving a slice that already has enough capacity works efficiently.
 //
 // AppendInputChars represents the environment's locale-dependent translation of keyboard
-// input to Unicode characters. On the other hand, Key represents a physical key of US keyboard layout
+// input to Unicode characters. On the other hand, Key represents a physical key of the US keyboard layout.
 //
 // "Control" and modifier keys should be handled with IsKeyPressed.
 //
 // AppendInputChars is concurrent-safe.
 //
-// On Android (ebitenmobile), EbitenView must be focusable to enable to handle keyboard keys.
+// On Android (ebitenmobile), EbitenView must be focusable to enable handling keyboard keys.
 func AppendInputChars(runes []rune) []rune {
 	return inputstate.Get().AppendInputChars(runes)
 }
 
-// InputChars return "printable" runes read from the keyboard at the time Update is called.
+// InputChars returns "printable" runes read from the keyboard at the time Update is called.
 //
 // Deprecated: as of v2.2. Use AppendInputChars instead.
 func InputChars() []rune {
@@ -47,9 +47,9 @@ func InputChars() []rune {
 // IsKeyPressed returns a boolean indicating whether key is pressed.
 //
 // If you want to know whether the key started being pressed in the current tick,
-// use inpututil.IsKeyJustPressed
+// use inpututil.IsKeyJustPressed.
 //
-// Note that a Key represents a physical key of US keyboard layout.
+// Note that a Key represents a physical key of the US keyboard layout.
 // For example, KeyQ represents Q key on US keyboards and ' (quote) key on Dvorak keyboards.
 //
 // For a modifier key ([KeyAlt], [KeyControl], [KeyShift], [KeyMeta], and their left and right variants),
@@ -58,7 +58,7 @@ func InputChars() []rune {
 //
 // IsKeyPressed is concurrent-safe.
 //
-// On Android (ebitenmobile), EbitenView must be focusable to enable to handle keyboard keys.
+// On Android (ebitenmobile), EbitenView must be focusable to enable handling keyboard keys.
 func IsKeyPressed(key Key) bool {
 	return inputstate.Get().IsKeyPressed(ui.Key(key))
 }
@@ -75,7 +75,7 @@ func IsCapsLockOn() bool {
 
 // IsNumLockOn reports whether the numeric keypad produces digits instead of acting as navigation keys.
 //
-// The state is reported as on on platforms that do not report it, like mobiles and consoles, and on
+// The state is reported as on, on platforms that do not report it, like mobiles and consoles, and on
 // macOS, where the numeric keypad always produces digits.
 // On browsers, the state is the one carried by the last input event the app received.
 //
@@ -125,15 +125,126 @@ func CursorPositionF() (x, y float64) {
 // Wheel returns x and y offsets of the mouse wheel or touchpad scroll.
 // It returns 0 if the wheel isn't being rolled.
 //
+// The unit of the offsets varies among platforms and devices.
+// For amounts estimated in device-independent pixels, use [ScrollDelta].
+//
+// A pinch reported by [PinchDelta] is not reported by Wheel, while scrolling with the Control key held is.
+// See [PinchDelta] for the details and the differences from Ebitengine v2.10.
+//
 // Wheel is concurrent-safe.
 func Wheel() (xoff, yoff float64) {
 	return inputstate.Get().Wheel()
 }
 
+// ScrollDelta returns x and y scrolling amounts of the mouse wheel, a touchpad, or other scroll devices,
+// estimated in device-independent pixels.
+// It returns 0 if no scrolling is being done.
+//
+// The amounts follow the platform's scrolling settings, so the same gesture can scroll different
+// distances depending on the platform, the device, and the user's settings, even though the unit is
+// the same everywhere.
+// The sign convention is the same as [Wheel]'s.
+//
+// A pinch reported by [PinchDelta] is not reported by ScrollDelta, while scrolling with the Control key held
+// is. See [PinchDelta] for the details and the differences from Ebitengine v2.10.
+//
+// On Windows, the amounts of scrolling on a precision touchpad follow how far the fingers move, and are
+// different from Ebitengine v2.10's.
+//
+// ScrollDelta is concurrent-safe.
+func ScrollDelta() (x, y float64) {
+	return inputstate.Get().ScrollDelta()
+}
+
+// PinchDelta returns the amount of a pinch gesture at the current tick, as the change of the scale it asks for.
+// It returns 0 if no pinch gesture is being done.
+//
+// A positive value is a request to magnify, as when two fingers move apart, and a negative value is
+// a request to shrink. To follow the gesture, multiply the scale by 1 + the returned value at each tick.
+// For example, 0.05 asks to make things 5% larger.
+//
+// PinchDelta reports a pinch on these devices:
+//
+//   - A touchpad on macOS, on Windows, and on Linux and other platforms with X11.
+//     On Windows, only a precision touchpad's pinches are reported.
+//   - A touchpad in browsers.
+//   - The touch screen and a trackpad on iOS.
+//   - The touch screen and a touchpad on Android.
+//
+// On iOS and Android, the touches of a pinch on the touch screen are still reported by [AppendTouchIDs]
+// and [TouchPosition]. On desktops and in browsers, a pinch on a touch screen is reported only as touches.
+// Some platforms and devices do not report pinches, and then PinchDelta returns 0: for example, a touchpad
+// that is not a precision touchpad on Windows, and a touchpad on older versions of Android.
+//
+// A pinch reported by PinchDelta is not reported by [Wheel] or [ScrollDelta]. On a touchpad, a gesture
+// either scrolls or pinches: moving the fingers while pinching is not reported as scrolling. On a touch
+// screen, moving the fingers while pinching is reported by the touches. A pinch can be reported with a
+// rotation by [RotationDelta] at the same tick. To scale things around the point the gesture is done
+// around, use [GestureCenter].
+//
+// Scrolling with the Control key held is reported as scrolling by [Wheel] and [ScrollDelta], not by
+// PinchDelta. Some touchpads whose pinches PinchDelta does not report, such as a touchpad that is not a
+// precision touchpad on Windows, report a pinch as scrolling with the Control key held. To scale things by
+// such a pinch, scale things also by scrolling while [IsKeyPressed] reports [KeyControl]. In browsers,
+// scrolling with the Control key held can be reported as a pinch when the game does not have the focus
+// and the cursor has not moved since the Control key was pressed.
+//
+// This is different from Ebitengine v2.10's behavior. Ebitengine v2.10 reported a pinch on a precision
+// touchpad on Windows, and a pinch on a touchpad in browsers other than Safari, as scrolling by [Wheel]
+// and [ScrollDelta]. A game that scales things by scrolling should also use PinchDelta to keep scaling
+// things by these pinches.
+//
+// PinchDelta is concurrent-safe.
+func PinchDelta() float64 {
+	return inputstate.Get().PinchDelta()
+}
+
+// RotationDelta returns the angle a rotation gesture with two fingers turns by at the current tick, in radians.
+// It returns 0 if no rotation gesture is being done.
+//
+// A positive value is clockwise, as with [GeoM.Rotate]. To follow the gesture, add the returned value
+// to the angle at each tick.
+//
+// RotationDelta reports a rotation on these devices:
+//
+//   - A touchpad on macOS, and on Linux and other platforms with X11.
+//   - A touchpad in Safari.
+//   - The touch screen and a trackpad on iOS.
+//   - The touch screen on Android.
+//
+// On iOS and Android, the touches of a rotation on the touch screen are still reported by
+// [AppendTouchIDs] and [TouchPosition]. On desktops and in browsers, a rotation on a touch screen is
+// reported only as touches. Some platforms and devices do not report rotations, even when they report
+// pinches by [PinchDelta], and then RotationDelta returns 0: for example, a touchpad on Windows, a
+// touchpad in browsers other than Safari, and a touchpad on Android.
+//
+// A rotation can be reported with a pinch by [PinchDelta] at the same tick. To turn things around the
+// point the gesture is done around, use [GestureCenter].
+//
+// RotationDelta is concurrent-safe.
+func RotationDelta() float64 {
+	return inputstate.Get().RotationDelta()
+}
+
+// GestureCenter returns the point that a pinch by [PinchDelta] and a rotation by [RotationDelta] at the
+// current tick are done around: the point to scale things around and to turn things around.
+//
+// GestureCenter returns the point the platform reports for the gesture at the current tick. iOS and
+// Android report the point with every gesture: the middle of the fingers on the touch screen, and the
+// point the gesture is done around on a touchpad or a trackpad. When the platform reports no point,
+// GestureCenter returns the middle of the two fingers if exactly two fingers touch the screen, and the
+// cursor position otherwise. On desktops and in browsers, a gesture on a touchpad is done around the
+// cursor, and GestureCenter returns the cursor position.
+//
+// GestureCenter is concurrent-safe.
+func GestureCenter() (x, y float64) {
+	return inputstate.Get().GestureCenter()
+}
+
 // IsMouseButtonPressed returns a boolean indicating whether mouseButton is pressed.
 //
 // If you want to know whether the mouseButton started being pressed in the current tick,
-// use inpututil.IsMouseButtonJustPressed
+// use inpututil.IsMouseButtonJustPressed.
 //
 // IsMouseButtonPressed is concurrent-safe.
 func IsMouseButtonPressed(mouseButton MouseButton) bool {
@@ -144,7 +255,7 @@ func IsMouseButtonPressed(mouseButton MouseButton) bool {
 type GamepadID = gamepad.ID
 
 // GamepadSDLID returns a string with the GUID generated in the same way as SDL.
-// To detect devices, see also the community project of gamepad devices database: https://github.com/gabomdq/SDL_GameControllerDB
+// To detect devices, see also the community gamepad devices database project: https://github.com/gabomdq/SDL_GameControllerDB
 //
 // GamepadSDLID returns an empty string on consoles, where no such GUID exists.
 //
@@ -161,7 +272,7 @@ func GamepadSDLID(id GamepadID) string {
 
 // GamepadName returns a string with the name.
 // This function may vary in how it returns descriptions for the same device across platforms.
-// for example the following drivers/platforms see an Xbox One controller as the following:
+// For example, the following drivers/platforms see an Xbox One controller as the following:
 //
 //   - Windows: "Xbox Controller"
 //   - Chrome: "Xbox 360 Controller (XInput STANDARD GAMEPAD)"
@@ -238,6 +349,9 @@ func GamepadAxis(id GamepadID, axis GamepadAxisType) float64 {
 
 // GamepadButtonCount returns the number of the buttons of the given gamepad (id).
 //
+// The count includes button representations for hats when the backend exposes them.
+// The exact number and button IDs depend on the backend.
+//
 // GamepadButtonCount returns 0 before the game starts.
 //
 // GamepadButtonCount is concurrent-safe.
@@ -247,7 +361,7 @@ func GamepadButtonCount(id GamepadID) int {
 		return 0
 	}
 
-	// For backward compatibility, hats are treated as buttons in GLFW.
+	// For backward compatibility, hats are treated as buttons.
 	return g.ButtonCountWithHats()
 }
 
@@ -267,7 +381,9 @@ func GamepadButtonNum(id GamepadID) int {
 //
 // IsGamepadButtonPressed is concurrent-safe.
 //
-// The relationships between physical buttons and button IDs depend on environments.
+// Hat state may be exposed as buttons by the backend. The exact mapping and
+// button IDs depend on the environment.
+//
 // There can be differences even between Chrome and Firefox.
 func IsGamepadButtonPressed(id GamepadID, button GamepadButton) bool {
 	g := gamepad.Get(id)
@@ -275,8 +391,62 @@ func IsGamepadButtonPressed(id GamepadID, button GamepadButton) bool {
 		return false
 	}
 
-	// For backward compatibility, hats are treated as buttons in GLFW.
+	// For backward compatibility, hats are treated as buttons.
 	return g.IsButtonPressedWithHats(int(button))
+}
+
+// GamepadTouchID represents a touch on a gamepad's touch surface.
+type GamepadTouchID = gamepad.TouchID
+
+// GamepadTouchSurfaceCount returns the number of touch surfaces of the gamepad (id),
+// like the touchpad of a DualShock 4 or DualSense. 0 means the gamepad has no touch surface.
+//
+// GamepadTouchSurfaceCount returns 0 before the game starts.
+//
+// GamepadTouchSurfaceCount is concurrent-safe.
+func GamepadTouchSurfaceCount(id GamepadID) int {
+	g := gamepad.Get(id)
+	if g == nil {
+		return 0
+	}
+	return g.TouchSurfaceCount()
+}
+
+// AppendGamepadTouchIDs appends the IDs of the current touches on the touch surface (surface) of the gamepad (id)
+// to touchIDs, and returns the extended buffer.
+// Giving a slice that already has enough capacity works efficiently.
+//
+// surface is in the range [0, GamepadTouchSurfaceCount(id)). Nothing is appended for any other value.
+//
+// A touch ID is unique among the touches of the gamepad and stays the same while the finger is held.
+// Lifting the finger retires the ID, and a new touch gets a new ID.
+//
+// AppendGamepadTouchIDs appends nothing before the game starts.
+//
+// AppendGamepadTouchIDs is concurrent-safe.
+func AppendGamepadTouchIDs(id GamepadID, surface int, touchIDs []GamepadTouchID) []GamepadTouchID {
+	g := gamepad.Get(id)
+	if g == nil {
+		return touchIDs
+	}
+	return g.AppendTouchIDs(surface, touchIDs)
+}
+
+// GamepadTouchPosition returns the position of the touch (touchID) on the gamepad (id).
+// Each coordinate is in the range [0.0 - 1.0], where (0.0, 0.0) is the top-left corner of the touch surface
+// and (1.0, 1.0) is the bottom-right corner.
+//
+// If the touch of the specified ID is not present, GamepadTouchPosition returns (0, 0).
+//
+// GamepadTouchPosition returns (0, 0) before the game starts.
+//
+// GamepadTouchPosition is concurrent-safe.
+func GamepadTouchPosition(id GamepadID, touchID GamepadTouchID) (float64, float64) {
+	g := gamepad.Get(id)
+	if g == nil {
+		return 0, 0
+	}
+	return g.TouchPosition(touchID)
 }
 
 // StandardGamepadAxisValue returns a float value [-1.0 - 1.0] of the given gamepad (id)'s standard axis (axis).
@@ -365,8 +535,8 @@ func IsStandardGamepadButtonAvailable(id GamepadID, button StandardGamepadButton
 // UpdateStandardGamepadLayoutMappings parses the specified string mappings in SDL_GameControllerDB format and
 // updates the gamepad layout definitions.
 //
-// UpdateStandardGamepadLayoutMappings reports whether the mappings were applied,
-// and returns an error in case any occurred while parsing the mappings.
+// UpdateStandardGamepadLayoutMappings reports whether the mappings were parsed successfully,
+// and returns an error if any occur while parsing the mappings.
 //
 // One or more input definitions can be provided separated by newlines.
 // In particular, it is valid to pass an entire gamecontrollerdb.txt file.
@@ -388,7 +558,7 @@ func IsStandardGamepadButtonAvailable(id GamepadID, button StandardGamepadButton
 //
 // UpdateStandardGamepadLayoutMappings is concurrent-safe.
 //
-// UpdateStandardGamepadLayoutMappings mappings take effect immediately even for already connected gamepads.
+// The mappings take effect immediately even for already connected gamepads.
 //
 // UpdateStandardGamepadLayoutMappings works atomically. If an error happens, nothing is updated.
 func UpdateStandardGamepadLayoutMappings(mappings string) (bool, error) {
@@ -405,7 +575,7 @@ type TouchID int
 // Giving a slice that already has enough capacity works efficiently.
 //
 // If you want to know whether a touch started being pressed in the current tick,
-// use inpututil.JustPressedTouchIDs
+// use inpututil.JustPressedTouchIDs.
 //
 // AppendTouchIDs doesn't append anything when there are no touches.
 // AppendTouchIDs always does nothing on desktops.

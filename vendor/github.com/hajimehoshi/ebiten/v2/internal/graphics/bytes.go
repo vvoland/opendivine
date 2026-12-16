@@ -16,11 +16,12 @@ package graphics
 
 import (
 	"runtime"
+	"slices"
 	"sync"
 )
 
 // ManagedBytes is a managed byte slice.
-// The internal byte alice are managed in a pool.
+// The internal byte slices are managed in a pool.
 // ManagedBytes is useful when its lifetime is explicit, as the underlying byte slice can be reused for another ManagedBytes later.
 // This can reduce allocations and GCs.
 type ManagedBytes struct {
@@ -34,7 +35,7 @@ func (m *ManagedBytes) Len() int {
 	return len(m.bytes)
 }
 
-// Read reads the byte slice's content to dst.
+// Read reads the byte slice's content into dst.
 func (m *ManagedBytes) Read(dst []byte, from, to int) {
 	copy(dst, m.bytes[from:to])
 }
@@ -55,7 +56,11 @@ func (m *ManagedBytes) GetAndRelease() ([]byte, func()) {
 	bs := m.bytes
 	m.bytes = nil
 	return bs, func() {
+		if bs == nil {
+			return
+		}
 		m.pool.put(bs)
+		bs = nil
 		m.cleanup.Stop()
 	}
 }
@@ -71,20 +76,45 @@ func (m *ManagedBytes) Release() {
 
 // NewManagedBytes returns a managed byte slice initialized by the given constructor f.
 //
-// The byte slice is not zero-cleared at the constructor.
+// The byte slice is not zero-cleared by the constructor.
 func NewManagedBytes(size int, f func([]byte)) *ManagedBytes {
 	bs := theBytesPool.get(size)
 	f(bs.bytes)
 	return bs
 }
 
+// bytesPool is a pool of byte slices of various sizes.
+//
+// [sync.Pool] is not used for two reasons.
+// It cannot look up a slice by size, and power-of-two size classes would allocate up to twice the requested size.
+// It also drops unused slices only at garbage collections, which can be minutes apart after a burst of uploads.
 type bytesPool struct {
-	pool [][]byte
+	pool []bytesPoolEntry
+
+	// frame is the number of frames that have ended.
+	frame int
 
 	m sync.Mutex
 }
 
+type bytesPoolEntry struct {
+	bytes []byte
+
+	// frame is the pool's frame count when bytes was put.
+	frame int
+}
+
+// bytesPoolMaxIdleFrames is the number of frames a byte slice stays in the pool without being reused.
+// This matches the number of ticks after which unused resource-cache entries expire.
+const bytesPoolMaxIdleFrames = 60
+
 var theBytesPool bytesPool
+
+// EndFrame notifies the package that a frame has ended.
+// EndFrame must be called once at the end of every frame.
+func EndFrame() {
+	theBytesPool.endFrame()
+}
 
 func (b *bytesPool) get(size int) *ManagedBytes {
 	bs := b.getFromCache(size)
@@ -105,15 +135,19 @@ func (b *bytesPool) getFromCache(size int) []byte {
 	b.m.Lock()
 	defer b.m.Unlock()
 
-	for i, bs := range b.pool {
-		if cap(bs) < size {
+	for i, e := range b.pool {
+		if cap(e.bytes) < size {
+			continue
+		}
+		// Skip a slice more than twice as large, or small requests could keep a large slice from being dropped.
+		if cap(e.bytes)-size > size {
 			continue
 		}
 
 		copy(b.pool[i:], b.pool[i+1:])
-		b.pool[len(b.pool)-1] = nil
+		b.pool[len(b.pool)-1] = bytesPoolEntry{}
 		b.pool = b.pool[:len(b.pool)-1]
-		return bs[:size]
+		return e.bytes[:size]
 	}
 
 	return nil
@@ -127,18 +161,32 @@ func (b *bytesPool) put(bs []byte) {
 	b.m.Lock()
 	defer b.m.Unlock()
 
-	b.pool = append(b.pool, bs)
+	b.pool = append(b.pool, bytesPoolEntry{
+		bytes: bs,
+		frame: b.frame,
+	})
 
 	// GC the pool. The size limitation is arbitrary.
 	for len(b.pool) >= 32 || b.totalSize() >= 1024*1024*1024 {
+		b.pool[0] = bytesPoolEntry{}
 		b.pool = b.pool[1:]
 	}
 }
 
+func (b *bytesPool) endFrame() {
+	b.m.Lock()
+	defer b.m.Unlock()
+
+	b.frame++
+	b.pool = slices.DeleteFunc(b.pool, func(e bytesPoolEntry) bool {
+		return b.frame-e.frame > bytesPoolMaxIdleFrames
+	})
+}
+
 func (b *bytesPool) totalSize() int {
 	var s int
-	for _, bs := range b.pool {
-		s += len(bs)
+	for _, e := range b.pool {
+		s += cap(e.bytes)
 	}
 	return s
 }

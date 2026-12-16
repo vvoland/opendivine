@@ -39,11 +39,9 @@ type player interface {
 	Err() error
 	SetBufferSize(bufferSize int)
 	io.Seeker
-
-	// As of Oto v3.4.0-alpha.7, Close does nothing.
 }
 
-type context interface {
+type driver interface {
 	NewPlayer(io.Reader) player
 	Suspend() error
 	Resume() error
@@ -51,17 +49,17 @@ type context interface {
 }
 
 type playerFactory struct {
-	context    context
+	driver     driver
 	sampleRate int
 
-	// vmGuest is whether the context is a virtualization guest's virtual device (see the vmaudio
-	// package). It is set when the context is created.
+	// vmGuest is whether the driver is a virtualization guest's virtual device (see the vmaudio
+	// package). It is set when the driver is created.
 	vmGuest bool
 
 	m sync.Mutex
 }
 
-var driverForTesting context
+var driverForTesting driver
 
 func newPlayerFactory(sampleRate int) *playerFactory {
 	return &playerFactory{
@@ -90,14 +88,14 @@ type playerImpl struct {
 
 	// adjustedPosition is the player's more accurate position as time.Duration.
 	// The underlying buffer might not be changed even if the player is playing.
-	// adjustedPosition is adjusted by the time duration during the player position doesn't change while its playing.
+	// adjustedPosition is adjusted by the time duration during which the player position doesn't change while it's playing.
 	adjustedPosition int64
 
 	// lastSamples is the last value of the number of samples.
 	// When lastSamples is a negative number, this value is not initialized yet.
 	lastSamples int64
 
-	// stopwatch is a stopwatch to measure the time duration during the player position doesn't change while its playing.
+	// stopwatch is a stopwatch to measure the time duration during which the player position doesn't change while it's playing.
 	stopwatch stopwatch
 
 	closed bool
@@ -127,61 +125,61 @@ func (f *playerFactory) suspend() error {
 	f.m.Lock()
 	defer f.m.Unlock()
 
-	if f.context == nil {
+	if f.driver == nil {
 		return nil
 	}
-	return addErrorInfo(f.context.Suspend())
+	return addErrorInfo(f.driver.Suspend())
 }
 
 func (f *playerFactory) resume() error {
 	f.m.Lock()
 	defer f.m.Unlock()
 
-	if f.context == nil {
+	if f.driver == nil {
 		return nil
 	}
-	return addErrorInfo(f.context.Resume())
+	return addErrorInfo(f.driver.Resume())
 }
 
 func (f *playerFactory) error() error {
 	f.m.Lock()
 	defer f.m.Unlock()
 
-	if f.context == nil {
+	if f.driver == nil {
 		return nil
 	}
-	return addErrorInfo(f.context.Err())
+	return addErrorInfo(f.driver.Err())
 }
 
-func (f *playerFactory) initContextIfNeeded(vmGuest bool) (<-chan struct{}, error) {
+func (f *playerFactory) initDriverIfNeeded(vmGuest bool) (<-chan struct{}, error) {
 	f.m.Lock()
 	defer f.m.Unlock()
 
-	if f.context != nil {
+	if f.driver != nil {
 		return nil, nil
 	}
 
 	f.vmGuest = vmGuest
 
 	if driverForTesting != nil {
-		f.context = driverForTesting
+		f.driver = driverForTesting
 		ready := make(chan struct{})
 		close(ready)
 		return ready, nil
 	}
 
-	c, ready, err := newContext(f.sampleRate, vmGuest)
+	d, ready, err := newDriver(f.sampleRate, vmGuest)
 	if err != nil {
 		return nil, err
 	}
-	f.context = c
+	f.driver = d
 	return ready, nil
 }
 
-func (f *playerFactory) currentContext() context {
+func (f *playerFactory) currentDriver() driver {
 	f.m.Lock()
 	defer f.m.Unlock()
-	return f.context
+	return f.driver
 }
 
 func (f *playerFactory) isVMGuest() bool {
@@ -216,12 +214,12 @@ func (p *playerImpl) ensurePlayer() error {
 		return nil
 	}
 
-	c := p.factory.currentContext()
-	if c == nil {
+	d := p.factory.currentDriver()
+	if d == nil {
 		return nil
 	}
 
-	pl := c.NewPlayer(p.stream)
+	pl := d.NewPlayer(p.stream)
 	if p.initBufferSize != 0 {
 		pl.SetBufferSize(p.initBufferSize)
 		p.initBufferSize = 0
@@ -241,6 +239,10 @@ func (p *playerImpl) startIfPending() error {
 		return nil
 	}
 	if err := p.ensurePlayer(); err != nil {
+		// The pending play is abandoned as a failed Play is, so that it is not retried and the
+		// error is not reported again on every sweep.
+		p.pendingPlay = false
+		p.context.removePlayingPlayer(p)
 		return err
 	}
 	if p.player == nil {
@@ -272,7 +274,7 @@ func (p *playerImpl) Play() {
 	defer p.m.Unlock()
 
 	if p.closed {
-		p.context.setError(fmt.Errorf("audio: Play for a closed player"))
+		p.context.setError(fmt.Errorf("audio: Play called on a closed player"))
 		return
 	}
 
@@ -307,7 +309,7 @@ func (p *playerImpl) Pause() {
 	defer p.m.Unlock()
 
 	if p.closed {
-		p.context.setError(fmt.Errorf("audio: Pause for a closed player"))
+		p.context.setError(fmt.Errorf("audio: Pause called on a closed player"))
 		return
 	}
 
@@ -333,7 +335,7 @@ func (p *playerImpl) PauseAndStopReading() {
 	defer p.m.Unlock()
 
 	if p.closed {
-		p.context.setError(fmt.Errorf("audio: PauseAndStopReading for a closed player"))
+		p.context.setError(fmt.Errorf("audio: PauseAndStopReading called on a closed player"))
 		return
 	}
 
@@ -429,7 +431,8 @@ func (p *playerImpl) Close() error {
 		}()
 		p.player.PauseAndStopReading()
 		// Release the device player if it holds resources beyond this process (the
-		// virtualization guest's forwarded player).
+		// virtualization guest's forwarded player). Close is not a part of this interface:
+		// as of Oto v3.4.0-alpha.7, Oto's Close does nothing.
 		if closer, ok := p.player.(io.Closer); ok {
 			_ = closer.Close()
 		}
@@ -460,6 +463,11 @@ func (p *playerImpl) SetPosition(offset time.Duration) error {
 		return fmt.Errorf("audio: player is already closed")
 	}
 
+	// timeDurationToPos rounds toward zero, so a negative offset must be rejected before the conversion.
+	if offset < 0 {
+		return fmt.Errorf("audio: offset must be non-negative but was %v", offset)
+	}
+
 	if p.player != nil {
 		// The device is available. Seek via the underlying player so that its buffer is reset.
 		pos := p.stream.timeDurationToPos(offset)
@@ -473,8 +481,8 @@ func (p *playerImpl) SetPosition(offset time.Duration) error {
 	// The audio device is not created yet. Record the position by seeking the stream so that
 	// the underlying player starts from this position once it is created.
 
-	// Seeking to the start before the stream is created needs no source access.
-	if offset == 0 && p.stream == nil {
+	// A non-seekable source has not been read before the stream is created.
+	if offset == 0 && p.stream == nil && !p.seekable {
 		p.adjustedPosition = 0
 		return nil
 	}
@@ -521,7 +529,7 @@ func (p *playerImpl) SetBufferSize(bufferSize time.Duration) {
 	defer p.m.Unlock()
 
 	if p.closed {
-		p.context.setError(fmt.Errorf("audio: SetBufferSize for a closed player"))
+		p.context.setError(fmt.Errorf("audio: SetBufferSize called on a closed player"))
 		return
 	}
 
@@ -538,11 +546,12 @@ func bufferSizeInBytes(bufferSize time.Duration, bytesPerSample, sampleRate int)
 		return 0
 	}
 
-	size := mathutil.MulDiv(int64(bufferSize), int64(bytesPerSample)*int64(sampleRate), int64(time.Second))
-	if size > int64(math.MaxInt) {
+	size, ok := mathutil.MulDiv(int64(bufferSize), int64(bytesPerSample)*int64(sampleRate), int64(time.Second))
+	if !ok || size > int64(math.MaxInt) {
 		return 0
 	}
-	size = size / int64(bytesPerSample) * int64(bytesPerSample)
+	// Oto treats zero as the default buffer size, so positive durations need at least one frame.
+	size = max(1, size/int64(bytesPerSample)) * int64(bytesPerSample)
 	return int(size)
 }
 
@@ -582,7 +591,6 @@ func (p *playerImpl) updatePosition() {
 		return
 	}
 	if !p.context.IsReady() {
-		p.adjustedPosition = 0
 		return
 	}
 
@@ -613,7 +621,13 @@ func (p *playerImpl) updatePosition() {
 	}
 
 	// Update the adjusted position every tick. This is necessary to keep the position accurate.
-	p.adjustedPosition = mathutil.MulDiv(samples, int64(time.Second), int64(p.factory.sampleRate)) + int64(adjustingTime)
+	position, ok := mathutil.MulDiv(samples, int64(time.Second), int64(p.factory.sampleRate))
+	if !ok {
+		panic("audio: position is out of range")
+	}
+	// Consumed samples can lag behind the previous interpolation after a buffer stall.
+	// Seeking resets adjustedPosition separately in afterSeek.
+	p.adjustedPosition = max(p.adjustedPosition, position+int64(adjustingTime))
 }
 
 type timeStream struct {
@@ -624,7 +638,7 @@ type timeStream struct {
 	bytesPerSample int
 
 	// m is a mutex for this stream.
-	// All the exported functions are protected by this mutex as Read can be read from a different goroutine than Seek.
+	// All the exported functions are protected by this mutex as Read can be called from a different goroutine than Seek.
 	m sync.Mutex
 }
 
@@ -643,7 +657,7 @@ func newTimeStream(r io.Reader, seekable bool, sampleRate int, bitDepthInBytes i
 				return nil, err
 			}
 			// Ignore the error, as the underlying source might not support Seek (#3192).
-			// This happens when vorbis.Decode* is used, as vorbis.Stream is io.Seeker whichever the underlying source is.
+			// This happens when vorbis.Decode* is used, as vorbis.Stream is io.Seeker whatever the underlying source is.
 			pos = 0
 		}
 		s.pos.Store(pos)
@@ -666,11 +680,18 @@ func (s *timeStream) Seek(offset int64, whence int) (int64, error) {
 
 	if !s.seekable {
 		// TODO: Should this return an error?
-		panic("audio: the source must be io.Seeker when seeking but not")
+		panic("audio: source must be io.Seeker")
 	}
 	pos, err := s.r.(io.Seeker).Seek(offset, whence)
 	if err != nil {
 		return pos, err
+	}
+
+	// A query reports the position counted by Read, which differs from the source's position when the
+	// source folds its position like an InfiniteLoop. The source is still queried above, so that a
+	// source that cannot tell its position reports its error.
+	if whence == io.SeekCurrent && offset == 0 {
+		return s.pos.Load(), nil
 	}
 
 	s.pos.Store(pos)
@@ -679,7 +700,10 @@ func (s *timeStream) Seek(offset int64, whence int) (int64, error) {
 
 func (s *timeStream) timeDurationToPos(offset time.Duration) int64 {
 	bytesPerSecond := int64(s.bytesPerSample) * int64(s.sampleRate)
-	o := mathutil.MulDiv(int64(offset), bytesPerSecond, int64(time.Second))
+	o, ok := mathutil.MulDiv(int64(offset), bytesPerSecond, int64(time.Second))
+	if !ok {
+		panic("audio: position is out of range")
+	}
 
 	// Align the byte position with the samples.
 	o -= o % int64(s.bytesPerSample)
@@ -694,5 +718,9 @@ func (s *timeStream) position() int64 {
 
 func (s *timeStream) positionInTimeDuration() time.Duration {
 	bytesPerSecond := int64(s.sampleRate) * int64(s.bytesPerSample)
-	return time.Duration(mathutil.MulDiv(s.pos.Load(), int64(time.Second), bytesPerSecond))
+	position, ok := mathutil.MulDiv(s.pos.Load(), int64(time.Second), bytesPerSecond)
+	if !ok {
+		panic("audio: position is out of range")
+	}
+	return time.Duration(position)
 }

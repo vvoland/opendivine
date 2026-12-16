@@ -16,6 +16,7 @@ package ebitenutil
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"net/http"
 )
@@ -30,7 +31,7 @@ func (f *file) Close() error {
 
 // OpenFile opens a file and returns a stream for its data.
 //
-// The path parts should be separated with slash '/' on any environments.
+// The path parts should be separated with a slash '/' in any environment.
 //
 // OpenFile doesn't work on mobiles.
 //
@@ -40,7 +41,12 @@ func OpenFile(path string) (ReadSeekCloser, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer res.Body.Close()
+	defer func() {
+		_ = res.Body.Close()
+	}()
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		return nil, fmt.Errorf("ebitenutil: OpenFile: unexpected status %s for %s", res.Status, path)
+	}
 	body, err := io.ReadAll(res.Body)
 	if err != nil {
 		return nil, err

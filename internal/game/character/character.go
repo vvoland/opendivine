@@ -13,12 +13,17 @@ import (
 	"github.com/hajimehoshi/ebiten/v2"
 	"grono.dev/opendivine/pkg/assets/agentclass"
 	"grono.dev/opendivine/pkg/assets/heroes"
+	"grono.dev/opendivine/pkg/skill"
 )
 
 // Character is a renderable + animated entity built from one or more hero-bank
 // layers.
 // Used for the player and for any NPC that draws from static\heroes\*.
 type Character struct {
+	Startup        *agentclass.HeroStats
+	StartingSkills [2]skill.ID
+	Portrait       int
+
 	X, Y     float64 // world position
 	Dir      int     // 0..7 iso facing, clockwise from E (0=E, 2=S, 4=W, 6=N)
 	Moving   bool

@@ -58,12 +58,22 @@ func (s *Shader) ID() graphicsdriver.ShaderID {
 }
 
 func (s *Shader) Dispose() {
-	for _, rps := range s.rpss {
+	for key, rps := range s.rpss {
 		rps.Release()
+		delete(s.rpss, key)
 	}
-	s.vs.Release()
-	s.fs.Release()
-	s.lib.Release()
+	if s.vs != (mtl.Function{}) {
+		s.vs.Release()
+		s.vs = mtl.Function{}
+	}
+	if s.fs != (mtl.Function{}) {
+		s.fs.Release()
+		s.fs = mtl.Function{}
+	}
+	if s.lib != (mtl.Library{}) {
+		s.lib.Release()
+		s.lib = mtl.Library{}
+	}
 	s.graphics.removeShader(s)
 }
 
@@ -79,7 +89,7 @@ func (s *Shader) init(device mtl.Device) (err error) {
 		src = msl.Compile(s.ir)
 		lib, err = device.NewLibraryWithSource(src, mtl.CompileOptions{})
 		if err != nil {
-			return fmt.Errorf("metal: device.MakeLibrary failed: %w, source: %s", err, src)
+			return fmt.Errorf("metal: device.NewLibraryWithSource failed: %w, source: %s", err, src)
 		}
 	}
 	defer func() {
@@ -91,9 +101,9 @@ func (s *Shader) init(device mtl.Device) (err error) {
 	vs, err := lib.NewFunctionWithName(msl.VertexName)
 	if err != nil {
 		if src != "" {
-			return fmt.Errorf("metal: lib.MakeFunction for vertex failed: %w, source: %s", err, src)
+			return fmt.Errorf("metal: lib.NewFunctionWithName for vertex failed: %w, source: %s", err, src)
 		}
-		return fmt.Errorf("metal: lib.MakeFunction for vertex failed: %w", err)
+		return fmt.Errorf("metal: lib.NewFunctionWithName for vertex failed: %w", err)
 	}
 	defer func() {
 		if err != nil {
@@ -104,9 +114,9 @@ func (s *Shader) init(device mtl.Device) (err error) {
 	fs, err := lib.NewFunctionWithName(msl.FragmentName)
 	if err != nil {
 		if src != "" {
-			return fmt.Errorf("metal: lib.MakeFunction for fragment failed: %w, source: %s", err, src)
+			return fmt.Errorf("metal: lib.NewFunctionWithName for fragment failed: %w, source: %s", err, src)
 		}
-		return fmt.Errorf("metal: lib.MakeFunction for fragment failed: %w", err)
+		return fmt.Errorf("metal: lib.NewFunctionWithName for fragment failed: %w", err)
 	}
 
 	s.lib = lib

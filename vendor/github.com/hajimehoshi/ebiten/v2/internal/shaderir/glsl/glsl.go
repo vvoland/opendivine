@@ -32,7 +32,7 @@ const (
 	GLSLVersionES300
 )
 
-// utilFunctions is GLSL utility functions for old GLSL versions.
+// utilFunctions contains GLSL utility functions for old GLSL versions.
 const utilFunctions = `int modInt(int x, int y) {
 	return x - y*(x/y);
 }
@@ -96,9 +96,11 @@ out vec4 fragColor;`
 }
 
 type compileContext struct {
-	version     GLSLVersion
-	structNames map[string]string
-	structTypes []shaderir.Type
+	version                      GLSLVersion
+	projectionMatrixUniformIndex int
+	structNames                  map[string]string
+	structTypes                  []shaderir.Type
+	assignedAttributes           []bool
 }
 
 func (c *compileContext) structName(p *shaderir.Program, t *shaderir.Type) string {
@@ -115,12 +117,19 @@ func (c *compileContext) structName(p *shaderir.Program, t *shaderir.Type) strin
 	return n
 }
 
-func Compile(p *shaderir.Program, version GLSLVersion) (vertexShader, fragmentShader string) {
+// Compile compiles p into GLSL vertex and fragment shaders.
+//
+// projectionMatrixUniformIndex is the index of the projection matrix uniform variable, or -1 for no adjustment.
+// While the projection matrix's Y scale is negative, the fragment shader's position, Y derivatives, and facing
+// are adjusted as if the window coordinates started at the top.
+func Compile(p *shaderir.Program, version GLSLVersion, projectionMatrixUniformIndex int) (vertexShader, fragmentShader string) {
 	p = adjustProgram(p)
 
 	c := &compileContext{
-		version:     version,
-		structNames: map[string]string{},
+		version:                      version,
+		projectionMatrixUniformIndex: projectionMatrixUniformIndex,
+		structNames:                  map[string]string{},
+		assignedAttributes:           p.AssignedAttributes(),
 	}
 
 	// Vertex func
@@ -133,7 +142,7 @@ func Compile(p *shaderir.Program, version GLSLVersion) (vertexShader, fragmentSh
 			for i, t := range p.Uniforms {
 				vslines = append(vslines, fmt.Sprintf("uniform %s;", c.varDecl(p, &t, fmt.Sprintf("U%d", i))))
 			}
-			for i := 0; i < p.TextureCount; i++ {
+			for i := range p.TextureCount {
 				vslines = append(vslines, fmt.Sprintf("uniform sampler2D T%d;", i))
 			}
 			for i, t := range p.Attributes {
@@ -148,7 +157,7 @@ func Compile(p *shaderir.Program, version GLSLVersion) (vertexShader, fragmentSh
 		if p.VertexFunc.Block != nil {
 			funcs = p.ReachableFuncsFromBlock(p.VertexFunc.Block)
 		} else {
-			// When a vertex entry point is not defined, allow to put all the functions. This is useful for testing.
+			// When a vertex entry point is not defined, allow putting all the functions. This is useful for testing.
 			funcs = make([]*shaderir.Func, 0, len(p.Funcs))
 			for _, f := range p.Funcs {
 				funcs = append(funcs, &f)
@@ -206,6 +215,12 @@ func Compile(p *shaderir.Program, version GLSLVersion) (vertexShader, fragmentSh
 			if len(touchUniformsFunc) > 0 {
 				vslines = append(vslines, "\ttouchUniforms();")
 			}
+			for i, t := range p.Attributes {
+				if !c.assignedAttributes[i] {
+					continue
+				}
+				vslines = append(vslines, fmt.Sprintf("\t%s = A%d;", c.varDecl(p, &t, attributeCopyName(i)), i))
+			}
 			vslines = append(vslines, c.block(p, p.VertexFunc.Block, p.VertexFunc.Block, 0)...)
 			vslines = append(vslines, "}")
 		}
@@ -221,7 +236,7 @@ func Compile(p *shaderir.Program, version GLSLVersion) (vertexShader, fragmentSh
 			for i, t := range p.Uniforms {
 				fslines = append(fslines, fmt.Sprintf("uniform %s;", c.varDecl(p, &t, fmt.Sprintf("U%d", i))))
 			}
-			for i := 0; i < p.TextureCount; i++ {
+			for i := range p.TextureCount {
 				fslines = append(fslines, fmt.Sprintf("uniform sampler2D T%d;", i))
 			}
 			for i, t := range p.Varyings {
@@ -233,7 +248,7 @@ func Compile(p *shaderir.Program, version GLSLVersion) (vertexShader, fragmentSh
 		if p.VertexFunc.Block != nil {
 			funcs = p.ReachableFuncsFromBlock(p.FragmentFunc.Block)
 		} else {
-			// When a fragment entry point is not defined, allow to put all the functions. This is useful for testing.
+			// When a fragment entry point is not defined, allow putting all the functions. This is useful for testing.
 			funcs = make([]*shaderir.Func, 0, len(p.Funcs))
 			for _, f := range p.Funcs {
 				funcs = append(funcs, &f)
@@ -321,7 +336,7 @@ func (c *compileContext) varInit(p *shaderir.Program, t *shaderir.Type) string {
 	case shaderir.Array:
 		init := c.varInit(p, &t.Sub[0])
 		es := make([]string, 0, t.Length)
-		for i := 0; i < t.Length; i++ {
+		for range t.Length {
 			es = append(es, init)
 		}
 		t0, t1 := typeString(t)
@@ -338,7 +353,7 @@ func (c *compileContext) varInit(p *shaderir.Program, t *shaderir.Type) string {
 		return fmt.Sprintf("%s(0)", basicTypeString(t.Main))
 	default:
 		t0, t1 := c.typ(p, t)
-		panic(fmt.Sprintf("?(unexpected type: %s%s)", t0, t1))
+		panic(fmt.Sprintf("glsl: unexpected type: %s%s", t0, t1))
 	}
 }
 
@@ -385,12 +400,36 @@ func constantToNumberLiteral(v constant.Value) string {
 		return fmt.Sprintf("%d", x)
 	case constant.Float:
 		x, _ := constant.Float64Val(v)
-		if i := math.Floor(x); i == x {
+		if i := math.Floor(x); i == x && math.Abs(x) < 1<<63 {
 			return fmt.Sprintf("%d.0", int64(i))
 		}
 		return fmt.Sprintf("%.10e", x)
 	}
 	return fmt.Sprintf("?(unexpected literal: %s)", v)
+}
+
+// attributeCopyName returns the name of the local variable that holds a copy of an assigned attribute.
+// An attribute itself is read-only in a vertex shader.
+func attributeCopyName(idx int) string {
+	return fmt.Sprintf("a%d", idx)
+}
+
+// windowYFlipped returns a GLSL boolean expression that is true when the window coordinates start at the bottom of the destination.
+// The projection matrix's Y scale is negative for such a destination, like OpenGL's default framebuffer.
+// The expression is valid only when c.projectionMatrixUniformIndex is not negative.
+func (c *compileContext) windowYFlipped() string {
+	return fmt.Sprintf("(U%d[1][1] < 0.0)", c.projectionMatrixUniformIndex)
+}
+
+// fragCoord returns a GLSL expression of the fragment position, whose Y counts from the top of the destination.
+func (c *compileContext) fragCoord() string {
+	if c.projectionMatrixUniformIndex < 0 {
+		return "gl_FragCoord"
+	}
+	// The projection matrix's Y scale is 2/height or -2/height, where height is an integer.
+	// Rounding recovers the exact height from the inexact division.
+	height := fmt.Sprintf("floor(0.5 + 2.0 / abs(U%d[1][1]))", c.projectionMatrixUniformIndex)
+	return fmt.Sprintf("vec4(gl_FragCoord.x, %s ? %s - gl_FragCoord.y : gl_FragCoord.y, gl_FragCoord.zw)", c.windowYFlipped(), height)
 }
 
 func (c *compileContext) localVariableName(p *shaderir.Program, topBlock *shaderir.Block, idx int) string {
@@ -400,6 +439,9 @@ func (c *compileContext) localVariableName(p *shaderir.Program, topBlock *shader
 		nv := len(p.Varyings)
 		switch {
 		case idx < na:
+			if c.assignedAttributes[idx] {
+				return attributeCopyName(idx)
+			}
 			return fmt.Sprintf("A%d", idx)
 		case idx == na:
 			return "gl_Position"
@@ -412,7 +454,7 @@ func (c *compileContext) localVariableName(p *shaderir.Program, topBlock *shader
 		nv := len(p.Varyings)
 		switch {
 		case idx == 0:
-			return "gl_FragCoord"
+			return c.fragCoord()
 		case idx < nv+1:
 			return fmt.Sprintf("V%d", idx-1)
 		default:
@@ -435,7 +477,7 @@ func (c *compileContext) initVariable(p *shaderir.Program, topBlock, block *shad
 			lines = append(lines, fmt.Sprintf("%s%s;", idt, c.varDecl(p, &t, name)))
 		}
 		init := c.varInit(p, &t.Sub[0])
-		for i := 0; i < t.Length; i++ {
+		for i := range t.Length {
 			lines = append(lines, fmt.Sprintf("%s%s[%d] = %s;", idt, name, i, init))
 		}
 	case shaderir.None:
@@ -520,7 +562,15 @@ func (c *compileContext) block(p *shaderir.Program, topBlock, block *shaderir.Bl
 					}
 					return result
 				}
+				if callee.BuiltinFunc == shaderir.Dfdy && c.projectionMatrixUniformIndex >= 0 {
+					// Flipping the window's Y axis negates the derivative.
+					return fmt.Sprintf("(%s(%s) * (%s ? -1.0 : 1.0))", expr(&callee), args[0], c.windowYFlipped())
+				}
 				if callee.BuiltinFunc == shaderir.FrontFacing {
+					if c.projectionMatrixUniformIndex >= 0 {
+						// Flipping the window's Y axis reverses the winding.
+						return fmt.Sprintf("(gl_FrontFacing != %s)", c.windowYFlipped())
+					}
 					return "gl_FrontFacing"
 				}
 			}
@@ -549,7 +599,7 @@ func (c *compileContext) block(p *shaderir.Program, topBlock, block *shaderir.Bl
 			rhs := s.Exprs[1]
 			if lhs.Type == shaderir.LocalVariable {
 				if t := p.LocalVariableType(topBlock, block, lhs.Index); t.Main == shaderir.Array {
-					for i := 0; i < t.Length; i++ {
+					for i := range t.Length {
 						lines = append(lines, fmt.Sprintf("%[1]s%[2]s[%[3]d] = %[4]s[%[3]d];", idt, expr(&lhs), i, expr(&rhs)))
 					}
 					continue
@@ -608,7 +658,7 @@ func (c *compileContext) block(p *shaderir.Program, topBlock, block *shaderir.Bl
 			switch {
 			case topBlock == p.FragmentFunc.Block:
 				lines = append(lines, fmt.Sprintf("%sfragColor = %s;", idt, expr(&s.Exprs[0])))
-				// The 'return' statement is not required so far, as the fragment entrypoint has only one sentence so far. See adjustProgram implementation.
+				// The 'return' statement is not required so far, as the fragment entry point has only one statement. See the adjustProgram implementation.
 			case len(s.Exprs) == 0:
 				lines = append(lines, idt+"return;")
 			default:
@@ -637,7 +687,7 @@ func adjustProgram(p *shaderir.Program) *shaderir.Program {
 	newP.Funcs = make([]shaderir.Func, len(p.Funcs))
 	copy(newP.Funcs, p.Funcs)
 
-	// Create a new function whose body is the same is the fragment shader's entry point.
+	// Create a new function whose body is the same as the fragment shader's entry point.
 	// The entry point will call this.
 	// This indirect call is needed for these issues:
 	// - Assignment to gl_FragColor doesn't work (#2245)
@@ -675,7 +725,7 @@ func adjustProgram(p *shaderir.Program) *shaderir.Program {
 			Index: funcIdx,
 		},
 	}
-	for i := 0; i < 1+len(newP.Varyings); i++ {
+	for i := range 1 + len(newP.Varyings) {
 		call = append(call, shaderir.Expr{
 			Type:  shaderir.LocalVariable,
 			Index: i,

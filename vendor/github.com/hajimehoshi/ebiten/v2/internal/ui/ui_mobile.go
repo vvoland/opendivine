@@ -17,7 +17,6 @@
 package ui
 
 import (
-	stdcontext "context"
 	"fmt"
 	"math"
 	"runtime"
@@ -25,6 +24,8 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/hajimehoshi/ebiten/v2/internal/atlas"
+	"github.com/hajimehoshi/ebiten/v2/internal/clock"
 	"github.com/hajimehoshi/ebiten/v2/internal/gamepad"
 	"github.com/hajimehoshi/ebiten/v2/internal/graphicscommand"
 	"github.com/hajimehoshi/ebiten/v2/internal/graphicsdriver"
@@ -43,9 +44,9 @@ var (
 func (u *UserInterface) init() error {
 	u.userInterfaceImpl = userInterfaceImpl{
 		graphicsLibraryInitCh: make(chan struct{}),
-		errCh:                 make(chan error),
+		errCh:                 make(chan error, 1),
 	}
-	// Give a default outside size so that the game can start without initializing them.
+	// Give a default outside size so that the game can start without initializing it.
 	u.userInterfaceImpl.outsideSize.Store(&pointF{x: 640, y: 480})
 	u.foreground.Store(true)
 	return nil
@@ -69,16 +70,15 @@ func (u *UserInterface) Update() error {
 		return err
 	}
 
-	ctx, cancel := stdcontext.WithCancel(stdcontext.Background())
-	defer cancel()
+	// The game loop goroutine exits after reporting an error, so waiting only on renderCh would
+	// block forever if the error arrived after the check above.
+	select {
+	case renderCh <- struct{}{}:
+	case err := <-u.errCh:
+		return err
+	}
 
-	renderCh <- struct{}{}
-	go func() {
-		<-renderEndCh
-		cancel()
-	}()
-
-	graphicscommand.LoopRenderThread(ctx)
+	graphicscommand.LoopRenderThread(renderEndCh)
 	return nil
 }
 
@@ -108,7 +108,19 @@ type userInterfaceImpl struct {
 	context *context
 
 	inputState InputState
-	touches    []TouchForInput
+	touches    []touchInClient
+	touchIDs   touchIDAllocator
+
+	// pinchDelta and rotationDelta are the amounts of the gestures the platform reported since the last
+	// frame. gestureCenterXInClient and gestureCenterYInClient are the point the platform reported they are
+	// done around, in device-independent pixels. gestureCenterReported reports whether a point is reported
+	// since the last frame. They are moved into inputState together at the next frame, so that a tick gets
+	// the amounts of the gestures with the point.
+	pinchDelta             float64
+	rotationDelta          float64
+	gestureCenterXInClient float64
+	gestureCenterYInClient float64
+	gestureCenterReported  bool
 
 	fpsMode  atomic.Int32
 	renderer atomic.Pointer[rendererHolder]
@@ -120,7 +132,17 @@ type userInterfaceImpl struct {
 }
 
 func (u *UserInterface) SetForeground(foreground bool) error {
-	u.foreground.Store(foreground)
+	func() {
+		u.mu.Lock()
+		defer u.mu.Unlock()
+		u.foreground.Store(foreground)
+		if !foreground {
+			u.inputState.releaseAllButtons(u.inputState.nextInputTime())
+			u.touches = u.touches[:0]
+			u.touchIDs.nextTouches()
+		}
+	}()
+	clock.SetDurationSuspended(!foreground)
 
 	if foreground {
 		return hook.ResumeAudio()
@@ -130,7 +152,7 @@ func (u *UserInterface) SetForeground(foreground bool) error {
 }
 
 func (u *UserInterface) Run(game Game, options *RunOptions) error {
-	return fmt.Errorf("internal/ui: Run is not implemented for GOOS=%s", runtime.GOOS)
+	return fmt.Errorf("ui: Run is not implemented for GOOS=%s", runtime.GOOS)
 }
 
 func (u *UserInterface) RunWithoutMainLoop(game Game, options *RunOptions) {
@@ -193,6 +215,8 @@ func (u *UserInterface) update() error {
 	s := theMonitor.DeviceScaleFactor()
 	sw, sh := u.screenSize(w, h, s)
 	if err := u.context.updateFrame(u.graphicsDriver, w, h, sw, sh, s, u, true); err != nil {
+		// Abort read-backs while the render thread is still serving this frame.
+		atlas.AbortReadPixels()
 		return err
 	}
 	return nil
@@ -299,34 +323,19 @@ type displayInfoValues struct {
 
 var theDisplayInfo atomic.Pointer[displayInfoValues]
 
-func (u *UserInterface) displayInfo() (int, int, float64, bool) {
+func (u *UserInterface) displayInfo() (int, int, float64) {
 	// Reading the display info here would require waiting for the main thread
 	// on iOS, which can deadlock.
 	v := theDisplayInfo.Load()
 	if v == nil {
-		return 0, 0, 1, false
+		return 0, 0, 1
 	}
 	width := int(math.Round(dipFromNativePixels(v.width, v.scale)))
 	height := int(math.Round(dipFromNativePixels(v.height, v.scale)))
-	return width, height, v.scale, true
+	return width, height, v.scale
 }
 
-type Monitor struct {
-	cache atomic.Pointer[monitorCache]
-}
-
-// monitorCache is the monitor values and the tick they expire at. As there is no common way to
-// detect monitor changes in Android and iOS, the values are invalidated regularly.
-type monitorCache struct {
-	monitor  monitor
-	expireAt int64
-}
-
-type monitor struct {
-	width             int
-	height            int
-	deviceScaleFactor float64
-}
+type Monitor struct{}
 
 var theMonitor = &Monitor{}
 
@@ -334,40 +343,14 @@ func (m *Monitor) Name() string {
 	return ""
 }
 
-func (m *Monitor) ensureValues() monitor {
-	tick := theUI.Tick()
-	if c := m.cache.Load(); c != nil && c.expireAt > tick {
-		return c.monitor
-	}
-
-	width, height, scale, ok := theUI.displayInfo()
-	if !ok {
-		// This can happen e.g. when JVM is not ready.
-		return monitor{
-			width:             0,
-			height:            0,
-			deviceScaleFactor: 1,
-		}
-	}
-	mon := monitor{
-		width:             width,
-		height:            height,
-		deviceScaleFactor: scale,
-	}
-	m.cache.Store(&monitorCache{
-		monitor:  mon,
-		expireAt: tick + 1,
-	})
-	return mon
-}
-
 func (m *Monitor) DeviceScaleFactor() float64 {
-	return m.ensureValues().deviceScaleFactor
+	_, _, scale := theUI.displayInfo()
+	return scale
 }
 
 func (m *Monitor) Size() (int, int) {
-	mon := m.ensureValues()
-	return mon.width, mon.height
+	width, height, _ := theUI.displayInfo()
+	return width, height
 }
 
 func (u *UserInterface) AppendMonitors(mons []*Monitor) []*Monitor {
@@ -378,8 +361,26 @@ func (u *UserInterface) Monitor() *Monitor {
 	return theMonitor
 }
 
-func (u *UserInterface) UpdateInput(keyPressedTimes, keyReleasedTimes [KeyMax + 1]InputTime, runes []rune, touches []TouchForInput, capsLock, numLock LockKeyState) {
-	u.updateInputStateFromOutside(keyPressedTimes, keyReleasedTimes, runes, touches, capsLock, numLock)
+func (u *UserInterface) UpdateInput(keys []KeyEvent, runes []rune, touches []TouchForInput, capsLock, numLock LockKeyState) {
+	u.updateInputStateFromOutside(keys, runes, touches, capsLock, numLock)
+	u.requestRenderForInput()
+}
+
+// UpdatePinch records the amount of a pinch gesture, as the change of the scale it asks for, and the point
+// it is done around in device-independent pixels.
+func (u *UserInterface) UpdatePinch(delta float64, centerX, centerY float64) {
+	u.updatePinchFromOutside(delta, centerX, centerY)
+	u.requestRenderForInput()
+}
+
+// UpdateRotation records the angle of a rotation gesture, in radians, and the point it is done around in
+// device-independent pixels. A positive value is clockwise.
+func (u *UserInterface) UpdateRotation(delta float64, centerX, centerY float64) {
+	u.updateRotationFromOutside(delta, centerX, centerY)
+	u.requestRenderForInput()
+}
+
+func (u *UserInterface) requestRenderForInput() {
 	if FPSModeType(u.fpsMode.Load()) == FPSModeVsyncOffMinimum {
 		// The renderer might not be set yet. In this case, the rendering request can be dropped
 		// as the first rendering happens when the renderer is set.
@@ -422,7 +423,7 @@ func (u *UserInterface) ScheduleFrame() {
 	}
 }
 
-func (u *UserInterface) updateIconIfNeeded() error {
+func (u *UserInterface) updateWindowImagesIfNeeded() error {
 	return nil
 }
 

@@ -52,7 +52,12 @@ func ParseKageUnitDirective(src []byte) (string, error) {
 // writeShaderBridge writes to w the Kage source appended to a user's fragment shader, bridging the user's
 // builtin functions to the engine's __-prefixed uniforms and textures. The bridge operates in the pixel
 // unit: the region uniforms hold pixels, and __texelAt fetches a texel by its integer pixel coordinates.
+// The bridge is an internal region, where the __-prefixed uniform variables can be declared.
 func writeShaderBridge(w io.Writer) error {
+	if _, err := io.WriteString(w, "\n"+shader.InternalRegionBegin+"\n"); err != nil {
+		return err
+	}
+
 	if _, err := fmt.Fprintf(w, `
 var __imageDstTextureSize vec2
 
@@ -156,11 +161,13 @@ func imageSrc%[1]dTextureSize() vec2 {
 		}
 
 		// pos is in pixels of the 0th texture. Convert it to the i-th texture's pixels.
+		// pos is floored first, as __texelAt does, so that the conversion adds only integers and is exact.
+		// Adding the origins to a fractional pos can round it to the next pixel.
 		// The 0th source image needs no conversion, so its functions have no suffix.
 		texPos := "pos"
 		var suffix string
 		if i >= 1 {
-			texPos = fmt.Sprintf("pos - __imageSrcRegionOrigins[0] + __imageSrcRegionOrigins[%d]", i)
+			texPos = fmt.Sprintf("floor(pos) - __imageSrcRegionOrigins[0] + __imageSrcRegionOrigins[%d]", i)
 			suffix = "FromSrc0Pos"
 		}
 		// __t%d is a special variable for a texture variable.
@@ -192,6 +199,10 @@ func __vertex(dstPos vec2, srcPos vec2, color vec4, custom vec4) (vec4, vec2, ve
 	return __projectionMatrix * vec4(dstPos, 0, 1), srcPos, color, custom
 }
 `); err != nil {
+		return err
+	}
+
+	if _, err := io.WriteString(w, shader.InternalRegionEnd+"\n"); err != nil {
 		return err
 	}
 

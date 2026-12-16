@@ -127,7 +127,11 @@ func updateCursorImage(window *Window) {
 func updateCursorMode(window *Window) error {
 	if window.cursorMode == CursorDisabled {
 		_glfw.platformWindow.disabledCursorWindow = window
-		_glfw.platformWindow.restoreCursorPosX, _glfw.platformWindow.restoreCursorPosY, _ = window.platformGetCursorPos()
+		x, y, err := window.platformGetCursorPos()
+		if err != nil {
+			return err
+		}
+		_glfw.platformWindow.restoreCursorPosX, _glfw.platformWindow.restoreCursorPosY = x, y
 		if err := window.centerCursorInContentArea(); err != nil {
 			return err
 		}
@@ -222,7 +226,9 @@ func registerGLFWClasses() error {
 					}
 
 					if _glfw.platformWindow.disabledCursorWindow == window {
-						_ = window.centerCursorInContentArea()
+						if err := window.centerCursorInContentArea(); err != nil {
+							_glfw.errors = append(_glfw.errors, err)
+						}
 					}
 
 					maximized := objc.Send[bool](window.platform.object, sel_isZoomed)
@@ -250,7 +256,9 @@ func registerGLFWClasses() error {
 					}
 
 					if _glfw.platformWindow.disabledCursorWindow == window {
-						_ = window.centerCursorInContentArea()
+						if err := window.centerCursorInContentArea(); err != nil {
+							_glfw.errors = append(_glfw.errors, err)
+						}
 					}
 
 					frame := objc.Send[cocoa.NSRect](window.platform.object, sel_frame)
@@ -268,7 +276,9 @@ func registerGLFWClasses() error {
 						return
 					}
 					if window.monitor != nil {
-						_ = window.releaseMonitor()
+						if err := window.releaseMonitor(); err != nil {
+							_glfw.errors = append(_glfw.errors, err)
+						}
 					}
 					window.inputWindowIconify(true)
 				},
@@ -281,7 +291,9 @@ func registerGLFWClasses() error {
 						return
 					}
 					if window.monitor != nil {
-						_ = window.acquireMonitor()
+						if err := window.acquireMonitor(); err != nil {
+							_glfw.errors = append(_glfw.errors, err)
+						}
 					}
 					window.inputWindowIconify(false)
 				},
@@ -294,10 +306,14 @@ func registerGLFWClasses() error {
 						return
 					}
 					if _glfw.platformWindow.disabledCursorWindow == window {
-						_ = window.centerCursorInContentArea()
+						if err := window.centerCursorInContentArea(); err != nil {
+							_glfw.errors = append(_glfw.errors, err)
+						}
 					}
 					window.inputWindowFocus(true)
-					_ = updateCursorMode(window)
+					if err := updateCursorMode(window); err != nil {
+						_glfw.errors = append(_glfw.errors, err)
+					}
 				},
 			},
 			{
@@ -577,13 +593,49 @@ func registerGLFWClasses() error {
 					deltaX := objc.Send[float64](event, sel_scrollingDeltaX)
 					deltaY := objc.Send[float64](event, sel_scrollingDeltaY)
 
+					// AppKit's contract for scrollingDeltaX/Y: with precise deltas the values are in
+					// points, which are device-independent pixels; otherwise they are to be multiplied
+					// by a line height.
+					scrollDeltaX, scrollDeltaY := deltaX, deltaY
+					unit := ScrollUnitLine
 					if objc.Send[bool](event, sel_hasPreciseScrollingDeltas) {
+						unit = ScrollUnitPixel
 						deltaX *= 0.1
 						deltaY *= 0.1
 					}
 
 					if deltaX != 0 || deltaY != 0 {
-						window.inputScroll(deltaX, deltaY)
+						window.inputScroll(deltaX, deltaY, scrollDeltaX, scrollDeltaY, unit)
+					}
+				},
+			},
+			// Pinch gesture on a touchpad.
+			{
+				Cmd: objc.RegisterName("magnifyWithEvent:"),
+				Fn: func(self objc.ID, _ objc.SEL, event objc.ID) {
+					window := getGoWindow(self)
+					if window == nil {
+						return
+					}
+					// magnification is the change of the scale since the previous event of the
+					// gesture: AppKit's contract is to multiply the scale by 1 + magnification.
+					if delta := objc.Send[float64](event, sel_magnification); delta != 0 {
+						window.inputPinch(delta)
+					}
+				},
+			},
+			// Rotation gesture on a touchpad.
+			{
+				Cmd: objc.RegisterName("rotateWithEvent:"),
+				Fn: func(self objc.ID, _ objc.SEL, event objc.ID) {
+					window := getGoWindow(self)
+					if window == nil {
+						return
+					}
+					// rotation is the angle since the previous event of the gesture, in degrees, and is a
+					// float, not a CGFloat. A positive value is counterclockwise.
+					if deg := objc.Send[float32](event, sel_rotation); deg != 0 {
+						window.inputRotate(-float64(deg) * math.Pi / 180)
 					}
 				},
 			},
@@ -743,7 +795,7 @@ func registerGLFWClasses() error {
 					if window != nil && window.platform.markedText != 0 {
 						length := objc.Send[uintptr](window.platform.markedText, sel_length)
 						if length > 0 {
-							return nsRange{Location: 0, Length: length - 1}
+							return nsRange{Location: 0, Length: length}
 						}
 					}
 					return nsRange{Location: uintptr(math.MaxInt), Length: 0} // NSNotFound
@@ -1015,7 +1067,7 @@ func createNativeWindow(window *Window, wndconfig *wndconfig, fbconfig_ *fbconfi
 	// window if delegate creation fails).
 	delegateID := objc.ID(class_GLFWWindowDelegate).Send(sel_alloc).Send(sel_init)
 	if delegateID == 0 {
-		return fmt.Errorf("glfw: failed to create window delegate: %w", PlatformError)
+		return fmt.Errorf("%w: failed to create window delegate", ErrPlatform)
 	}
 	setGoWindow(delegateID, window)
 	window.platform.delegate = delegateID
@@ -1023,7 +1075,10 @@ func createNativeWindow(window *Window, wndconfig *wndconfig, fbconfig_ *fbconfi
 	// Determine the content rect.
 	var contentRect cocoa.NSRect
 	if window.monitor != nil {
-		mode := window.monitor.platformGetVideoMode()
+		mode, err := window.monitor.platformGetVideoMode()
+		if err != nil {
+			return err
+		}
 		xpos, ypos, _ := window.monitor.platformGetMonitorPos()
 		contentRect = cocoa.NSRect{
 			Origin: cocoa.NSPoint{X: float64(xpos), Y: float64(ypos)},
@@ -1051,7 +1106,7 @@ func createNativeWindow(window *Window, wndconfig *wndconfig, fbconfig_ *fbconfi
 	nsWindow := objc.ID(class_GLFWWindow).Send(sel_alloc).Send(sel_initWithContentRect_styleMask_backing_defer,
 		contentRect, styleMask, uintptr(NSBackingStoreBuffered), false)
 	if nsWindow == 0 {
-		return fmt.Errorf("glfw: failed to create Cocoa window: %w", PlatformError)
+		return fmt.Errorf("%w: failed to create Cocoa window", ErrPlatform)
 	}
 
 	window.platform.object = nsWindow
@@ -1413,6 +1468,18 @@ func (w *Window) platformMaximizeWindow() error {
 		w.platform.object.Send(sel_zoom, 0)
 	}
 	return nil
+}
+
+func (w *Window) platformMaximizeSupported() bool {
+	return true
+}
+
+func (w *Window) platformIconifySupported() bool {
+	return true
+}
+
+func (w *Window) platformRestoreSupported() bool {
+	return true
 }
 
 func (w *Window) platformShowWindow() {
@@ -1839,6 +1906,10 @@ func (w *Window) platformSetCursorMode(mode int) error {
 	return nil
 }
 
+func platformCustomCursorSupported() bool {
+	return true
+}
+
 func (c *Cursor) platformCreateCursor(img *image.NRGBA, xhot, yhot int) error {
 	pool := cocoa.NSAutoreleasePool_new()
 	defer pool.Release()
@@ -1856,12 +1927,12 @@ func (c *Cursor) platformCreateCursor(img *image.NRGBA, xhot, yhot int) error {
 		true,                         // hasAlpha
 		false,                        // isPlanar
 		nsCalibratedRGBColorSpace.ID, // colorSpaceName
-		uintptr(1<<0),                // bitmapFormat: NSBitmapFormatAlphaNonpremultiplied = 1 << 0
+		uintptr(1<<1),                // bitmapFormat: NSBitmapFormatAlphaNonpremultiplied
 		uintptr(w*4),                 // bytesPerRow
 		uintptr(32),                  // bitsPerPixel
 	)
 	if rep == 0 {
-		return fmt.Errorf("glfw: failed to create NSBitmapImageRep: %w", PlatformError)
+		return fmt.Errorf("%w: failed to create NSBitmapImageRep", ErrPlatform)
 	}
 
 	// Copy pixel data into the bitmap row by row to honor the image's stride
@@ -1888,7 +1959,7 @@ func (c *Cursor) platformCreateCursor(img *image.NRGBA, xhot, yhot int) error {
 	rep.Send(sel_release)
 
 	if cursor == 0 {
-		return fmt.Errorf("glfw: failed to create custom cursor: %w", PlatformError)
+		return fmt.Errorf("%w: failed to create custom cursor", ErrPlatform)
 	}
 
 	c.platform.object = cursor
@@ -1966,7 +2037,7 @@ func (c *Cursor) platformCreateStandardCursor(shape StandardCursor) error {
 	}
 
 	if cursor == 0 {
-		return fmt.Errorf("glfw: failed to create standard cursor: %w", PlatformError)
+		return fmt.Errorf("%w: failed to create standard cursor", ErrPlatform)
 	}
 
 	cursor.Send(sel_retain)
@@ -2020,12 +2091,12 @@ func platformGetClipboardString() (string, error) {
 
 	types := pasteboard.Send(sel_types)
 	if objc.Send[bool](types, sel_containsObject, nsPasteboardTypeString.ID) == false {
-		return "", fmt.Errorf("glfw: failed to retrieve string from pasteboard: %w", FormatUnavailable)
+		return "", fmt.Errorf("%w: failed to retrieve string from pasteboard", ErrFormatUnavailable)
 	}
 
 	strID := pasteboard.Send(sel_stringForType, nsPasteboardTypeString.ID)
 	if strID == 0 {
-		return "", fmt.Errorf("glfw: failed to retrieve object from pasteboard: %w", PlatformError)
+		return "", fmt.Errorf("%w: failed to retrieve object from pasteboard", ErrPlatform)
 	}
 
 	str := cocoa.NSString{ID: strID}
@@ -2036,7 +2107,7 @@ func platformGetClipboardString() (string, error) {
 
 func platformGetScancodeName(scancode int) (string, error) {
 	if scancode < 0 || scancode > 0xff {
-		return "", fmt.Errorf("glfw: invalid scancode %d: %w", scancode, InvalidValue)
+		return "", fmt.Errorf("%w: invalid scancode %d", ErrInvalidValue, scancode)
 	}
 	key := _glfw.platformWindow.keycodes[scancode]
 	if key == KeyUnknown {
@@ -2087,8 +2158,13 @@ func platformGetScancodeName(scancode int) (string, error) {
 
 	length := cfStringGetLength(str)
 	size := cfStringGetMaximumSizeForEncoding(length, kCFStringEncodingUTF8)
+	if size < 0 {
+		return "", nil
+	}
 	buf := make([]byte, size+1)
-	cfStringGetCString(str, &buf[0], size+1, kCFStringEncodingUTF8)
+	if !cfStringGetCString(str, &buf[0], len(buf), kCFStringEncodingUTF8) {
+		return "", nil
+	}
 
 	// Find the null terminator.
 	name := cStringToGoString(buf)

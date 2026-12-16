@@ -43,6 +43,11 @@ type platformWindowState struct {
 	textInputCallback       TextInputCallback
 	textInputActiveCallback TextInputActiveCallback
 
+	// inputMethodDisabled reports whether the input context is kept unfocused
+	// even while the window has focus, so that the input method receives no key
+	// presses.
+	inputMethodDisabled bool
+
 	overrideRedirect bool
 	iconified        bool
 	maximized        bool
@@ -111,8 +116,9 @@ type platformLibraryWindowState struct {
 	imStyle _XIMStyle
 	// The previous X error handler, to be restored later
 	errorHandler uintptr
-	// Most recent error code received by X error handler
-	errorCode int
+	// Most recent error code received by X error handler since
+	// grabErrorHandlerX11, or nil outside a grab
+	errorCode *int
 	// Primary selection string (while the primary selection is owned)
 	primarySelectionString string
 	// Clipboard string (while the selection is owned)
@@ -258,16 +264,32 @@ type platformLibraryWindowState struct {
 	}
 
 	xi struct {
-		available   bool
-		handle      uintptr
-		majorOpcode int32
-		eventBase   int32
-		errorBase   int32
-		major       int32
-		minor       int32
+		available bool
+		// scrollAvailable reports XI 2.1 smooth scrolling: pointer events are routed through XInput2
+		// and scroll arrives as fractional valuator deltas rather than whole-notch button presses.
+		scrollAvailable bool
+		handle          uintptr
+		majorOpcode     int32
+		eventBase       int32
+		errorBase       int32
+		major           int32
+		minor           int32
 
-		QueryVersion func(display uintptr, majorVersionInOut, minorVersionInOut *int32) int32
-		SelectEvents func(display uintptr, window _XID, masks *_XIEventMask, numMasks int32) int32
+		// scrollAxes tracks the scroll axes of each input device, keyed by the source device ID.
+		scrollAxes map[int32][]xiScrollAxis
+		// pendingScroll holds the scroll offsets of each device's latest raw motion event, keyed by
+		// the source device ID, until the device motion event of the same input report takes them.
+		pendingScroll map[int32]xiPendingScroll
+
+		// gestureAvailable reports XI 2.4 touchpad gestures, both on the server and in libXi.
+		gestureAvailable bool
+		// pinch tracks the pinch gesture in progress.
+		pinch xiPinch
+
+		QueryVersion   func(display uintptr, majorVersionInOut, minorVersionInOut *int32) int32
+		SelectEvents   func(display uintptr, window _XID, masks *_XIEventMask, numMasks int32) int32
+		QueryDevice    func(display uintptr, deviceid int32, ndevicesReturn *int32) uintptr
+		FreeDeviceInfo func(info uintptr)
 	}
 
 	xrender struct {

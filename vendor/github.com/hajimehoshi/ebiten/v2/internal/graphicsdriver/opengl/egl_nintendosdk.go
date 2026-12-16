@@ -40,15 +40,15 @@ func newEGL(nativeWindowHandle uintptr) (_ *egl, err error) {
 	if e.display == 0 {
 		return nil, fmt.Errorf("opengl: eglGetDisplay failed")
 	}
-
-	if r := C.eglInitialize(e.display, nil, nil); r == 0 {
-		return nil, fmt.Errorf("opengl: eglInitialize failed")
-	}
 	defer func() {
 		if err != nil {
 			C.eglTerminate(e.display)
 		}
 	}()
+
+	if r := C.eglInitialize(e.display, nil, nil); r == 0 {
+		return nil, fmt.Errorf("opengl: eglInitialize failed")
+	}
 
 	configAttribs := []C.EGLint{
 		C.EGL_RENDERABLE_TYPE, C.EGL_OPENGL_BIT,
@@ -82,7 +82,7 @@ func newEGL(nativeWindowHandle uintptr) (_ *egl, err error) {
 		return nil, fmt.Errorf("opengl: eglBindAPI failed")
 	}
 
-	// Create new context and set it as current.
+	// Create a new context.
 	contextAttribs := []C.EGLint{
 		// Set target graphics api version.
 		C.EGL_CONTEXT_MAJOR_VERSION, 3,
@@ -92,7 +92,7 @@ func newEGL(nativeWindowHandle uintptr) (_ *egl, err error) {
 		C.EGL_NONE}
 	e.context = C.eglCreateContext(e.display, config, C.EGLContext(C.EGL_NO_CONTEXT), &contextAttribs[0])
 	if e.context == C.EGLContext(C.EGL_NO_CONTEXT) {
-		return nil, fmt.Errorf("opengl: eglCreateContext failed: error: %d", C.eglGetError())
+		return nil, fmt.Errorf("opengl: eglCreateContext failed: %d", C.eglGetError())
 	}
 
 	return e, nil

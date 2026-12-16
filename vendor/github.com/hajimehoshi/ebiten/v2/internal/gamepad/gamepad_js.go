@@ -16,18 +16,31 @@ package gamepad
 
 import (
 	"encoding/hex"
+	"sync"
+	"sync/atomic"
 	"syscall/js"
 	"time"
 
 	"github.com/hajimehoshi/ebiten/v2/internal/gamepaddb"
+	"github.com/hajimehoshi/ebiten/v2/internal/mathutil"
 )
 
 var (
 	object = js.Global().Get("Object")
 )
 
+var warnGetGamepadsOnce sync.Once
+
 type nativeGamepadsImpl struct {
 	indices map[int]struct{}
+
+	// polling reports whether update calls navigator.getGamepads at every call.
+	// Otherwise, update calls it once a second.
+	polling atomic.Bool
+
+	lastPoll time.Time
+
+	onGamepadConnected js.Func
 }
 
 func newNativeGamepadsImpl() nativeGamepads {
@@ -35,11 +48,24 @@ func newNativeGamepadsImpl() nativeGamepads {
 }
 
 func (g *nativeGamepadsImpl) init(gamepads *gamepads) error {
+	g.polling.Store(true)
+	if js.Global().Get("addEventListener").Truthy() {
+		g.onGamepadConnected = js.FuncOf(func(this js.Value, args []js.Value) any {
+			g.polling.Store(true)
+			return nil
+		})
+		js.Global().Call("addEventListener", "gamepadconnected", g.onGamepadConnected)
+	}
 	return nil
 }
 
 func (g *nativeGamepadsImpl) update(gamepads *gamepads) error {
 	// TODO: Use the gamepad events instead of navigator.getGamepads.
+
+	if !g.polling.Load() && time.Since(g.lastPoll) < time.Second {
+		return nil
+	}
+	g.lastPoll = time.Now()
 
 	defer func() {
 		clear(g.indices)
@@ -52,7 +78,9 @@ func (g *nativeGamepadsImpl) update(gamepads *gamepads) error {
 
 	// getGamepads might not exist under a non-secure context (#2100).
 	if !nav.Get("getGamepads").Truthy() {
-		js.Global().Get("console").Call("warn", "navigator.getGamepads is not available. This might require a secure (HTTPS) context.")
+		warnGetGamepadsOnce.Do(func() {
+			js.Global().Get("console").Call("warn", "navigator.getGamepads is not available. This might require a secure (HTTPS) context.")
+		})
 		return nil
 	}
 
@@ -62,7 +90,7 @@ func (g *nativeGamepadsImpl) update(gamepads *gamepads) error {
 	}
 
 	l := gps.Length()
-	for idx := 0; idx < l; idx++ {
+	for idx := range l {
 		gp := gps.Index(idx)
 		if !gp.Truthy() {
 			continue
@@ -78,8 +106,15 @@ func (g *nativeGamepadsImpl) update(gamepads *gamepads) error {
 		gamepad := gamepads.find(func(gamepad *Gamepad) bool {
 			return index == gamepad.native.(*nativeGamepadImpl).index
 		})
+		name := gp.Get("id").String()
+		if gamepad != nil && gamepad.name != name {
+			// A different device can reuse the index between polls.
+			gamepads.remove(func(other *Gamepad) bool {
+				return other == gamepad
+			})
+			gamepad = nil
+		}
 		if gamepad == nil {
-			name := gp.Get("id").String()
 
 			// This emulates the implementation of EMSCRIPTEN_JoystickGetDeviceGUID.
 			// https://github.com/libsdl-org/SDL/blob/0e9560aea22818884921e5e5064953257bfe7fa7/src/joystick/emscripten/SDL_sysjoystick.c#L385
@@ -97,11 +132,14 @@ func (g *nativeGamepadsImpl) update(gamepads *gamepads) error {
 		})
 	}
 
-	// Remove an unused gamepads.
+	// Remove unused gamepads.
 	gamepads.remove(func(gamepad *Gamepad) bool {
 		_, ok := g.indices[gamepad.native.(*nativeGamepadImpl).index]
 		return !ok
 	})
+
+	// Poll navigator.getGamepads once a second until a gamepad appears.
+	g.polling.Store(len(g.indices) > 0)
 
 	return nil
 }
@@ -184,7 +222,20 @@ func (g *nativeGamepadImpl) hatState(hat int) int {
 	return hatCentered
 }
 
+// vibrationDurationInMilliseconds converts a duration to milliseconds for the Gamepad API.
+// A negative duration is treated as 0.
+func vibrationDurationInMilliseconds(duration time.Duration) float64 {
+	if duration < 0 {
+		return 0
+	}
+	return float64(duration / time.Millisecond)
+}
+
 func (g *nativeGamepadImpl) vibrate(duration time.Duration, strongMagnitude float64, weakMagnitude float64) {
+	strongMagnitude = mathutil.Clamp01(strongMagnitude)
+	weakMagnitude = mathutil.Clamp01(weakMagnitude)
+	durationInMilliseconds := vibrationDurationInMilliseconds(duration)
+
 	// vibrationActuator is available on Chrome.
 	if va := g.value.Get("vibrationActuator"); va.Truthy() {
 		if !va.Get("playEffect").Truthy() {
@@ -193,7 +244,7 @@ func (g *nativeGamepadImpl) vibrate(duration time.Duration, strongMagnitude floa
 
 		prop := object.New()
 		prop.Set("startDelay", 0)
-		prop.Set("duration", float64(duration/time.Millisecond))
+		prop.Set("duration", durationInMilliseconds)
 		prop.Set("strongMagnitude", strongMagnitude)
 		prop.Set("weakMagnitude", weakMagnitude)
 		va.Call("playEffect", "dual-rumble", prop)
@@ -204,11 +255,22 @@ func (g *nativeGamepadImpl) vibrate(duration time.Duration, strongMagnitude floa
 	if ha := g.value.Get("hapticActuators"); ha.Truthy() {
 		// TODO: Is this order correct?
 		if ha.Length() > 0 {
-			ha.Index(0).Call("pulse", strongMagnitude, float64(duration/time.Millisecond))
+			ha.Index(0).Call("pulse", strongMagnitude, durationInMilliseconds)
 		}
 		if ha.Length() > 1 {
-			ha.Index(1).Call("pulse", weakMagnitude, float64(duration/time.Millisecond))
+			ha.Index(1).Call("pulse", weakMagnitude, durationInMilliseconds)
 		}
 		return
 	}
+}
+
+func (g *nativeGamepadImpl) isVibrationAvailable() bool {
+	// vibrationActuator is available on Chrome, hapticActuators on Firefox.
+	if va := g.value.Get("vibrationActuator"); va.Truthy() {
+		return va.Get("playEffect").Truthy()
+	}
+	if ha := g.value.Get("hapticActuators"); ha.Truthy() {
+		return ha.Length() > 0
+	}
+	return false
 }

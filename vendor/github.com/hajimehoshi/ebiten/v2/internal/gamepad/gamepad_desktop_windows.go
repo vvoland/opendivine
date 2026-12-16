@@ -18,6 +18,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -26,6 +27,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"github.com/hajimehoshi/ebiten/v2/internal/gamepad/sonyhid"
 	"github.com/hajimehoshi/ebiten/v2/internal/gamepaddb"
 )
 
@@ -214,9 +216,14 @@ func (g *nativeGamepadsDesktop) detectConnection(gamepads *gamepads) error {
 			}
 
 			gp := gamepads.add(name, sdlID)
-			gp.native = &nativeGamepadDesktop{
+			n := &nativeGamepadDesktop{
 				xinputIndex: i,
+				rumble:      &xinputRumbler{index: i},
 			}
+			gp.native = n
+			n.cleanup = runtime.AddCleanup(gp, func(n *nativeGamepadDesktop) {
+				n.close()
+			}, n)
 		}
 	}
 	return nil
@@ -363,6 +370,8 @@ func (g *nativeGamepadsDesktop) dinput8EnumDevicesCallback(lpddi *_DIDEVICEINSTA
 
 	name := windows.UTF16ToString(lpddi.tszInstanceName[:])
 	var sdlID string
+	var rumble rumbler = noRumbler{}
+	var sonyInput *sonyhid.Device
 	if string(lpddi.guidProduct.Data4[2:8]) == "PIDVID" {
 		// This seems different from the current SDL implementation.
 		// Probably guidProduct includes the vendor and the product information, but this works.
@@ -372,6 +381,10 @@ func (g *nativeGamepadsDesktop) dinput8EnumDevicesCallback(lpddi *_DIDEVICEINSTA
 			byte(lpddi.guidProduct.Data1>>8),
 			byte(lpddi.guidProduct.Data1>>16),
 			byte(lpddi.guidProduct.Data1>>24))
+		if sony := sonyhid.Open(dinputPath, uint16(lpddi.guidProduct.Data1), uint16(lpddi.guidProduct.Data1>>16)); sony != nil {
+			rumble = &sonyRumbler{device: sony}
+			sonyInput = sony
+		}
 	} else {
 		bs := []byte(name)
 		if len(bs) < 12 {
@@ -382,36 +395,53 @@ func (g *nativeGamepadsDesktop) dinput8EnumDevicesCallback(lpddi *_DIDEVICEINSTA
 	}
 
 	gp := gamepads.add(name, sdlID)
-	gp.native = &nativeGamepadDesktop{
+	n := &nativeGamepadDesktop{
 		dinputDevice:  device,
 		dinputObjects: ctx.objects,
 		dinputPath:    dinputPath,
 		dinputAxes:    make([]float64, ctx.axisCount+ctx.sliderCount),
 		dinputButtons: make([]bool, ctx.buttonCount),
 		dinputHats:    make([]int, ctx.povCount),
+		sonyInput:     sonyInput,
+		rumble:        rumble,
 	}
+	gp.native = n
+	n.cleanup = runtime.AddCleanup(gp, func(n *nativeGamepadDesktop) {
+		n.close()
+	}, n)
 
 	return _DIENUM_CONTINUE
 }
 
 func supportsXInput(guid windows.GUID) (bool, error) {
+	// A device can be plugged in between querying the count and filling the list, in which case the fill fails
+	// with ERROR_INSUFFICIENT_BUFFER. Retry the pair a bounded number of times.
+	const maxAttempts = 10
+	var ridl []_RAWINPUTDEVICELIST
 	var count uint32
-	if r, err := _GetRawInputDeviceList(nil, &count); err != nil {
-		return false, err
-	} else if r != 0 {
-		return false, nil
+	// Errors from listing the raw-input devices are not fatal. As in GLFW, the device is then just not detected
+	// as XInput, and it still works as a DirectInput device.
+	for attempt := 0; ridl == nil; attempt++ {
+		if attempt >= maxAttempts {
+			return false, nil
+		}
+		if r, err := _GetRawInputDeviceList(nil, &count); err != nil || r != 0 {
+			return false, nil
+		}
+		if count == 0 {
+			return false, nil
+		}
+		buf := make([]_RAWINPUTDEVICELIST, count)
+		if _, err := _GetRawInputDeviceList(&buf[0], &count); err != nil {
+			if errors.Is(err, windows.ERROR_INSUFFICIENT_BUFFER) {
+				continue
+			}
+			return false, nil
+		}
+		ridl = buf
 	}
 
-	if count == 0 {
-		return false, nil
-	}
-
-	ridl := make([]_RAWINPUTDEVICELIST, count)
-	if _, err := _GetRawInputDeviceList(&ridl[0], &count); err != nil {
-		return false, err
-	}
-
-	for i := 0; i < int(count); i++ {
+	for i := range int(count) {
 		if ridl[i].dwType != _RIM_TYPEHID {
 			continue
 		}
@@ -434,7 +464,8 @@ func supportsXInput(guid windows.GUID) (bool, error) {
 		// https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getrawinputdeviceinfow
 		size = uint32(len(name))
 		if _, err := _GetRawInputDeviceInfoW(ridl[i].hDevice, _RIDI_DEVICENAME, unsafe.Pointer(&name[0]), &size); err != nil {
-			return false, err
+			// Skip devices whose names cannot be queried and keep checking for XInput devices.
+			continue
 		}
 
 		if strings.Contains(windows.UTF16ToString(name[:]), "IG_") {
@@ -453,6 +484,11 @@ func (g *nativeGamepadsDesktop) dinputDevice8EnumObjectsCallback(lpddoi *_DIDEVI
 		var index int
 		switch lpddoi.guidType {
 		case _GUID_Slider:
+			// EnumObjects enumerates the device's objects, not the data format's, so a
+			// device can have more sliders than _DIJOYSTATE holds.
+			if ctx.sliderCount >= len(_DIJOYSTATE{}.rglSlider) {
+				return _DIENUM_CONTINUE
+			}
 			index = ctx.sliderCount
 		case _GUID_XAxis:
 			index = 0
@@ -503,6 +539,10 @@ func (g *nativeGamepadsDesktop) dinputDevice8EnumObjectsCallback(lpddoi *_DIDEVI
 		})
 		ctx.buttonCount++
 	case _DIDFT_GETTYPE(lpddoi.dwType)&_DIDFT_POV != 0:
+		// Likewise a device can have more POVs than _DIJOYSTATE holds.
+		if ctx.povCount >= len(_DIJOYSTATE{}.rgdwPOV) {
+			return _DIENUM_CONTINUE
+		}
 		ctx.objects = append(ctx.objects, dinputObject{
 			objectType: dinputObjectTypePOV,
 			index:      ctx.povCount,
@@ -562,8 +602,15 @@ type nativeGamepadDesktop struct {
 	xinputIndex int
 	xinputState _XINPUT_STATE
 
-	vib    bool
-	vibEnd time.Time
+	// sonyInput supplies the input of a PlayStation controller in place of the
+	// DirectInput state, which stops updating over Bluetooth once rumble or
+	// the touchpad is used. It is nil for every other device. The DirectInput device is still
+	// polled to detect disconnection. See sonyhid.Device.
+	sonyInput *sonyhid.Device
+
+	rumble rumbler
+
+	cleanup runtime.Cleanup
 }
 
 func (*nativeGamepadDesktop) hasOwnStandardLayoutMapping() bool {
@@ -584,11 +631,14 @@ func (g *nativeGamepadDesktop) usesDInput() bool {
 
 // close releases g's native resources. close can be called multiple times.
 func (g *nativeGamepadDesktop) close() {
-	if g.dinputDevice == nil {
-		return
+	g.cleanup.Stop()
+	if g.dinputDevice != nil {
+		g.dinputDevice.Release()
+		g.dinputDevice = nil
 	}
-	g.dinputDevice.Release()
-	g.dinputDevice = nil
+	g.rumble.close()
+	// Get can return a gamepad just before disconnection closes it.
+	g.rumble = noRumbler{}
 }
 
 func (g *nativeGamepadDesktop) update(gamepads *gamepads) (err error) {
@@ -631,60 +681,17 @@ func (g *nativeGamepadDesktop) update(gamepads *gamepads) (err error) {
 			}
 		}
 
-		var ai, bi, hi int
-		for _, obj := range g.dinputObjects {
-			switch obj.objectType {
-			case dinputObjectTypeAxis:
-				var v int32
-				switch obj.index {
-				case 0:
-					v = state.lX
-				case 1:
-					v = state.lY
-				case 2:
-					v = state.lZ
-				case 3:
-					v = state.lRx
-				case 4:
-					v = state.lRy
-				case 5:
-					v = state.lRz
-				}
-				g.dinputAxes[ai] = (float64(v) + 0.5) / 32767.5
-				ai++
-			case dinputObjectTypeSlider:
-				v := state.rglSlider[obj.index]
-				g.dinputAxes[ai] = (float64(v) + 0.5) / 32767.5
-				ai++
-			case dinputObjectTypeButton:
-				v := (state.rgbButtons[obj.index] & 0x80) != 0
-				g.dinputButtons[bi] = v
-				bi++
-			case dinputObjectTypePOV:
-				stateIndex := state.rgdwPOV[obj.index] / (45 * _DI_DEGREES)
-				v := hatCentered
-				switch stateIndex {
-				case 0:
-					v = hatUp
-				case 1:
-					v = hatRightUp
-				case 2:
-					v = hatRight
-				case 3:
-					v = hatRightDown
-				case 4:
-					v = hatDown
-				case 5:
-					v = hatLeftDown
-				case 6:
-					v = hatLeft
-				case 7:
-					v = hatLeftUp
-				}
-				g.dinputHats[hi] = v
-				hi++
+		if g.sonyInput != nil {
+			if !g.sonyInput.UpdateInput() {
+				disconnected = true
+				return nil
 			}
+			g.applySonyInputState(g.sonyInput.Input())
+		} else {
+			g.applyDInputState(&state)
 		}
+
+		g.rumble.update()
 		return nil
 	}
 
@@ -698,11 +705,158 @@ func (g *nativeGamepadDesktop) update(gamepads *gamepads) (err error) {
 	}
 	g.xinputState = state
 
-	// XInput vibration lasts until changed, so stop it once the requested duration has passed.
-	if g.vib && time.Since(g.vibEnd) >= 0 {
-		g.stopVibration()
-	}
+	g.rumble.update()
 	return nil
+}
+
+// hatFromDirectionIndex converts a direction index, where 0 is up and each
+// step of 1 turns 45 degrees clockwise, to a hat value. Indices above 7 are
+// centered, which covers DirectInput's centered POV value of 0xffffffff.
+func hatFromDirectionIndex(index uint32) int {
+	switch index {
+	case 0:
+		return hatUp
+	case 1:
+		return hatRightUp
+	case 2:
+		return hatRight
+	case 3:
+		return hatRightDown
+	case 4:
+		return hatDown
+	case 5:
+		return hatLeftDown
+	case 6:
+		return hatLeft
+	case 7:
+		return hatLeftUp
+	}
+	return hatCentered
+}
+
+// applyDInputState fills the axis, button, and hat values from a DirectInput
+// device state, in the order the objects were enumerated.
+func (g *nativeGamepadDesktop) applyDInputState(state *_DIJOYSTATE) {
+	var ai, bi, hi int
+	for _, obj := range g.dinputObjects {
+		switch obj.objectType {
+		case dinputObjectTypeAxis:
+			var v int32
+			switch obj.index {
+			case 0:
+				v = state.lX
+			case 1:
+				v = state.lY
+			case 2:
+				v = state.lZ
+			case 3:
+				v = state.lRx
+			case 4:
+				v = state.lRy
+			case 5:
+				v = state.lRz
+			}
+			g.dinputAxes[ai] = (float64(v) + 0.5) / 32767.5
+			ai++
+		case dinputObjectTypeSlider:
+			v := state.rglSlider[obj.index]
+			g.dinputAxes[ai] = (float64(v) + 0.5) / 32767.5
+			ai++
+		case dinputObjectTypeButton:
+			v := (state.rgbButtons[obj.index] & 0x80) != 0
+			g.dinputButtons[bi] = v
+			bi++
+		case dinputObjectTypePOV:
+			g.dinputHats[hi] = hatFromDirectionIndex(state.rgdwPOV[obj.index] / (45 * _DI_DEGREES))
+			hi++
+		}
+	}
+}
+
+// applySonyInputState fills the axis, button, and hat values from a
+// PlayStation controller state decoded from its HID input report, in the
+// order DirectInput enumerated the objects, so the result is the same as the
+// DirectInput state for the same controller state.
+//
+// The controllers declare the sticks as the X, Y, Z, and Rz axes, the triggers
+// as Rx and Ry, one hat, and the buttons in sonyhid.InputState's numbering.
+// DirectInput maps the 8-bit values onto the range set in
+// dinputDevice8EnumObjectsCallback, and the same scaling is applied here.
+func (g *nativeGamepadDesktop) applySonyInputState(state sonyhid.InputState) {
+	var ai, bi, hi int
+	for _, obj := range g.dinputObjects {
+		switch obj.objectType {
+		case dinputObjectTypeAxis:
+			var v byte
+			switch obj.index {
+			case 0:
+				v = state.LX
+			case 1:
+				v = state.LY
+			case 2:
+				v = state.RX
+			case 3:
+				v = state.L2
+			case 4:
+				v = state.R2
+			case 5:
+				v = state.RY
+			}
+			g.dinputAxes[ai] = float64(v)/127.5 - 1
+			ai++
+		case dinputObjectTypeSlider:
+			// The controllers have no sliders. One would keep its initial
+			// value.
+			ai++
+		case dinputObjectTypeButton:
+			g.dinputButtons[bi] = obj.index < 16 && state.Buttons&(1<<obj.index) != 0
+			bi++
+		case dinputObjectTypePOV:
+			// The controllers have one hat.
+			v := hatCentered
+			if obj.index == 0 {
+				v = hatFromDirectionIndex(uint32(state.Hat))
+			}
+			g.dinputHats[hi] = v
+			hi++
+		}
+	}
+}
+
+// The touchpad of a PlayStation controller is its one touch surface, read
+// from the same reports as its input state.
+
+func (g *nativeGamepadDesktop) enableTouch() {
+	if g.sonyInput != nil {
+		g.sonyInput.EnableTouchpad()
+	}
+}
+
+func (g *nativeGamepadDesktop) touchSurfaceCount() int {
+	if g.sonyInput == nil {
+		return 0
+	}
+	return 1
+}
+
+func (g *nativeGamepadDesktop) touchSlotCount(surface int) int {
+	if surface != 0 || g.sonyInput == nil {
+		return 0
+	}
+	return sonyhid.TouchCount
+}
+
+func (g *nativeGamepadDesktop) touchContactAt(surface, slot int) touchContact {
+	if surface != 0 || g.sonyInput == nil || slot < 0 || slot >= sonyhid.TouchCount {
+		return touchContact{}
+	}
+	t := g.sonyInput.Input().Touches[slot]
+	return touchContact{
+		active: t.Active,
+		id:     int(t.ID),
+		x:      t.X,
+		y:      t.Y,
+	}
 }
 
 func (g *nativeGamepadDesktop) axisCount() int {
@@ -815,25 +969,9 @@ func (g *nativeGamepadDesktop) hatState(hat int) int {
 }
 
 func (g *nativeGamepadDesktop) vibrate(duration time.Duration, strongMagnitude float64, weakMagnitude float64) {
-	if g.usesDInput() {
-		// TODO: Implement this for DirectInput devices (#2014)
-		return
-	}
-
-	if strongMagnitude <= 0 && weakMagnitude <= 0 {
-		g.stopVibration()
-		return
-	}
-
-	g.vib = true
-	g.vibEnd = time.Now().Add(duration)
-	_ = _XInputSetState(uint32(g.xinputIndex), &_XINPUT_VIBRATION{
-		wLeftMotorSpeed:  motorMagnitude(strongMagnitude),
-		wRightMotorSpeed: motorMagnitude(weakMagnitude),
-	})
+	g.rumble.vibrate(duration, strongMagnitude, weakMagnitude)
 }
 
-func (g *nativeGamepadDesktop) stopVibration() {
-	g.vib = false
-	_ = _XInputSetState(uint32(g.xinputIndex), &_XINPUT_VIBRATION{})
+func (g *nativeGamepadDesktop) isVibrationAvailable() bool {
+	return g.rumble.available()
 }

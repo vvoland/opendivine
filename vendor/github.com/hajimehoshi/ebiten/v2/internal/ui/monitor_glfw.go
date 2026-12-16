@@ -18,6 +18,7 @@ package ui
 
 import (
 	"image"
+	"math"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -74,10 +75,10 @@ func (m *Monitor) RefreshRate() int {
 func (m *Monitor) Size() (int, int) {
 	if m.virtual != nil {
 		w, h := m.virtual.outsideSize()
-		return int(w), int(h)
+		return int(math.Round(w)), int(math.Round(h))
 	}
 	w, h := m.sizeInDIP()
-	return int(w), int(h)
+	return int(math.Round(w)), int(math.Round(h))
 }
 
 func (m *Monitor) sizeInDIP() (float64, float64) {
@@ -88,7 +89,7 @@ func (m *Monitor) sizeInDIP() (float64, float64) {
 
 type monitors struct {
 	// monitors is the monitor list cache for desktop glfw compile targets.
-	// populated by 'updateMonitors' which is called on init and every
+	// It is populated by 'update' which is called on init and every
 	// monitor config change event.
 	monitors []*Monitor
 

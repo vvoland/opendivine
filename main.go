@@ -57,7 +57,7 @@ func main() {
 	flag.Float64Var(&cfg.Zoom, "zoom", 1.5, "initial zoom (1.0 = native 1:1)")
 	flag.Float64Var(&cfg.PosX, "posx", spawn.X, "initial player X in world pixels")
 	flag.Float64Var(&cfg.PosY, "posy", spawn.Y, "initial player Y in world pixels")
-	flag.StringVar(&cfg.Class, "class", "wizf", "hero class: surm/surf/warm/warf/wizm/wizf")
+	flag.StringVar(&cfg.Class, "class", "wizf", "hero class for -skipmenu or -screenshot: surm/surf/warm/warf/wizm/wizf")
 	flag.IntVar(&cfg.WindowW, "w", 1280, "window width")
 	flag.IntVar(&cfg.WindowH, "h", 720, "window height")
 	flag.StringVar(&cfg.Screenshot, "screenshot", "",
