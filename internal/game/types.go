@@ -3,6 +3,8 @@
 package game
 
 import (
+	"image"
+
 	"github.com/hajimehoshi/ebiten/v2"
 
 	"grono.dev/opendivine/internal/game/collision"
@@ -55,6 +57,7 @@ type objectInst struct {
 	Open           bool
 	Locked         bool
 	ColliderIdx    int
+	landing        *image.Point // same-map teleport bound to this placement, not the sprite
 }
 
 // collider is one object's stamp into the walkability grid (its cube

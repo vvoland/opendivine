@@ -40,6 +40,7 @@ type Cell struct {
 
 // Object is one placed entity at a cell.
 type Object struct {
+	Handle      uint32 // bits 12..31 of xy_kind index the objects.x<n> heap
 	SubX, SubY  uint8  // sub-cell offsets, 0..63
 	FlagIndex   uint8  // bits 12..15 of xy_kind — passed through FUN_00581fa0 to derive runtime flags
 	CatalogueID uint16 // 14-bit obj_id into objects.000 / CPacked imagelist 0
@@ -106,6 +107,7 @@ func Walk(world []byte, cb func(cellX, cellY int, c Cell)) error {
 					xy := binary.LittleEndian.Uint32(sec[o : o+4])
 					ord := binary.LittleEndian.Uint32(sec[o+4 : o+8])
 					c.Objects[j] = Object{
+						Handle:      xy >> 12,
 						SubX:        uint8(xy & 0x3f),
 						SubY:        uint8((xy >> 6) & 0x3f),
 						FlagIndex:   uint8((xy >> 12) & 0xf),

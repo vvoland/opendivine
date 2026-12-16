@@ -41,6 +41,11 @@ func (g *Game) loadRegion(n int) error {
 		return err
 	}
 
+	heap, landings, err := g.loadTeleports()
+	if err != nil {
+		log.Printf("region %d teleports: %v", n, err)
+	}
+
 	if err := world.Walk(worldBytes, func(cellX, cellY int, c world.Cell) {
 		hasFloor := c.FloorTileID != tileVoid
 
@@ -80,6 +85,14 @@ func (g *Game) loadRegion(n int) error {
 				inst.AnimationIndex = cat.AnimationIndex
 				classifyInteraction(&inst, cat)
 			}
+
+			if trap, ok := objects.LeverTrap(heap, o.Handle, wx, wy, o.CatalogueID); ok {
+				if dest, ok := landings[trap]; ok {
+					inst.landing = &dest
+					inst.Interactive = true
+				}
+			}
+
 			if g.objReader != nil {
 				if e, err := g.objReader.Entry(catID); err == nil {
 					inst.SpriteW = int(e.Width)

@@ -10,6 +10,7 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 
 	"grono.dev/opendivine/internal/game/collision"
+	"grono.dev/opendivine/internal/game/mover"
 	"grono.dev/opendivine/pkg/assets/objects"
 )
 
@@ -225,10 +226,7 @@ const useReach = 96.0
 // player is within reach of it. Returns true when it handled the click so the
 // caller skips click-to-walk.
 //
-// This is the world-visible core of the engine's CObject::Use door/chest path
-// (re_docs/object-interaction.md): flip sb_closed and un/re-occupy the
-// collision grid. Open-frame animation, sounds, locks/keys, levers and
-// scripted (Osiris) objects are intentionally not wired yet.
+// Standalone teleport traps take precedence over the door/chest toggle.
 func (g *Game) tryInteract(wx, wy float64) bool {
 	// Pick the topmost interactive object whose rendered sprite contains the
 	// click. This matches what the player sees; falling back to the old foot
@@ -243,6 +241,21 @@ func (g *Game) tryInteract(wx, wy float64) bool {
 	if g.interactionDistance(in) > useReach {
 		return false
 	}
+
+	if dest := in.landing; dest != nil {
+		if in.Locked || g.walkGrid.Blocked(dest.X, dest.Y, playerMask) {
+			return true
+		}
+
+		// Discard the current walking leg as well as the click target.
+		g.hasDest = false
+		g.player.X, g.player.Y = float64(dest.X), float64(dest.Y)
+		g.mover = mover.New(g.walkGrid, playerMask, g.player.X, g.player.Y, heroWalkSpeed)
+		g.camX, g.camY = g.player.CameraTarget()
+
+		return true
+	}
+
 	g.useObject(in)
 	return true
 }
