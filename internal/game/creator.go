@@ -447,10 +447,16 @@ func (c *creator) drawControls(dst *ebiten.Image) {
 			id == assetid.HarderButton && c.difficulty == difficultyHard:
 			id += assetid.ButtonDisabled
 		case cursor.In(c.buttons[id].Bounds().Add(p)):
+			// Only Start stores the hover sprite before the pressed sprite.
+			hover, pressed := assetid.ButtonHovered, assetid.ButtonPressed
+			if id != assetid.ConfirmButton {
+				hover, pressed = pressed, hover
+			}
+
 			if ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft) {
-				id += assetid.ButtonPressed
+				id += pressed
 			} else {
-				id += assetid.ButtonHovered
+				id += hover
 			}
 		}
 
