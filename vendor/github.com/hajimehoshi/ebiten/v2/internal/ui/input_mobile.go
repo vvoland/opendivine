@@ -16,8 +16,14 @@
 
 package ui
 
+type KeyEvent struct {
+	Key     Key
+	Pressed bool
+}
+
 type TouchForInput struct {
-	ID TouchID
+	// ID is the ID the platform assigns to the touch.
+	ID int
 
 	// X is in device-independent pixels.
 	X float64
@@ -26,19 +32,66 @@ type TouchForInput struct {
 	Y float64
 }
 
-func (u *UserInterface) updateInputStateFromOutside(keyPressedTimes, keyReleasedTimes [KeyMax + 1]InputTime, runes []rune, touches []TouchForInput, capsLock, numLock LockKeyState) {
+func (u *UserInterface) updateInputStateFromOutside(keys []KeyEvent, runes []rune, touches []TouchForInput, capsLock, numLock LockKeyState) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 
-	u.inputState.KeyPressedTimes = keyPressedTimes
-	u.inputState.KeyReleasedTimes = keyReleasedTimes
+	if !u.foreground.Load() {
+		return
+	}
+
+	for _, key := range keys {
+		t := u.inputState.nextInputTime()
+		if key.Pressed {
+			u.inputState.setKeyPressed(key.Key, t)
+		} else {
+			u.inputState.setKeyReleased(key.Key, t)
+		}
+	}
 	u.inputState.Runes = append(u.inputState.Runes, runes...)
 	u.inputState.CapsLock = capsLock
 	u.inputState.NumLock = numLock
 	u.touches = u.touches[:0]
+	u.touchIDs.nextTouches()
 	for _, t := range touches {
-		u.touches = append(u.touches, t)
+		u.touches = append(u.touches, touchInClient{
+			id: u.touchIDs.id(t.ID),
+			x:  t.X,
+			y:  t.Y,
+		})
 	}
+}
+
+func (u *UserInterface) updatePinchFromOutside(delta float64, centerX, centerY float64) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+
+	if !u.foreground.Load() {
+		return
+	}
+
+	u.pinchDelta = composePinches(u.pinchDelta, delta)
+	u.setGestureCenter(centerX, centerY)
+}
+
+func (u *UserInterface) updateRotationFromOutside(delta float64, centerX, centerY float64) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+
+	if !u.foreground.Load() {
+		return
+	}
+
+	u.rotationDelta += delta
+	u.setGestureCenter(centerX, centerY)
+}
+
+// setGestureCenter records the point a gesture is done around. setGestureCenter must be called with u.mu
+// held.
+func (u *UserInterface) setGestureCenter(x, y float64) {
+	u.gestureCenterXInClient = x
+	u.gestureCenterYInClient = y
+	u.gestureCenterReported = true
 }
 
 func (u *UserInterface) updateInputStateForFrame(deviceScaleFactor float64) error {
@@ -47,11 +100,21 @@ func (u *UserInterface) updateInputStateForFrame(deviceScaleFactor float64) erro
 
 	s := deviceScaleFactor
 
+	u.inputState.addPinch(u.pinchDelta)
+	u.inputState.RotationDelta += u.rotationDelta
+	u.pinchDelta = 0
+	u.rotationDelta = 0
+	if u.gestureCenterReported {
+		u.inputState.GestureCenterX, u.inputState.GestureCenterY = u.context.clientPositionToLogicalPosition(u.gestureCenterXInClient, u.gestureCenterYInClient, s)
+		u.inputState.GestureCenterReported = true
+		u.gestureCenterReported = false
+	}
+
 	u.inputState.Touches = u.inputState.Touches[:0]
 	for _, t := range u.touches {
-		x, y := u.context.clientPositionToLogicalPosition(t.X, t.Y, s)
+		x, y := u.context.clientPositionToLogicalPosition(t.x, t.y, s)
 		u.inputState.Touches = append(u.inputState.Touches, Touch{
-			ID: t.ID,
+			ID: t.id,
 			X:  x,
 			Y:  y,
 		})

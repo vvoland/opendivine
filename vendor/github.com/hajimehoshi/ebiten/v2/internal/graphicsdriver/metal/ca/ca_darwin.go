@@ -51,7 +51,6 @@ var (
 	sel_setDisplaySyncEnabled      = objc.RegisterName("setDisplaySyncEnabled:")
 	sel_setDrawableSize            = objc.RegisterName("setDrawableSize:")
 	sel_nextDrawable               = objc.RegisterName("nextDrawable")
-	sel_presentsWithTransaction    = objc.RegisterName("presentsWithTransaction")
 	sel_setPresentsWithTransaction = objc.RegisterName("setPresentsWithTransaction:")
 	sel_setFramebufferOnly         = objc.RegisterName("setFramebufferOnly:")
 	sel_texture                    = objc.RegisterName("texture")
@@ -60,7 +59,6 @@ var (
 	sel_initWithMetalLayer         = objc.RegisterName("initWithMetalLayer:")
 	sel_setDelegate                = objc.RegisterName("setDelegate:")
 	sel_addToRunLoop_forMode       = objc.RegisterName("addToRunLoop:forMode:")
-	sel_removeFromRunLoop_forMode  = objc.RegisterName("removeFromRunLoop:forMode:")
 	sel_setPaused                  = objc.RegisterName("setPaused:")
 	sel_invalidate                 = objc.RegisterName("invalidate")
 	sel_drawable                   = objc.RegisterName("drawable")
@@ -170,8 +168,8 @@ func (ml MetalLayer) SetOpaque(opaque bool) {
 
 // SetPixelFormat controls the pixel format of textures for rendering layer content.
 //
-// The pixel format for a Metal layer must be PixelFormatBGRA8UNorm, PixelFormatBGRA8UNormSRGB,
-// PixelFormatRGBA16Float, PixelFormatBGRA10XR, or PixelFormatBGRA10XRSRGB.
+// SetPixelFormat accepts PixelFormatRGBA8UNorm, PixelFormatRGBA8UNormSRGB, PixelFormatBGRA8UNorm,
+// PixelFormatBGRA8UNormSRGB, or PixelFormatStencil8.
 // SetPixelFormat panics for other values.
 //
 // Reference: https://developer.apple.com/documentation/quartzcore/cametallayer/1478155-pixelformat?language=objc.
@@ -187,7 +185,7 @@ func (ml MetalLayer) SetPixelFormat(pf mtl.PixelFormat) {
 // SetMaximumDrawableCount controls the number of Metal drawables in the resource pool
 // managed by Core Animation.
 //
-// It can set to 2 or 3 only. SetMaximumDrawableCount panics for other values.
+// It can be set to only 2 or 3. SetMaximumDrawableCount panics for other values.
 //
 // Reference: https://developer.apple.com/documentation/quartzcore/cametallayer/2938720-maximumdrawablecount?language=objc.
 func (ml MetalLayer) SetMaximumDrawableCount(count int) {
@@ -224,13 +222,6 @@ func (ml MetalLayer) NextDrawable() (MetalDrawable, error) {
 		return MetalDrawable{}, errors.New("nextDrawable returned nil")
 	}
 	return MetalDrawable{md}, nil
-}
-
-// PresentsWithTransaction returns a Boolean value that determines whether the layer presents its content using a Core Animation transaction.
-//
-// Reference: https://developer.apple.com/documentation/quartzcore/cametallayer/1478157-presentswithtransaction?language=objc
-func (ml MetalLayer) PresentsWithTransaction() bool {
-	return ml.metalLayer.Send(sel_presentsWithTransaction) != 0
 }
 
 // SetPresentsWithTransaction sets a Boolean value that determines whether the layer presents its content using a Core Animation transaction.
@@ -314,13 +305,6 @@ func (m MetalDisplayLink) SetDelegate(delegate objc.ID) {
 // Reference: https://developer.apple.com/documentation/quartzcore/cametaldisplaylink/add(to:formode:)?language=objc
 func (m MetalDisplayLink) AddToRunLoop(runLoop cocoa.NSRunLoop, mode cocoa.NSRunLoopMode) {
 	m.Send(sel_addToRunLoop_forMode, runLoop, mode)
-}
-
-// RemoveFromRunLoop removes a mode’s display link from a run loop.
-//
-// Reference: https://developer.apple.com/documentation/quartzcore/cametaldisplaylink/remove(from:formode:)?language=objc
-func (m MetalDisplayLink) RemoveFromRunLoop(runLoop cocoa.NSRunLoop, mode cocoa.NSRunLoopMode) {
-	m.Send(sel_removeFromRunLoop_forMode, runLoop, mode)
 }
 
 // SetPaused sets a Boolean value that indicates whether the system suspends the display link’s notifications to the target.

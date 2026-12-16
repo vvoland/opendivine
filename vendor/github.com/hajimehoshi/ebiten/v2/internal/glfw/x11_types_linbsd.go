@@ -449,20 +449,26 @@ type _XVisualInfo struct {
 }
 
 type _XSizeHints struct {
-	_          structs.HostLayout
-	Flags      _Clong
-	X          int32
-	Y          int32
-	Width      int32
-	Height     int32
-	MinWidth   int32
-	MinHeight  int32
-	MaxWidth   int32
-	MaxHeight  int32
-	WidthInc   int32
-	HeightInc  int32
-	MinAspect  struct{ X, Y int32 }
-	MaxAspect  struct{ X, Y int32 }
+	_         structs.HostLayout
+	Flags     _Clong
+	X         int32
+	Y         int32
+	Width     int32
+	Height    int32
+	MinWidth  int32
+	MinHeight int32
+	MaxWidth  int32
+	MaxHeight int32
+	WidthInc  int32
+	HeightInc int32
+	MinAspect struct {
+		_    structs.HostLayout
+		X, Y int32
+	}
+	MaxAspect struct {
+		_    structs.HostLayout
+		X, Y int32
+	}
 	BaseWidth  int32
 	BaseHeight int32
 	WinGravity int32
@@ -483,8 +489,8 @@ type _XWMHints struct {
 
 type _XClassHint struct {
 	_        structs.HostLayout
-	ResName  uintptr
-	ResClass uintptr
+	ResName  *byte
+	ResClass *byte
 }
 
 type _XIMStyles struct {
@@ -508,9 +514,9 @@ type _XIMCallback struct {
 type _XIMText struct {
 	_               structs.HostLayout
 	Length          uint16
-	Feedback        uintptr // *XIMFeedback
-	EncodingIsWChar int32   // Bool
-	String          uintptr // union { char *multi_byte; wchar_t *wide_char; }
+	Feedback        *_XIMFeedback
+	EncodingIsWChar int32          // Bool
+	String          unsafe.Pointer // union { char *multi_byte; wchar_t *wide_char; }
 }
 
 // _XIMPreeditDrawCallbackStruct is the XIMPreeditDrawCallbackStruct struct.
@@ -520,7 +526,7 @@ type _XIMPreeditDrawCallbackStruct struct {
 	Caret     int32
 	ChgFirst  int32
 	ChgLength int32
-	Text      uintptr // *XIMText
+	Text      *_XIMText
 }
 
 // _XIMPreeditCaretCallbackStruct is the XIMPreeditCaretCallbackStruct struct.
@@ -529,6 +535,12 @@ type _XIMPreeditCaretCallbackStruct struct {
 	Position  int32
 	Direction int32 // XIMCaretDirection
 	Style     int32 // XIMCaretStyle
+}
+
+type _XPoint struct {
+	_ structs.HostLayout
+	X int16
+	Y int16
 }
 
 type _XRectangle struct {
@@ -738,7 +750,7 @@ type _XIEventMask struct {
 	_        structs.HostLayout
 	Deviceid int32
 	MaskLen  int32
-	Mask     uintptr // *byte
+	Mask     *byte
 }
 
 type _XIValuatorState struct {
@@ -763,4 +775,132 @@ type _XIRawEvent struct {
 	Flags     int32
 	Valuators _XIValuatorState
 	RawValues uintptr // *float64
+}
+
+type _XIButtonState struct {
+	_       structs.HostLayout
+	MaskLen int32
+	Mask    uintptr // *byte
+}
+
+type _XIModifierState struct {
+	_         structs.HostLayout
+	Base      int32
+	Latched   int32
+	Locked    int32
+	Effective int32
+}
+
+type _XIGroupState = _XIModifierState
+
+type _XIGesturePinchEvent struct {
+	_             structs.HostLayout
+	Type          int32
+	Serial        _Culong
+	SendEvent     int32
+	Display       uintptr
+	Extension     int32
+	Evtype        int32
+	Time          _Time
+	Deviceid      int32
+	Sourceid      int32
+	Detail        int32
+	Root          _XID
+	Event         _XID
+	Child         _XID
+	RootX         float64
+	RootY         float64
+	EventX        float64
+	EventY        float64
+	DeltaX        float64
+	DeltaY        float64
+	DeltaUnaccelX float64
+	DeltaUnaccelY float64
+	Scale         float64
+	DeltaAngle    float64
+	Flags         int32
+	Mods          _XIModifierState
+	Group         _XIGroupState
+}
+
+type _XIDeviceEvent struct {
+	_         structs.HostLayout
+	Type      int32
+	Serial    _Culong
+	SendEvent int32
+	Display   uintptr
+	Extension int32
+	Evtype    int32
+	Time      _Time
+	Deviceid  int32
+	Sourceid  int32
+	Detail    int32
+	Root      _XID
+	Event     _XID
+	Child     _XID
+	RootX     float64
+	RootY     float64
+	EventX    float64
+	EventY    float64
+	Flags     int32
+	Buttons   _XIButtonState
+	Valuators _XIValuatorState
+	Mods      _XIModifierState
+	Group     _XIGroupState
+}
+
+type _XIDeviceChangedEvent struct {
+	_          structs.HostLayout
+	Type       int32
+	Serial     _Culong
+	SendEvent  int32
+	Display    uintptr
+	Extension  int32
+	Evtype     int32
+	Time       _Time
+	Deviceid   int32
+	Sourceid   int32
+	Reason     int32
+	NumClasses int32
+	Classes    uintptr // **_XIAnyClassInfo
+}
+
+type _XIAnyClassInfo struct {
+	_        structs.HostLayout
+	Type     int32
+	Sourceid int32
+}
+
+type _XIValuatorClassInfo struct {
+	_          structs.HostLayout
+	Type       int32
+	Sourceid   int32
+	Number     int32
+	Label      _Atom
+	Min        float64
+	Max        float64
+	Value      float64
+	Resolution int32
+	Mode       int32
+}
+
+type _XIScrollClassInfo struct {
+	_          structs.HostLayout
+	Type       int32
+	Sourceid   int32
+	Number     int32
+	ScrollType int32
+	Increment  float64
+	Flags      int32
+}
+
+type _XIDeviceInfo struct {
+	_          structs.HostLayout
+	Deviceid   int32
+	Name       uintptr // *byte
+	Use        int32
+	Attachment int32
+	Enabled    int32
+	NumClasses int32
+	Classes    uintptr // **_XIAnyClassInfo
 }

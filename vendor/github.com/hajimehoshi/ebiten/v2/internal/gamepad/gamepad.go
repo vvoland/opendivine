@@ -136,11 +136,13 @@ func (g *gamepads) update(nativeWindow uintptr, virtualGamepads []VirtualGamepad
 		return err
 	}
 
-	// A gamepad can be detected even though there are not. Apparently, some special devices are
+	// A gamepad can be detected even though there is none. Apparently, some special devices are
 	// recognized as gamepads by OSes. In this case, the number of the 'buttons' can exceed the
 	// maximum. Skip such devices as a tentative solution (#1173, #2039).
 	g.remove(func(gamepad *Gamepad) bool {
-		if gamepad.ButtonCount() <= ButtonCount {
+		// Virtual gamepads receive the host's public button view, including
+		// hats, so the native button limit does not apply.
+		if gamepad.virtual || gamepad.ButtonCount() <= ButtonCount {
 			return false
 		}
 		// The gamepad is never updated again, so release its native resources as a disconnection does.
@@ -223,6 +225,15 @@ type Gamepad struct {
 	m       sync.Mutex
 
 	native nativeGamepad
+
+	// touches is the public view of the native touch slots, indexed by surface and then slot, rebuilt
+	// by updateTouches after every native update. lastTouchID is the last ID it handed out; IDs count
+	// up from 1 and are never reused within the gamepad's lifetime.
+	touches     [][]touch
+	lastTouchID TouchID
+
+	// touchUsed reports that the game has used the touch API on the gamepad.
+	touchUsed bool
 }
 
 type mappingInput interface {
@@ -236,7 +247,7 @@ type axisMappingInput struct {
 }
 
 func (a axisMappingInput) Pressed() bool {
-	return a.g.axisValue(a.axis) > gamepaddb.ButtonPressedThreshold
+	return a.Value() > gamepaddb.ButtonPressedThreshold
 }
 
 func (a axisMappingInput) Value() float64 {
@@ -287,13 +298,18 @@ type nativeGamepad interface {
 	isButtonPressed(button int) bool
 	hatState(hat int) int
 	vibrate(duration time.Duration, strongMagnitude float64, weakMagnitude float64)
+	isVibrationAvailable() bool
 }
 
 func (g *Gamepad) update(gamepads *gamepads) error {
 	g.m.Lock()
 	defer g.m.Unlock()
 
-	return g.native.update(gamepads)
+	if err := g.native.update(gamepads); err != nil {
+		return err
+	}
+	g.updateTouches()
+	return nil
 }
 
 // close releases g's native resources. It does nothing for a backend whose gamepads own none.
@@ -551,6 +567,14 @@ func (g *Gamepad) Vibrate(duration time.Duration, strongMagnitude float64, weakM
 	defer g.m.Unlock()
 
 	g.native.vibrate(duration, strongMagnitude, weakMagnitude)
+}
+
+// IsVibrationAvailable is concurrent-safe.
+func (g *Gamepad) IsVibrationAvailable() bool {
+	g.m.Lock()
+	defer g.m.Unlock()
+
+	return g.native.isVibrationAvailable()
 }
 
 // motorMagnitude converts a magnitude in the range 0 to 1 to a vibration motor magnitude.

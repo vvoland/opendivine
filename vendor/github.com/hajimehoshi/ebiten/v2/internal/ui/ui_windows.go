@@ -190,22 +190,27 @@ func monitorFromWindowByOS(w *glfw.Window) (*Monitor, error) {
 	if err != nil {
 		return nil, err
 	}
-	return monitorFromWin32Window(window), nil
+	m, err := monitorFromWin32Window(window)
+	if err != nil {
+		// The Win32 monitor lookup can fail on Wine, or transiently when the monitor topology changes.
+		// Return nil so that the caller falls back to the window position.
+		return nil, nil
+	}
+	return m, nil
 }
 
-func monitorFromWin32Window(w windows.HWND) *Monitor {
+func monitorFromWin32Window(w windows.HWND) (*Monitor, error) {
 	// Get the current monitor by the window handle instead of the window position. It is because the window
 	// position is not reliable in some cases e.g. when the window is put across multiple monitors.
 
 	m := _MonitorFromWindow(w, _MONITOR_DEFAULTTONEAREST)
 	if m == 0 {
-		// monitorFromWindow can return error on Wine. Ignore this.
-		return nil
+		return nil, fmt.Errorf("ui: MonitorFromWindow failed")
 	}
 
 	mi, err := _GetMonitorInfoW(m)
 	if err != nil {
-		panic(err)
+		return nil, err
 	}
 
 	x, y := int(mi.rcMonitor.left), int(mi.rcMonitor.top)
@@ -213,10 +218,10 @@ func monitorFromWin32Window(w windows.HWND) *Monitor {
 		mx := m.boundsInGLFWPixels.Min.X
 		my := m.boundsInGLFWPixels.Min.Y
 		if mx == x && my == y {
-			return m
+			return m, nil
 		}
 	}
-	return nil
+	return nil, nil
 }
 
 func (u *glfwBackend) nativeWindow() (uintptr, error) {
@@ -251,11 +256,14 @@ func (u *glfwBackend) initializeWindowAfterCreation(w *glfw.Window) error {
 
 func (u *glfwBackend) skipTaskbar() error {
 	// S_FALSE is returned when CoInitializeEx is nested. This is a successful case.
-	if err := windows.CoInitializeEx(0, windows.COINIT_MULTITHREADED); err != nil && !errors.Is(err, syscall.Errno(windows.S_FALSE)) {
+	// RPC_E_CHANGED_MODE is returned when COM has already been initialized in a single-threaded
+	// apartment on this thread, e.g. for Direct Manipulation. COM can be used as it is.
+	if err := windows.CoInitializeEx(0, windows.COINIT_MULTITHREADED); err == nil || errors.Is(err, syscall.Errno(windows.S_FALSE)) {
+		// CoUninitialize should be called even when CoInitializeEx returns S_FALSE.
+		defer windows.CoUninitialize()
+	} else if !errors.Is(err, syscall.Errno(windows.RPC_E_CHANGED_MODE)) {
 		return err
 	}
-	// CoUninitialize should be called even when CoInitializeEx returns S_FALSE.
-	defer windows.CoUninitialize()
 
 	ptr, err := _CoCreateInstance(&_CLSID_TaskbarList, nil, _CLSCTX_SERVER, &_IID_ITaskbarList)
 	if err != nil {
@@ -264,6 +272,9 @@ func (u *glfwBackend) skipTaskbar() error {
 
 	t := (*_ITaskbarList)(ptr)
 	defer t.Release()
+	if err := t.HrInit(); err != nil {
+		return err
+	}
 
 	w, err := u.window.GetWin32Window()
 	if err != nil {
@@ -324,7 +335,7 @@ func (u *glfwBackend) RestoreIMMContextOnMainThread() error {
 
 func init() {
 	if microsoftgdk.IsXbox() {
-		// TimeBeginPeriod might not be defined in Xbox.
+		// TimeBeginPeriod might not be defined on Xbox.
 		return
 	}
 	// Use a better timer resolution (golang/go#44343).

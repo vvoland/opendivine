@@ -29,7 +29,7 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/internal/png"
 )
 
-// Image represents an image that is implemented with OpenGL.
+// Image represents an image that is implemented with a graphics driver.
 type Image struct {
 	image          graphicsdriver.Image
 	width          int
@@ -43,8 +43,8 @@ type Image struct {
 
 	// id is an identifier for the image. This is used only when dumping the information.
 	//
-	// This is duplicated with graphicsdriver.Image's ID, but this id is still necessary because this image might not
-	// have its graphicsdriver.Image.
+	// This duplicates the role of graphicsdriver.Image's ID, but this id is still necessary because this image might not
+	// have its graphicsdriver.Image yet.
 	id int
 
 	bufferedWritePixelsArgs []writePixelsCommandArgs
@@ -95,6 +95,10 @@ func (i *Image) flushBufferedWritePixels() {
 }
 
 func (i *Image) Dispose() {
+	// Discarded writes are not submitted, so their pixel buffers can be reused immediately.
+	for _, arg := range i.bufferedWritePixelsArgs {
+		arg.pixels.Release()
+	}
 	i.bufferedWritePixelsArgs = nil
 	c := &disposeImageCommand{
 		target: i,
@@ -154,24 +158,34 @@ func (i *Image) DrawTriangles(srcs [graphics.ShaderSrcImageCount]*Image, vertice
 // ReadPixels reads the image's pixels.
 // ReadPixels returns an error when an error happens in the graphics driver.
 func (i *Image) ReadPixels(graphicsDriver graphicsdriver.Graphics, args []graphicsdriver.PixelsArgs) error {
-	i.flushBufferedWritePixels()
-	c := &readPixelsCommand{
-		img:  i,
-		args: args,
-	}
-	theCommandQueueManager.enqueueCommand(c)
-	if err := theCommandQueueManager.flush(graphicsDriver, graphicsdriver.FlushModeIntermediate); err != nil {
+	result := NewPixelReadback()
+	i.ReadPixelsAsync(args, result)
+	if err := FlushAndWaitPixelReadbacks(graphicsDriver, []*PixelReadback{result}); err != nil {
 		return err
 	}
-	return nil
+	done, err := result.Poll()
+	if !done {
+		panic("graphicscommand: pixel read-back is not complete after waiting")
+	}
+	return err
+}
+
+// ReadPixelsAsync queues a read of the image's pixels that completes result, which must be
+// incomplete. ReadPixelsAsync must not be called after the image is disposed.
+func (i *Image) ReadPixelsAsync(args []graphicsdriver.PixelsArgs, result *PixelReadback) {
+	i.flushBufferedWritePixels()
+	theCommandQueueManager.enqueueCommand(&readPixelsAsyncCommand{
+		img: i,
+		req: newReadPixelsRequest(args, result),
+	})
 }
 
 func (i *Image) WritePixels(pixels *graphics.ManagedBytes, region image.Rectangle) {
-	// Release the previous pixels if the region is included by the new region.
+	// Release the previous pixels if the region is included in the new region.
 	// Successive WritePixels calls might accumulate the pixels and never release,
 	// especially when the image is unmanaged (#3036).
 	var cur int
-	for idx := 0; idx < len(i.bufferedWritePixelsArgs); idx++ {
+	for idx := range i.bufferedWritePixelsArgs {
 		arg := i.bufferedWritePixelsArgs[idx]
 		if arg.region.In(region) {
 			arg.pixels.Release()

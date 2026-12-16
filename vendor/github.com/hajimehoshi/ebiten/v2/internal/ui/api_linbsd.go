@@ -124,8 +124,8 @@ func openX11Library(names ...string) (uintptr, error) {
 	return 0, firstErr
 }
 
-// xChangePropertyGeneric sets a window property from data, in the X property
-// format that matches the element type. An empty slice sets the property to
+// xChangePropertyGeneric sets a window property from data. The X property
+// format is 32 for uint and 8 for byte. An empty slice sets the property to
 // zero elements.
 func xChangePropertyGeneric[T byte | uint](display uintptr, w xID, property, typ xAtom, mode int32, data []T) int32 {
 	// Xlib takes 32-bit property data as C longs, so the format does not
@@ -157,42 +157,4 @@ func x11QueryPointer(display uintptr) (x, y int, mask uint32, ok bool) {
 		return 0, 0, 0, false
 	}
 	return int(rootX), int(rootY), mask, true
-}
-
-// x11CrtcSize returns the pixel size of the given CRTC. ok is false when RandR
-// is unavailable or the CRTC cannot be queried.
-func x11CrtcSize(display uintptr, crtc xID) (width, height int, ok bool) {
-	if !xrandrLoaded {
-		return 0, 0, false
-	}
-	resources := xrrGetScreenResourcesCurrent(display, x11RootWindow(display))
-	if resources == 0 {
-		return 0, 0, false
-	}
-	defer xrrFreeScreenResources(resources)
-
-	info := xrrGetCrtcInfo(display, resources, crtc)
-	if info == 0 {
-		return 0, 0, false
-	}
-	defer xrrFreeCrtcInfo(info)
-
-	ci := (*xrrCrtcInfo)(unsafe.Pointer(info))
-	return int(ci.width), int(ci.height), true
-}
-
-// x11SetWindowThemeVariant sets the _GTK_THEME_VARIANT property on the window,
-// or removes it when variant is empty.
-func x11SetWindowThemeVariant(display, window uintptr, variant string) {
-	gtkThemeVariant := xInternAtom(display, "_GTK_THEME_VARIANT", false)
-	if variant == "" {
-		_ = xDeleteProperty(display, xID(window), gtkThemeVariant)
-	} else {
-		utf8String := xInternAtom(display, "UTF8_STRING", false)
-		data := []byte(variant)
-		_ = xChangePropertyGeneric(display, xID(window), gtkThemeVariant, utf8String, xPropModeReplace, data)
-	}
-	// Properties are buffered until the next round-trip; flush so the change
-	// takes effect immediately.
-	xFlush(display)
 }

@@ -65,8 +65,13 @@ func newShader(src []byte, name string) (*Shader, error) {
 // Dispose disposes the shader program.
 // After disposing, the shader is no longer available.
 //
+// If the shader is disposed, Dispose does nothing.
+//
 // Deprecated: as of v2.7. Use Deallocate instead.
 func (s *Shader) Dispose() {
+	if s.isDisposed() {
+		return
+	}
 	s.shader.Deallocate()
 	s.shader = nil
 }
@@ -101,6 +106,13 @@ var (
 )
 
 func builtinShader(filter builtinshader.Filter, address builtinshader.Address, useColorM bool) *Shader {
+	if filter < 0 || filter >= builtinshader.FilterCount {
+		panic(fmt.Sprintf("ebiten: invalid filter: %d", filter))
+	}
+	if address < 0 || address >= builtinshader.AddressCount {
+		panic(fmt.Sprintf("ebiten: invalid address: %d", address))
+	}
+
 	var c int
 	if useColorM {
 		c = 1
@@ -169,4 +181,44 @@ func builtinShader(filter builtinshader.Filter, address builtinshader.Address, u
 	shaders[filter][address][c] = shader
 	builtinShadersForRead.Store(&shaders)
 	return shader
+}
+
+var (
+	finalScreenShaders  [builtinshader.FilterCount][2]*Shader
+	finalScreenShadersM sync.Mutex
+)
+
+// finalScreenShader returns the shader of builtinshader.FinalScreenShaderSource.
+func finalScreenShader(filter builtinshader.Filter, opaque bool) *Shader {
+	finalScreenShadersM.Lock()
+	defer finalScreenShadersM.Unlock()
+
+	var o int
+	if opaque {
+		o = 1
+	}
+	if s := finalScreenShaders[filter][o]; s != nil {
+		return s
+	}
+
+	var name string
+	switch filter {
+	case builtinshader.FilterNearest:
+		name = "finalscreen-nearest"
+	case builtinshader.FilterLinear:
+		name = "finalscreen-linear"
+	case builtinshader.FilterPixelated:
+		name = "finalscreen-pixelated"
+	default:
+		panic(fmt.Sprintf("ebiten: invalid filter: %d", filter))
+	}
+	if opaque {
+		name += "-opaque"
+	}
+	s, err := newShader(builtinshader.FinalScreenShaderSource(filter, opaque), name)
+	if err != nil {
+		panic(fmt.Sprintf("ebiten: NewShader for a built-in shader failed: %v", err))
+	}
+	finalScreenShaders[filter][o] = s
+	return s
 }

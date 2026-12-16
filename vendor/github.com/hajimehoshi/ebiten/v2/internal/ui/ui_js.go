@@ -15,12 +15,17 @@
 package ui
 
 import (
+	stdcontext "context"
 	"errors"
 	"math"
 	"sync"
+	"sync/atomic"
 	"syscall/js"
 	"time"
 
+	"golang.org/x/sync/errgroup"
+
+	"github.com/hajimehoshi/ebiten/v2/internal/clock"
 	"github.com/hajimehoshi/ebiten/v2/internal/color"
 	"github.com/hajimehoshi/ebiten/v2/internal/file"
 	"github.com/hajimehoshi/ebiten/v2/internal/gamepad"
@@ -89,16 +94,16 @@ func driverCursorShapeToCSSCursor(cursor CursorShape) string {
 type userInterfaceImpl struct {
 	graphicsDriver graphicsdriver.Graphics
 
-	runnableOnUnfocused bool
-	fpsMode             FPSModeType
-	renderingScheduled  bool
+	runnableOnUnfocused atomic.Bool
+	fpsMode             atomic.Int32
+	renderingScheduled  atomic.Bool
 	cursorMode          CursorMode
 	cursorPrevMode      CursorMode
 	captureCursorLater  bool
 	cursorShape         CursorShape
 	onceUpdateCalled    bool
 	lastCaptureExitTime time.Time
-	hiDPIEnabled        bool
+	hiDPIEnabled        atomic.Bool
 
 	context             *context
 	inputState          InputState
@@ -107,6 +112,18 @@ type userInterfaceImpl struct {
 	origCursorXInClient float64
 	origCursorYInClient float64
 	touchesInClient     []touchInClient
+	touchIDs            touchIDAllocator
+
+	// controlKeyInMouseEvent is ctrlKey of the last mouse event. Mouse events reach the canvas under the
+	// pointer even when it does not have the focus, unlike keyboard events.
+	controlKeyInMouseEvent bool
+
+	// inGesture reports whether a gesture that Safari reports with gesture events is in progress.
+	// gestureScale and gestureRotation are the scale and the angle in degrees the gesture has reached,
+	// as the events report them as totals from the start of the gesture.
+	inGesture       bool
+	gestureScale    float64
+	gestureRotation float64
 
 	savedCursorX              float64
 	savedCursorY              float64
@@ -114,9 +131,18 @@ type userInterfaceImpl struct {
 	savedOutsideHeight        float64
 	outsideSizeUnchangedCount int
 
-	keyboardLayoutMap js.Value
+	keyboardLayoutMap     js.Value
+	keyboardLayoutMapTime time.Time
+	// keyboardLayoutMapRequested is true once getLayoutMap has been requested
+	// in the current tick, even if the request failed. This is reset every
+	// tick so that a failing request is retried
+	// at most once per tick, not on every KeyName call.
+	keyboardLayoutMapRequested bool
 
 	textInputFocusedFunc func() bool
+
+	// gameEnded reports whether the game has ended. gameEnded is guarded by mu.
+	gameEnded bool
 
 	mu         sync.Mutex
 	dropFileMu sync.Mutex
@@ -126,9 +152,11 @@ var (
 	window                = js.Global().Get("window")
 	document              = js.Global().Get("document")
 	screen                = js.Global().Get("screen")
+	body                  js.Value
 	canvas                js.Value
 	requestAnimationFrame = js.Global().Get("requestAnimationFrame")
 	setTimeout            = js.Global().Get("setTimeout")
+	clearTimeout          = js.Global().Get("clearTimeout")
 )
 
 var (
@@ -156,6 +184,9 @@ func (u *UserInterface) SetFullscreen(fullscreen bool) {
 		if !f.Truthy() {
 			f = canvas.Get("webkitRequestFullscreen")
 		}
+		if !f.Truthy() {
+			return
+		}
 		f.Call("bind", canvas).Invoke()
 		return
 	}
@@ -163,6 +194,9 @@ func (u *UserInterface) SetFullscreen(fullscreen bool) {
 	f := document.Get("exitFullscreen")
 	if !f.Truthy() {
 		f = document.Get("webkitExitFullscreen")
+	}
+	if !f.Truthy() {
+		return
 	}
 	f.Call("bind", document).Invoke()
 }
@@ -182,23 +216,24 @@ func (u *UserInterface) IsFocused() bool {
 }
 
 func (u *UserInterface) SetRunnableOnUnfocused(runnableOnUnfocused bool) {
-	u.runnableOnUnfocused = runnableOnUnfocused
+	u.runnableOnUnfocused.Store(runnableOnUnfocused)
+	clock.SetDurationSuspended(u.suspended())
 }
 
 func (u *UserInterface) IsRunnableOnUnfocused() bool {
-	return u.runnableOnUnfocused
+	return u.runnableOnUnfocused.Load()
 }
 
 func (u *UserInterface) FPSMode() FPSModeType {
-	return u.fpsMode
+	return FPSModeType(u.fpsMode.Load())
 }
 
 func (u *UserInterface) SetFPSMode(mode FPSModeType) {
-	u.fpsMode = mode
+	u.fpsMode.Store(int32(mode))
 }
 
 func (u *UserInterface) ScheduleFrame() {
-	u.renderingScheduled = true
+	u.renderingScheduled.Store(true)
 }
 
 func (u *UserInterface) CursorMode() CursorMode {
@@ -272,7 +307,6 @@ func (u *UserInterface) SetCursorShape(shape CursorShape) {
 
 func (u *UserInterface) outsideSize() (float64, float64) {
 	if document.Truthy() {
-		body := document.Get("body")
 		bw := body.Get("clientWidth").Float()
 		bh := body.Get("clientHeight").Float()
 		return bw, bh
@@ -283,7 +317,7 @@ func (u *UserInterface) outsideSize() (float64, float64) {
 }
 
 func (u *UserInterface) suspended() bool {
-	if u.runnableOnUnfocused {
+	if u.runnableOnUnfocused.Load() {
 		return false
 	}
 	return !u.isFocused()
@@ -313,21 +347,23 @@ func (u *UserInterface) canCaptureCursor() bool {
 	return time.Since(u.lastCaptureExitTime) >= 1500*time.Millisecond
 }
 
-func (u *UserInterface) update() error {
+func (u *UserInterface) update() (suspended bool, err error) {
 	if u.captureCursorLater && u.canCaptureCursor() {
 		u.setCursorMode(CursorModeCaptured)
 	}
 
-	if u.suspended() {
-		return hook.SuspendAudio()
+	suspended = u.suspended()
+	clock.SetDurationSuspended(suspended)
+	if suspended {
+		return true, hook.SuspendAudio()
 	}
 	if err := hook.ResumeAudio(); err != nil {
-		return err
+		return false, err
 	}
-	return u.updateImpl(false)
+	return false, u.updateImpl(false)
 }
 
-func (u *UserInterface) updateImpl(force bool) error {
+func (u *UserInterface) updateImpl(force bool) (err error) {
 	// Guard updateImpl as this function cannot be invoked until this finishes (#2339).
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -336,6 +372,19 @@ func (u *UserInterface) updateImpl(force bool) error {
 	if u.context == nil {
 		return nil
 	}
+
+	// A forced frame can be waiting for mu while the game ends, e.g. by Termination (#3939).
+	if u.gameEnded || u.error() != nil {
+		return nil
+	}
+	// Any error from a frame ends the game. Mark it before mu is released.
+	defer func() {
+		if err != nil {
+			u.gameEnded = true
+		}
+	}()
+
+	u.expireKeyboardLayoutMap()
 
 	if err := gamepad.Update(0, nil); err != nil {
 		return err
@@ -360,74 +409,86 @@ func (u *UserInterface) updateImpl(force bool) error {
 }
 
 func (u *UserInterface) needsUpdate() bool {
-	if u.fpsMode != FPSModeVsyncOffMinimum {
+	scheduled := u.renderingScheduled.Swap(false)
+	if u.FPSMode() != FPSModeVsyncOffMinimum {
 		return true
 	}
 	if !u.onceUpdateCalled {
 		return true
 	}
-	if u.renderingScheduled {
+	if scheduled {
 		return true
 	}
 	// TODO: Watch the gamepad state?
 	return false
 }
 
+// setGameEnded marks the game as ended, after which updateImpl does nothing.
+func (u *UserInterface) setGameEnded() {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.gameEnded = true
+}
+
 func (u *UserInterface) loopGame() error {
+	// Browser callbacks can still request forced frames after the loop ends.
+	defer u.setGameEnded()
+
 	// Initialize the screen size first (#3034).
 	// If ebiten.SetRunnableOnUnfocused(false) and the canvas is not focused,
 	// suspended() returns true and the update routine cannot start.
 	u.updateScreenSize()
 
-	errCh := make(chan error, 1)
-	reqStopAudioCh := make(chan struct{})
-	resStopAudioCh := make(chan struct{})
+	// The loop ends with the first error from a frame or from the audio watcher.
+	g, ctx := errgroup.WithContext(stdcontext.Background())
 
 	var cf js.Func
-	f := func() {
+	// call calls cf with no receiver and no arguments.
+	var call js.Value
+	f := func() error {
+		if ctx.Err() != nil {
+			return nil
+		}
 		if err := u.error(); err != nil {
-			errCh <- err
-			return
+			return err
 		}
 		if u.needsUpdate() {
-			defer func() {
+			suspended, err := u.update()
+			if err != nil {
+				return err
+			}
+			if suspended {
+				u.ScheduleFrame()
+			} else {
 				u.onceUpdateCalled = true
-			}()
-			u.renderingScheduled = false
-			if err := u.update(); err != nil {
-				close(reqStopAudioCh)
-				<-resStopAudioCh
-
-				errCh <- err
-				return
 			}
 		}
-		switch u.fpsMode {
+		switch u.FPSMode() {
 		case FPSModeVsyncOn:
-			requestAnimationFrame.Invoke(cf)
+			requestAnimationFrame.Invoke(call)
 		case FPSModeVsyncOffMaximum:
-			setTimeout.Invoke(cf, 0)
+			setTimeout.Invoke(call, 0)
 		case FPSModeVsyncOffMinimum:
-			requestAnimationFrame.Invoke(cf)
+			requestAnimationFrame.Invoke(call)
 		}
+		return nil
 	}
 
 	// TODO: Should cf be released after the game ends?
 	cf = js.FuncOf(func(this js.Value, args []js.Value) any {
 		// f can be blocked but callbacks must not be blocked. Create a goroutine (#1161).
-		go f()
+		g.Go(f)
 		return nil
 	})
+	call = js.Global().Get("Reflect").Get("apply").Call("bind", nil, cf, js.Undefined(), js.Global().Get("Array").New())
 
-	// Call f asyncly since ch is used in f.
-	go f()
+	// Run the first frame asynchronously so that the audio watcher below starts right away.
+	g.Go(f)
 
 	// Run another loop to watch suspended() as the above update function is never called when the tab is hidden.
 	// To check the document's visibility, visibilitychange event should usually be used. However, this event is
 	// not reliable and sometimes it is not fired (#961). Then, watch the state regularly instead.
-	go func() {
-		defer close(resStopAudioCh)
-
+	g.Go(func() error {
 		const interval = 100 * time.Millisecond
 		t := time.NewTicker(interval)
 		defer func() {
@@ -445,49 +506,106 @@ func (u *UserInterface) loopGame() error {
 		for {
 			select {
 			case <-t.C:
-				if u.suspended() {
+				suspended := u.suspended()
+				clock.SetDurationSuspended(suspended)
+				if suspended {
 					if err := hook.SuspendAudio(); err != nil {
-						errCh <- err
-						return
+						return err
 					}
 				} else {
 					if err := hook.ResumeAudio(); err != nil {
-						errCh <- err
-						return
+						return err
 					}
 				}
-			case <-reqStopAudioCh:
-				return
+			case <-ctx.Done():
+				return nil
 			}
 		}
+	})
+
+	// Wait returns the first error once the audio watcher and a frame in flight have finished.
+	return g.Wait()
+}
+
+// waitForBody waits until the document has its body, and returns an error if the document has no
+// body even though no load event is pending anymore.
+func waitForBody() error {
+	if document.Get("body").Truthy() {
+		return nil
+	}
+
+	ch := make(chan struct{})
+	onLoad := js.FuncOf(func(this js.Value, args []js.Value) any {
+		close(ch)
+		return nil
+	})
+	window.Call("addEventListener", "load", onLoad)
+	defer func() {
+		window.Call("removeEventListener", "load", onLoad)
+		onLoad.Release()
 	}()
 
-	return <-errCh
+	switch document.Get("readyState").String() {
+	case "loading", "interactive":
+		<-ch
+	default:
+		// The load event is fired in the very task making readyState "complete", so it can still be
+		// pending even now, as when this function is called from a readystatechange handler. The
+		// event is fired before the tasks added after it, so waiting for it only until a task added
+		// here is run is enough: if that task is run first, the event was already fired and the
+		// listener is never invoked.
+		// https://html.spec.whatwg.org/multipage/parsing.html#the-end
+		done := make(chan struct{})
+		onTimeout := js.FuncOf(func(this js.Value, args []js.Value) any {
+			close(done)
+			return nil
+		})
+		timeoutID := setTimeout.Invoke(onTimeout, 0)
+		defer func() {
+			clearTimeout.Invoke(timeoutID)
+			onTimeout.Release()
+		}()
+		select {
+		case <-ch:
+		case <-done:
+		}
+	}
+
+	if !document.Get("body").Truthy() {
+		return errors.New("ui: document.body is not found even after the document was loaded")
+	}
+	return nil
 }
 
 func (u *UserInterface) init() error {
 	u.userInterfaceImpl = userInterfaceImpl{
-		runnableOnUnfocused: true,
-		savedCursorX:        math.NaN(),
-		savedCursorY:        math.NaN(),
-		hiDPIEnabled:        true,
+		savedCursorX: math.NaN(),
+		savedCursorY: math.NaN(),
 	}
+
+	u.runnableOnUnfocused.Store(true)
+	u.hiDPIEnabled.Store(true)
 
 	// document is undefined on node.js
 	if !document.Truthy() {
 		return nil
 	}
 
-	if !document.Get("body").Truthy() {
-		ch := make(chan struct{})
-		window.Call("addEventListener", "load", js.FuncOf(func(this js.Value, args []js.Value) any {
-			close(ch)
-			return nil
-		}))
-		<-ch
+	if err := waitForBody(); err != nil {
+		return err
 	}
+	body = document.Get("body")
 
 	u.setWindowEventHandlers(window)
+
+	// Record suspension before browsers throttle background timers.
+	onSuspensionChange := js.FuncOf(func(this js.Value, args []js.Value) any {
+		clock.SetDurationSuspended(u.suspended())
+		return nil
+	})
+	document.Call("addEventListener", "visibilitychange", onSuspensionChange)
+	window.Call("addEventListener", "blur", onSuspensionChange)
+	window.Call("addEventListener", "focus", onSuspensionChange)
 
 	// Adjust the initial scale to 1.
 	// https://developer.mozilla.org/en/docs/Mozilla/Mobile/Viewport_meta_tag
@@ -568,11 +686,13 @@ func (u *UserInterface) setWindowEventHandlers(v js.Value) {
 }
 
 func (u *UserInterface) onResize() {
-	u.updateScreenSize()
-
 	// updateImpl can block. Use goroutine.
 	// See https://pkg.go.dev/syscall/js#FuncOf.
 	go func() {
+		u.mu.Lock()
+		u.updateScreenSize()
+		u.mu.Unlock()
+
 		if err := u.updateImpl(true); err != nil {
 			u.setError(err)
 			return
@@ -702,6 +822,15 @@ func (u *UserInterface) setCanvasEventHandlers(v js.Value) {
 		}
 		return nil
 	}))
+	v.Call("addEventListener", "touchcancel", js.FuncOf(func(this js.Value, args []js.Value) any {
+		e := args[0]
+		e.Call("preventDefault")
+		if err := u.updateInputFromEvent(e); err != nil {
+			u.setError(err)
+			return nil
+		}
+		return nil
+	}))
 	v.Call("addEventListener", "touchmove", js.FuncOf(func(this js.Value, args []js.Value) any {
 		e := args[0]
 		e.Call("preventDefault")
@@ -711,6 +840,20 @@ func (u *UserInterface) setCanvasEventHandlers(v js.Value) {
 		}
 		return nil
 	}))
+
+	// Gestures on a touchpad in Safari
+	for _, name := range []string{"gesturestart", "gesturechange", "gestureend"} {
+		v.Call("addEventListener", name, js.FuncOf(func(this js.Value, args []js.Value) any {
+			e := args[0]
+			// Prevent the page from being zoomed.
+			e.Call("preventDefault")
+			if err := u.updateInputFromEvent(e); err != nil {
+				u.setError(err)
+				return nil
+			}
+			return nil
+		}))
+	}
 
 	// Context menu
 	v.Call("addEventListener", "contextmenu", js.FuncOf(func(this js.Value, args []js.Value) any {
@@ -747,7 +890,9 @@ func (u *UserInterface) setCanvasEventHandlers(v js.Value) {
 
 	// Blur
 	v.Call("addEventListener", "blur", js.FuncOf(func(this js.Value, args []js.Value) any {
-		u.inputState.releaseAllButtons(u.InputTime())
+		// The browser might not dispatch touchend or touchcancel for the touches that are down.
+		u.releaseAllInputs()
+		u.inGesture = false
 		return nil
 	}))
 }
@@ -762,7 +907,20 @@ func (u *UserInterface) appendDroppedFiles(data js.Value) {
 		kind := items.Index(i).Get("kind").String()
 		switch kind {
 		case "file":
-			entries = append(entries, items.Index(i).Call("webkitGetAsEntry").Get("filesystem").Get("root"))
+			// webkitGetAsEntry can return null even for a "file" item, depending on the drag source.
+			entry := items.Index(i).Call("webkitGetAsEntry")
+			if !entry.Truthy() {
+				continue
+			}
+			filesystem := entry.Get("filesystem")
+			if !filesystem.Truthy() {
+				continue
+			}
+			root := filesystem.Get("root")
+			if !root.Truthy() {
+				continue
+			}
+			entries = append(entries, root)
 		}
 	}
 	if len(entries) > 0 {
@@ -776,7 +934,7 @@ func (u *UserInterface) appendDroppedFiles(data js.Value) {
 }
 
 func (u *UserInterface) forceUpdateOnMinimumFPSMode() {
-	if u.fpsMode != FPSModeVsyncOffMinimum {
+	if u.FPSMode() != FPSModeVsyncOffMinimum {
 		return
 	}
 
@@ -811,7 +969,7 @@ func (u *UserInterface) shouldFocusFirst(options *RunOptions) bool {
 func (u *UserInterface) initOnMainThread(options *RunOptions) error {
 	u.setRunning(true)
 
-	u.hiDPIEnabled = !options.DisableHiDPI
+	u.hiDPIEnabled.Store(!options.DisableHiDPI)
 
 	if u.shouldFocusFirst(options) {
 		canvas.Call("focus")
@@ -864,7 +1022,16 @@ func (u *UserInterface) updateScreenSize() {
 
 func (u *UserInterface) readInputState(inputState *InputState) {
 	u.inputState.copyAndReset(inputState)
-	u.keyboardLayoutMap = js.Value{}
+	u.keyboardLayoutMapRequested = false
+}
+
+func (u *UserInterface) expireKeyboardLayoutMap() {
+	// Draw can run with TPS set to zero, so expire cached maps or failed
+	// requests at frame boundaries rather than relying on the next tick.
+	if (u.keyboardLayoutMapRequested || !u.keyboardLayoutMap.IsUndefined()) && time.Since(u.keyboardLayoutMapTime) >= time.Second {
+		u.keyboardLayoutMap = js.Value{}
+		u.keyboardLayoutMapRequested = false
+	}
 }
 
 func (u *UserInterface) Window() Window {
@@ -872,7 +1039,9 @@ func (u *UserInterface) Window() Window {
 }
 
 type Monitor struct {
-	deviceScaleFactor float64
+	deviceScaleFactor     float64
+	deviceScaleFactorTime time.Time
+	mu                    sync.Mutex
 }
 
 var theMonitor = &Monitor{}
@@ -882,11 +1051,16 @@ func (m *Monitor) Name() string {
 }
 
 func (m *Monitor) DeviceScaleFactor() float64 {
-	if !theUI.hiDPIEnabled {
+	if !theUI.hiDPIEnabled.Load() {
 		return 1
 	}
 
-	if m.deviceScaleFactor != 0 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	// devicePixelRatio can change, but reading it is too expensive to repeat on every call.
+	now := time.Now()
+	if !m.deviceScaleFactorTime.IsZero() && now.Sub(m.deviceScaleFactorTime) < time.Second {
 		return m.deviceScaleFactor
 	}
 
@@ -895,7 +1069,8 @@ func (m *Monitor) DeviceScaleFactor() float64 {
 		ratio = 1
 	}
 	m.deviceScaleFactor = ratio
-	return m.deviceScaleFactor
+	m.deviceScaleFactorTime = now
+	return ratio
 }
 
 func (m *Monitor) Size() (int, int) {
@@ -910,7 +1085,7 @@ func (u *UserInterface) Monitor() *Monitor {
 	return theMonitor
 }
 
-func (u *UserInterface) updateIconIfNeeded() error {
+func (u *UserInterface) updateWindowImagesIfNeeded() error {
 	return nil
 }
 

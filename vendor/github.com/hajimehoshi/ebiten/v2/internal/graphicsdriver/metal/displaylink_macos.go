@@ -99,6 +99,8 @@ func isCAMetalDisplayLinkAvailable() bool {
 var class_EbitengineCAMetalDisplayLinkDelegate objc.Class
 
 func (v *view) initCAMetalDisplayLink() error {
+	v.completionChannelPool.New = func() any { return make(chan struct{}, 1) }
+	v.metalDisplayLinkChannelPool.New = func() any { return make(chan uintptr, 1) }
 	v.drawableCh = make(chan ca.MetalDrawable)
 	v.drawableDoneCh = make(chan struct{})
 	v.metalDisplayLinkRunLoop = createThreadWithRunLoop()
@@ -129,8 +131,13 @@ func (v *view) initCAMetalDisplayLink() error {
 					if drawable == (ca.MetalDrawable{}) {
 						return
 					}
-					v.drawableCh <- drawable
-					<-v.drawableDoneCh
+					// Drop the drawable if no receiver is ready so the callback
+					// cannot block the run loop after draining stops.
+					select {
+					case v.drawableCh <- drawable:
+						<-v.drawableDoneCh
+					default:
+					}
 				},
 			},
 		},
@@ -171,6 +178,7 @@ func (v *view) updateMetalDisplayLink() {
 		}
 		dl := ca.MetalDisplayLink{ID: objc.ID(v.metalDisplayLink)}
 		v.metalDisplayLink = 0
+		v.metalDisplayLinkPaused = false
 
 		// If a drawable from the display link is still in use, the delegate callback that delivered it is
 		// blocked until the drawable usage finishes. Unblock the callback. The drawable remains usable and
@@ -180,19 +188,18 @@ func (v *view) updateMetalDisplayLink() {
 			v.drawableDoneCh <- struct{}{}
 		}
 
-		done := make(chan struct{})
+		done := v.completionChannelPool.Get().(chan struct{})
+		defer v.completionChannelPool.Put(done)
 		b := objc.NewBlock(func(block objc.Block) {
 			dl.Invalidate()
 			dl.Release()
-			close(done)
+			done <- struct{}{}
 		})
 		defer b.Release()
 		v.metalDisplayLinkRunLoop.PerformBlock(b)
 
-		// A delegate callback might be blocked to send a drawable, preventing the run loop from executing
-		// the block above. Receive drawables until the display link is invalidated.
-		// New delegate callbacks return without sending a drawable as vsyncDisabled or liveResizing is
-		// already true, so this loop always terminates.
+		// Wait for invalidation, acknowledging any drawables handed off by callbacks
+		// that passed the state check before vsyncDisabled or liveResizing became true.
 	loop:
 		for {
 			select {
@@ -210,22 +217,50 @@ func (v *view) updateMetalDisplayLink() {
 		return
 	}
 
+	// The display link allocates drawables as soon as it starts. Wait until a nonzero
+	// drawable size has been applied to the layer to avoid allocation failures (#3708).
+	if v.drawableWidth == 0 || v.drawableHeight == 0 || v.drawableSizeDirty {
+		return
+	}
+
 	if v.metalDisplayLinkDelegate == 0 {
 		v.metalDisplayLinkDelegate = objc.ID(class_EbitengineCAMetalDisplayLinkDelegate).Send(objc.RegisterName("new"))
 	}
 
-	ch := make(chan uintptr)
+	ch := v.metalDisplayLinkChannelPool.Get().(chan uintptr)
+	defer v.metalDisplayLinkChannelPool.Put(ch)
 	b := objc.NewBlock(func(block objc.Block) {
 		dl := ca.NewMetalDisplayLink(v.ml)
 		dl.SetDelegate(v.metalDisplayLinkDelegate)
 		dl.AddToRunLoop(v.metalDisplayLinkRunLoop, cocoa.NSDefaultRunLoopMode)
 		dl.SetPaused(false)
 		ch <- uintptr(dl.ID)
-		close(ch)
 	})
 	defer b.Release()
 	v.metalDisplayLinkRunLoop.PerformBlock(b)
 	v.metalDisplayLink = <-ch
+}
+
+// setMetalDisplayLinkPaused pauses or resumes the display link's delegate callbacks.
+func (v *view) setMetalDisplayLinkPaused(paused bool) {
+	if v.metalDisplayLink == 0 || v.metalDisplayLinkPaused == paused {
+		return
+	}
+
+	// A delegate callback blocks the run loop only while the drawable it delivered is in use, and this
+	// function is not called then (see nextDrawable and endFrame). The run loop can execute the block.
+	dl := ca.MetalDisplayLink{ID: objc.ID(v.metalDisplayLink)}
+	done := v.completionChannelPool.Get().(chan struct{})
+	defer v.completionChannelPool.Put(done)
+	b := objc.NewBlock(func(block objc.Block) {
+		dl.SetPaused(paused)
+		done <- struct{}{}
+	})
+	defer b.Release()
+	v.metalDisplayLinkRunLoop.PerformBlock(b)
+	<-done
+
+	v.metalDisplayLinkPaused = paused
 }
 
 func createThreadWithRunLoop() cocoa.NSRunLoop {
@@ -341,9 +376,14 @@ func (v *view) updatePresentationState() {
 }
 
 func (v *view) nextDrawable() ca.MetalDrawable {
+	v.drawableRequested = true
+
 	v.applyDrawableSizeIfNeeded()
+	v.updateMetalDisplayLink()
 
 	if v.metalDisplayLink != 0 {
+		v.setMetalDisplayLinkPaused(false)
+
 		const wait = 100 * time.Millisecond
 		if v.drawableTimer == nil {
 			v.drawableTimer = time.NewTimer(wait)
@@ -367,7 +407,7 @@ func (v *view) nextDrawable() ca.MetalDrawable {
 				return d
 			case <-v.drawableTimer.C:
 				// This happens when the main thread needs to execute the notification observer callback,
-				// or when the appliation goes to full screen (#3354).
+				// or when the application goes to full screen (#3354).
 				return ca.MetalDrawable{}
 			}
 		}
@@ -399,4 +439,18 @@ func (v *view) finishDrawableUsage() {
 	}
 	v.drawableFromDisplayLink = false
 	v.drawableDoneCh <- struct{}{}
+}
+
+// endFrame must be called at the end of every frame.
+func (v *view) endFrame() {
+	drawableRequested := v.drawableRequested
+	v.drawableRequested = false
+
+	// Pause the display link while no drawable is requested, as its callbacks would only drop drawables.
+	// nextDrawable resumes it. While a drawable from the display link is in use, its callback blocks the
+	// run loop, so no callbacks are invoked and pausing would deadlock.
+	if drawableRequested || v.drawableFromDisplayLink {
+		return
+	}
+	v.setMetalDisplayLinkPaused(true)
 }

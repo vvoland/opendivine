@@ -16,11 +16,13 @@ package metal
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
-	"image"
+	"log/slog"
 	"math"
 	"runtime"
 	"slices"
+	"time"
 	"unsafe"
 
 	"github.com/ebitengine/purego/objc"
@@ -31,10 +33,27 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/internal/graphicsdriver"
 	"github.com/hajimehoshi/ebiten/v2/internal/graphicsdriver/metal/ca"
 	"github.com/hajimehoshi/ebiten/v2/internal/graphicsdriver/metal/mtl"
+	"github.com/hajimehoshi/ebiten/v2/internal/graphicsdriver/readbackcache"
 	"github.com/hajimehoshi/ebiten/v2/internal/shaderir"
 )
 
 var sel_supportsFamily = objc.RegisterName("supportsFamily:")
+
+const (
+	// residencyKeepAliveInterval is the maximum interval between render passes while the GPU is otherwise idle.
+	residencyKeepAliveInterval = 500 * time.Millisecond
+
+	// residencyKeepAliveDuration is how long the resources are kept resident after the last draw.
+	residencyKeepAliveDuration = 3 * time.Minute
+
+	// maxRenderPassesPerCommandBuffer is the maximum number of render passes in one command buffer.
+	// A command buffer holds the memory for its render passes until it is completed.
+	// The value is large enough that the command buffers of usual frames are not split.
+	maxRenderPassesPerCommandBuffer = 256
+)
+
+// errUnknownCommandBufferError indicates that a command buffer failed without any details.
+var errUnknownCommandBufferError = errors.New("metal: unknown command buffer error")
 
 type Graphics struct {
 	view view
@@ -44,6 +63,9 @@ type Graphics struct {
 	cq  mtl.CommandQueue
 	cb  mtl.CommandBuffer
 	rce mtl.RenderCommandEncoder
+
+	// renderPassCount is the number of render passes encoded into cb.
+	renderPassCount int
 
 	screenDrawable ca.MetalDrawable
 
@@ -55,8 +77,16 @@ type Graphics struct {
 	// frameToCB keeps command buffers not to be released until the command buffers are completed.
 	frameToCB map[int64][]mtl.CommandBuffer
 
+	// lastFrameError is the error of the last released frame's command buffers, or nil.
+	lastFrameError error
+
 	buffers       map[int64][]mtl.Buffer
 	unusedBuffers map[mtl.Buffer]struct{}
+
+	// readbackBuffers are idle shared buffers for pixel read-backs available for reuse.
+	// Only completed read-backs enter this cache; pending read-backs own their buffers.
+	// The cache is accessed on the render thread.
+	readbackBuffers readbackcache.Cache[int, mtl.Buffer]
 
 	lastDst *Image
 
@@ -71,19 +101,28 @@ type Graphics struct {
 
 	transparent  bool
 	maxImageSize int
-	tmpTextures  []mtl.Texture
+	tmpBuffers   []mtl.Buffer
+	tmpUniforms  []uint32
+
+	// residencySet holds the textures and the buffers to keep resident in GPU memory.
+	// residencySet is zero if residency sets are not available.
+	residencySet mtl.ResidencySet
+
+	// residencySetDirty reports whether residencySet has uncommitted changes.
+	residencySetDirty bool
+
+	// lastRenderPassTime is the last time when a render pass was encoded.
+	lastRenderPassTime time.Time
+
+	// lastDrawTime is the last time when a render pass was encoded for drawing,
+	// excluding the render passes encoded at keepResidentIfIdle.
+	lastDrawTime time.Time
+
+	// keepAliveTexture is the render target of the render passes encoded at keepResidentIfIdle.
+	keepAliveTexture mtl.Texture
 
 	pool cocoa.NSAutoreleasePool
 }
-
-type stencilMode int
-
-const (
-	noStencil stencilMode = iota
-	incrementStencil
-	invertStencil
-	drawWithStencil
-)
 
 var (
 	systemDefaultDevice    mtl.Device
@@ -139,10 +178,16 @@ func (g *Graphics) Begin() error {
 
 func (g *Graphics) End(mode graphicsdriver.FlushMode) error {
 	g.flushCommandBufferIfNeeded(mode == graphicsdriver.FlushModePresent)
+	if err := g.keepResidentIfIdle(); err != nil {
+		return err
+	}
+	// The residency set retains its resources until their removals are committed.
+	g.commitResidencySetIfNeeded()
 	g.pool.Release()
 	g.pool.ID = 0
 	if mode != graphicsdriver.FlushModeIntermediate {
 		g.frame++
+		g.view.endFrame()
 	}
 	// Reclaim the resources for the past frames here, as a drawable is not always obtained in a frame.
 	g.gcBuffers()
@@ -182,6 +227,40 @@ func pow2(x uintptr) uintptr {
 	return p2
 }
 
+// isCommandBufferFinished reports whether the command buffer has finished executing, whether
+// successfully or with an error.
+func isCommandBufferFinished(status mtl.CommandBufferStatus) bool {
+	switch status {
+	case mtl.CommandBufferStatusCompleted, mtl.CommandBufferStatusError:
+		return true
+	}
+	return false
+}
+
+// areCommandBuffersFinished reports whether all the committed command buffers have finished executing,
+// whether successfully or with an error.
+func (g *Graphics) areCommandBuffersFinished() bool {
+	for _, cbs := range g.frameToCB {
+		for _, cb := range cbs {
+			if cb != g.cb && !isCommandBufferFinished(cb.Status()) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// waitForCommandBuffers waits for all the committed command buffers to finish executing.
+func (g *Graphics) waitForCommandBuffers() {
+	for _, cbs := range g.frameToCB {
+		for _, cb := range cbs {
+			if cb != g.cb {
+				cb.WaitUntilCompleted()
+			}
+		}
+	}
+}
+
 func (g *Graphics) gcBuffers() {
 loop:
 	for frame, cbs := range g.frameToCB {
@@ -189,12 +268,14 @@ loop:
 			continue
 		}
 
-		// Check if all command buffers for the frame are completed.
+		// Check if all command buffers for the frame have finished. A command buffer that ended
+		// in an error never becomes Completed, and its frame must still be released.
 		for _, cb := range cbs {
-			if cb.Status() != mtl.CommandBufferStatusCompleted {
+			if !isCommandBufferFinished(cb.Status()) {
 				continue loop
 			}
 		}
+		g.logFrameError(cbs)
 		for _, cb := range cbs {
 			cb.Release()
 		}
@@ -220,55 +301,108 @@ loop:
 		})
 		for _, b := range bufs[maxUnusedBuffers:] {
 			delete(g.unusedBuffers, b)
+			g.removeResidentResource(b)
 			b.Release()
 		}
 	}
 }
 
-func (g *Graphics) ensureCommandBuffer() {
-	if g.cb != (mtl.CommandBuffer{}) {
-		return
+// logFrameError logs the first error of cbs, the finished command buffers of a frame, unless the last
+// released frame had the same error.
+func (g *Graphics) logFrameError(cbs []mtl.CommandBuffer) {
+	var err error
+	for _, cb := range cbs {
+		if cb.Status() != mtl.CommandBufferStatusError {
+			continue
+		}
+		err = cb.Error()
+		if err == nil {
+			err = errUnknownCommandBufferError
+		}
+		break
 	}
-	g.cb = g.cq.CommandBuffer()
+	if err != nil && err != g.lastFrameError {
+		slog.Error("metal: a command buffer failed", "error", err)
+	}
+	g.lastFrameError = err
+}
+
+func (g *Graphics) ensureCommandBuffer() error {
+	if g.cb != (mtl.CommandBuffer{}) {
+		return nil
+	}
+	cb, err := g.cq.CommandBuffer()
+	if err != nil {
+		return fmt.Errorf("metal: cq.CommandBuffer failed: %w", err)
+	}
+	g.cb = cb
 	if g.frameToCB == nil {
 		g.frameToCB = map[int64][]mtl.CommandBuffer{}
 	}
 	g.frameToCB[g.frame] = append(g.frameToCB[g.frame], g.cb)
 	g.cb.Retain()
+	return nil
 }
 
-func (g *Graphics) availableBuffer(length uintptr) mtl.Buffer {
-	g.ensureCommandBuffer()
-
-	var newBuf mtl.Buffer
-	for b := range g.unusedBuffers {
-		if b.Length() >= length {
-			newBuf = b
-			delete(g.unusedBuffers, b)
-			break
-		}
+func (g *Graphics) availableBuffer(length uintptr) (mtl.Buffer, error) {
+	if err := g.ensureCommandBuffer(); err != nil {
+		return mtl.Buffer{}, err
 	}
 
+	newBuf := takeUnusedBuffer(g.unusedBuffers, length)
+
 	if newBuf == (mtl.Buffer{}) {
-		newBuf = g.view.getMTLDevice().NewBufferWithLength(pow2(length), resourceStorageMode)
+		b, err := g.view.getMTLDevice().NewBufferWithLength(pow2(length), resourceStorageMode)
+		if err != nil {
+			return mtl.Buffer{}, fmt.Errorf("metal: device.NewBufferWithLength failed: %w", err)
+		}
+		g.addResidentResource(b)
+		newBuf = b
 	}
 
 	if g.buffers == nil {
 		g.buffers = map[int64][]mtl.Buffer{}
 	}
 	g.buffers[g.frame] = append(g.buffers[g.frame], newBuf)
-	return newBuf
+	return newBuf, nil
+}
+
+func takeUnusedBuffer(buffers map[mtl.Buffer]struct{}, length uintptr) mtl.Buffer {
+	var selected mtl.Buffer
+	var selectedLength uintptr
+	for buffer := range buffers {
+		bufferLength := buffer.Length()
+		if bufferLength < length {
+			continue
+		}
+		if selected == (mtl.Buffer{}) || bufferLength < selectedLength {
+			selected = buffer
+			selectedLength = bufferLength
+		}
+	}
+	if selected != (mtl.Buffer{}) {
+		delete(buffers, selected)
+	}
+	return selected
 }
 
 func (g *Graphics) SetVertices(vertices []float32, indices []uint32) error {
 	vbSize := unsafe.Sizeof(vertices[0]) * uintptr(len(vertices))
 	ibSize := unsafe.Sizeof(indices[0]) * uintptr(len(indices))
 
-	g.vb = g.availableBuffer(vbSize)
-	g.vb.CopyToContents(unsafe.Pointer(&vertices[0]), vbSize)
+	vb, err := g.availableBuffer(vbSize)
+	if err != nil {
+		return err
+	}
+	g.vb = vb
+	mtl.CopyToBufferAt(g.vb, vertices, 0)
 
-	g.ib = g.availableBuffer(ibSize)
-	g.ib.CopyToContents(unsafe.Pointer(&indices[0]), ibSize)
+	ib, err := g.availableBuffer(ibSize)
+	if err != nil {
+		return err
+	}
+	g.ib = ib
+	mtl.CopyToBufferAt(g.ib, indices, 0)
 
 	return nil
 }
@@ -301,12 +435,13 @@ func (g *Graphics) flushCommandBufferIfNeeded(present bool) {
 		g.view.presentDrawableWithTransaction(g.cb, drawableToPresentWithTransaction)
 	}
 
-	for _, t := range g.tmpTextures {
-		t.Release()
+	for _, b := range g.tmpBuffers {
+		b.Release()
 	}
-	g.tmpTextures = g.tmpTextures[:0]
+	g.tmpBuffers = g.tmpBuffers[:0]
 
 	g.cb = mtl.CommandBuffer{}
+	g.renderPassCount = 0
 
 	if presented {
 		g.screenDrawable.Release()
@@ -351,7 +486,11 @@ func (g *Graphics) NewImage(width, height int) (graphicsdriver.Image, error) {
 		StorageMode: storageMode,
 		Usage:       mtl.TextureUsageShaderRead | mtl.TextureUsageRenderTarget,
 	}
-	t := g.view.getMTLDevice().NewTextureWithDescriptor(td)
+	t, err := g.view.getMTLDevice().NewTextureWithDescriptor(td)
+	if err != nil {
+		return nil, fmt.Errorf("metal: device.NewTextureWithDescriptor failed: %w", err)
+	}
+	g.addResidentResource(t)
 	i := &Image{
 		id:       g.genNextImageID(),
 		graphics: g,
@@ -447,12 +586,107 @@ func (g *Graphics) Initialize() error {
 			return err
 		}
 	}
-	// The default value is false [1], but transparinting doesn't work without calling this.
+	// The default value is false [1], but transparency doesn't work without calling this.
 	// To avoid confusion, let's call this explicitly.
 	// [1] https://developer.apple.com/documentation/quartzcore/calayer/isopaque?language=objc
 	g.view.ml.SetOpaque(!g.transparent)
 
-	g.cq = g.view.getMTLDevice().NewCommandQueue()
+	cq, err := g.view.getMTLDevice().NewCommandQueue()
+	if err != nil {
+		return fmt.Errorf("metal: device.NewCommandQueue failed: %w", err)
+	}
+	g.cq = cq
+
+	// The GPU driver makes resources non-resident when no command buffer has used them for about a second,
+	// and making them resident again stalls the next command buffer that uses them.
+	// A residency set attached to the command queue makes its resources used by every render pass in the queue.
+	// The residency set is only an optimization. Continue without it if it cannot be created.
+	rs, err := g.view.getMTLDevice().NewResidencySet()
+	if err != nil {
+		if !errors.Is(err, errors.ErrUnsupported) {
+			slog.Debug("metal: device.NewResidencySet failed", "error", err)
+		}
+		return nil
+	}
+	g.cq.AddResidencySet(rs)
+	g.residencySet = rs
+	return nil
+}
+
+func (g *Graphics) addResidentResource(r mtl.Resource) {
+	if g.residencySet == (mtl.ResidencySet{}) {
+		return
+	}
+	g.residencySet.AddAllocation(r)
+	g.residencySetDirty = true
+}
+
+func (g *Graphics) removeResidentResource(r mtl.Resource) {
+	if g.residencySet == (mtl.ResidencySet{}) {
+		return
+	}
+	g.residencySet.RemoveAllocation(r)
+	g.residencySetDirty = true
+}
+
+// commitResidencySetIfNeeded applies the pending changes of the residency set.
+func (g *Graphics) commitResidencySetIfNeeded() {
+	if !g.residencySetDirty {
+		return
+	}
+	g.residencySet.Commit()
+	g.residencySetDirty = false
+}
+
+// keepResidentIfIdle commits an empty render pass if no render pass has been encoded for a while,
+// so that the resources in the residency set stay resident.
+func (g *Graphics) keepResidentIfIdle() error {
+	if g.residencySet == (mtl.ResidencySet{}) {
+		return nil
+	}
+	if time.Since(g.lastRenderPassTime) < residencyKeepAliveInterval {
+		return nil
+	}
+	// Let the OS reclaim the memory when the resources are unlikely to be used soon.
+	if time.Since(g.lastDrawTime) >= residencyKeepAliveDuration {
+		return nil
+	}
+	if !g.view.isVisible() {
+		return nil
+	}
+
+	if g.keepAliveTexture == (mtl.Texture{}) {
+		t, err := g.view.getMTLDevice().NewTextureWithDescriptor(mtl.TextureDescriptor{
+			TextureType: mtl.TextureType2D,
+			PixelFormat: mtl.PixelFormatRGBA8UNorm,
+			Width:       1,
+			Height:      1,
+			StorageMode: mtl.StorageModePrivate,
+			Usage:       mtl.TextureUsageRenderTarget,
+		})
+		if err != nil {
+			return fmt.Errorf("metal: device.NewTextureWithDescriptor failed: %w", err)
+		}
+		g.keepAliveTexture = t
+	}
+
+	// A command buffer without a render pass, like an empty one or one with only blit commands,
+	// does not keep the resources resident.
+	cb, err := g.cq.CommandBuffer()
+	if err != nil {
+		return fmt.Errorf("metal: cq.CommandBuffer failed: %w", err)
+	}
+	var rpd mtl.RenderPassDescriptor
+	rpd.ColorAttachments[0].LoadAction = mtl.LoadActionClear
+	rpd.ColorAttachments[0].StoreAction = mtl.StoreActionStore
+	rpd.ColorAttachments[0].Texture = g.keepAliveTexture
+	rce, err := cb.RenderCommandEncoderWithDescriptor(rpd)
+	if err != nil {
+		return fmt.Errorf("metal: cb.RenderCommandEncoderWithDescriptor failed: %w", err)
+	}
+	rce.EndEncoding()
+	cb.Commit()
+	g.lastRenderPassTime = time.Now()
 	return nil
 }
 
@@ -467,24 +701,29 @@ func (g *Graphics) flushRenderCommandEncoderIfNeeded() {
 
 func (g *Graphics) draw(dst *Image, dstRegions []graphicsdriver.DstRegion, srcs [graphics.ShaderSrcImageCount]*Image, indexOffset int, shader *Shader, uniforms []uint32, blend graphicsdriver.Blend) error {
 	// In order to create a separate command buffer for the screen, flush the current command buffer.
-	// It's because a drawable will not be released as long as the CommandBuffer referencing it is alive,
+	// This is because a drawable is not released as long as the CommandBuffer referencing it is alive, so
 	// it is more efficient to separate CommandBuffers that use the drawable from those that do not.
 	if (g.lastDst != nil && g.lastDst.screen) != dst.screen {
 		g.flushCommandBufferIfNeeded(false)
 	}
 
-	// When preparing a stencil buffer, flush the current render command encoder
-	// to make sure the stencil buffer is cleared when loading.
-	// TODO: What about clearing the stencil buffer by vertices?
+	// A render command encoder is bound to the render pass's destination texture,
+	// so switching the destination requires a new encoder.
 	if g.lastDst != dst {
 		g.flushRenderCommandEncoderIfNeeded()
+
+		// Split the command buffer only when a render pass follows, so that the last command buffer of a frame,
+		// which presents the drawable, always exists.
+		if g.renderPassCount >= maxRenderPassesPerCommandBuffer {
+			g.flushCommandBufferIfNeeded(false)
+		}
 	}
 	g.lastDst = dst
 
 	if g.rce == (mtl.RenderCommandEncoder{}) {
 		var rpd mtl.RenderPassDescriptor
 		// Even though the destination pixels are not used, mtl.LoadActionDontCare might cause glitches
-		// (#1019). Always using mtl.LoadActionLoad is safe.
+		// (#1019). Using mtl.LoadActionLoad for images and mtl.LoadActionClear for the screen is safe.
 		if dst.screen {
 			rpd.ColorAttachments[0].LoadAction = mtl.LoadActionClear
 		} else {
@@ -501,8 +740,17 @@ func (g *Graphics) draw(dst *Image, dstRegions []graphicsdriver.DstRegion, srcs 
 		rpd.ColorAttachments[0].Texture = t
 		rpd.ColorAttachments[0].ClearColor = mtl.ClearColor{}
 
-		g.ensureCommandBuffer()
-		g.rce = g.cb.RenderCommandEncoderWithDescriptor(rpd)
+		if err := g.ensureCommandBuffer(); err != nil {
+			return err
+		}
+		rce, err := g.cb.RenderCommandEncoderWithDescriptor(rpd)
+		if err != nil {
+			return fmt.Errorf("metal: cb.RenderCommandEncoderWithDescriptor failed: %w", err)
+		}
+		g.rce = rce
+		g.renderPassCount++
+		g.lastDrawTime = time.Now()
+		g.lastRenderPassTime = g.lastDrawTime
 	}
 
 	w, h := dst.internalSize()
@@ -517,7 +765,13 @@ func (g *Graphics) draw(dst *Image, dstRegions []graphicsdriver.DstRegion, srcs 
 	g.rce.SetVertexBuffer(g.vb, 0, 0)
 
 	if len(uniforms) > 0 {
-		uniforms := adjustUniformVariablesLayout(shader.ir.Uniforms, uniforms)
+		g.tmpUniforms = appendUniformVariables(g.tmpUniforms[:0], shader.ir.Uniforms, uniforms)
+		uniforms := g.tmpUniforms
+		// Both setBytes calls copy the data into Metal-managed storage before returning.
+		// The scratch buffer can be reused after both calls, before GPU execution.
+		// See the bytes parameter documentation: each method copies the data to an MTLBuffer.
+		// https://developer.apple.com/documentation/metal/mtlrendercommandencoder/setvertexbytes(_:length:index:)
+		// https://developer.apple.com/documentation/metal/mtlrendercommandencoder/setfragmentbytes(_:length:index:)
 		head := unsafe.SliceData(uniforms)
 		g.rce.SetVertexBytes(unsafe.Pointer(head), unsafe.Sizeof(uniforms[0])*uintptr(len(uniforms)), 1)
 		g.rce.SetFragmentBytes(unsafe.Pointer(head), unsafe.Sizeof(uniforms[0])*uintptr(len(uniforms)), 0)
@@ -664,7 +918,6 @@ type Image struct {
 	height   int
 	screen   bool
 	texture  mtl.Texture
-	stencil  mtl.Texture
 }
 
 func (i *Image) ID() graphicsdriver.ImageID {
@@ -679,51 +932,12 @@ func (i *Image) internalSize() (int, int) {
 }
 
 func (i *Image) Dispose() {
-	if i.stencil != (mtl.Texture{}) {
-		i.stencil.Release()
-		i.stencil = mtl.Texture{}
-	}
 	if i.texture != (mtl.Texture{}) {
+		i.graphics.removeResidentResource(i.texture)
 		i.texture.Release()
 		i.texture = mtl.Texture{}
 	}
 	i.graphics.removeImage(i)
-}
-
-func (i *Image) syncTexture() {
-	i.graphics.flushCommandBufferIfNeeded(false)
-
-	// Calling SynchronizeTexture is ignored on iOS (see mtl.m), but it looks like committing BlitCommandEncoder
-	// is necessary (#1337).
-	if i.graphics.cb != (mtl.CommandBuffer{}) {
-		panic("metal: command buffer must be empty at syncTexture")
-	}
-
-	cb := i.graphics.cq.CommandBuffer()
-	bce := cb.BlitCommandEncoder()
-	bce.SynchronizeTexture(i.texture, 0, 0)
-	bce.EndEncoding()
-
-	cb.Commit()
-	// TODO: Are fences available here?
-	cb.WaitUntilCompleted()
-}
-
-func (i *Image) ReadPixels(args []graphicsdriver.PixelsArgs) error {
-	i.syncTexture()
-
-	for _, arg := range args {
-		if got, want := len(arg.Pixels), 4*arg.Region.Dx()*arg.Region.Dy(); got != want {
-			return fmt.Errorf("metal: len(buf) must be %d but %d at ReadPixels", want, got)
-		}
-		if err := i.texture.GetBytes(arg.Pixels, 4*arg.Region.Dx(), mtl.Region{
-			Origin: mtl.Origin{X: arg.Region.Min.X, Y: arg.Region.Min.Y},
-			Size:   mtl.Size{Width: arg.Region.Dx(), Height: arg.Region.Dy(), Depth: 1},
-		}, 0); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func (i *Image) WritePixels(args []graphicsdriver.PixelsArgs) error {
@@ -731,43 +945,45 @@ func (i *Image) WritePixels(args []graphicsdriver.PixelsArgs) error {
 
 	g.flushRenderCommandEncoderIfNeeded()
 
-	// Calculate the smallest texture size to include all the values in args.
-	var region image.Rectangle
+	// Use a temporary buffer to send pixels asynchronously, whichever the memory is shared (e.g., iOS) or
+	// managed (e.g., macOS). Writing the pixels to the existing texture directly with replaceRegion: tries to
+	// sync the pixel data between CPU and GPU, which is inefficient (#1418).
+	// The buffer cannot be reused until sending the pixels finishes, then create new ones for each call.
+	// The pixels of all the regions are packed in the buffer, so the buffer size is the total size of the regions.
+	var size uintptr
 	for _, a := range args {
-		region = region.Union(a.Region)
+		size += uintptr(4 * a.Region.Dx() * a.Region.Dy())
 	}
-
-	// Use a temporary texture to send pixels asynchronously, whichever the memory is shared (e.g., iOS) or
-	// managed (e.g., macOS). A temporary texture is needed since ReplaceRegion tries to sync the pixel
-	// data between CPU and GPU, and doing it on the existing texture is inefficient (#1418).
-	// The texture cannot be reused until sending the pixels finishes, then create new ones for each call.
-	td := mtl.TextureDescriptor{
-		TextureType: mtl.TextureType2D,
-		PixelFormat: mtl.PixelFormatRGBA8UNorm,
-		Width:       region.Dx(),
-		Height:      region.Dy(),
-		StorageMode: storageMode,
-		Usage:       mtl.TextureUsageShaderRead | mtl.TextureUsageRenderTarget,
+	b, err := g.view.getMTLDevice().NewBufferWithLength(size, resourceStorageMode)
+	if err != nil {
+		return fmt.Errorf("metal: device.NewBufferWithLength failed: %w", err)
 	}
-	t := g.view.getMTLDevice().NewTextureWithDescriptor(td)
-	g.tmpTextures = append(g.tmpTextures, t)
+	g.tmpBuffers = append(g.tmpBuffers, b)
 
+	var offset uintptr
 	for _, a := range args {
-		if err := t.ReplaceRegion(mtl.Region{
-			Origin: mtl.Origin{X: a.Region.Min.X - region.Min.X, Y: a.Region.Min.Y - region.Min.Y, Z: 0},
-			Size:   mtl.Size{Width: a.Region.Dx(), Height: a.Region.Dy(), Depth: 1},
-		}, 0, a.Pixels, 4*a.Region.Dx()); err != nil {
-			return err
+		n := 4 * a.Region.Dx() * a.Region.Dy()
+		if len(a.Pixels) < n {
+			return fmt.Errorf("metal: len(pixels) must be at least %d but %d at WritePixels", n, len(a.Pixels))
 		}
+		mtl.CopyToBufferAt(b, a.Pixels[:n], offset)
+		offset += uintptr(n)
 	}
 
-	g.ensureCommandBuffer()
-	bce := g.cb.BlitCommandEncoder()
+	if err := g.ensureCommandBuffer(); err != nil {
+		return err
+	}
+	bce, err := g.cb.BlitCommandEncoder()
+	if err != nil {
+		return fmt.Errorf("metal: cb.BlitCommandEncoder failed: %w", err)
+	}
+	offset = 0
 	for _, a := range args {
-		so := mtl.Origin{X: a.Region.Min.X - region.Min.X, Y: a.Region.Min.Y - region.Min.Y, Z: 0}
-		ss := mtl.Size{Width: a.Region.Dx(), Height: a.Region.Dy(), Depth: 1}
+		w, h := a.Region.Dx(), a.Region.Dy()
+		ss := mtl.Size{Width: w, Height: h, Depth: 1}
 		do := mtl.Origin{X: a.Region.Min.X, Y: a.Region.Min.Y, Z: 0}
-		bce.CopyFromTexture(t, 0, 0, so, ss, i.texture, 0, 0, do)
+		bce.CopyFromBuffer(b, offset, uintptr(4*w), uintptr(4*w*h), ss, i.texture, 0, 0, do)
+		offset += uintptr(4 * w * h)
 	}
 	bce.EndEncoding()
 
@@ -796,28 +1012,11 @@ func (i *Image) mtlTexture() mtl.Texture {
 	return i.texture
 }
 
-func (i *Image) ensureStencil() {
-	if i.stencil != (mtl.Texture{}) {
-		return
-	}
-
-	td := mtl.TextureDescriptor{
-		TextureType: mtl.TextureType2D,
-		PixelFormat: mtl.PixelFormatStencil8,
-		Width:       graphics.InternalImageSize(i.width),
-		Height:      graphics.InternalImageSize(i.height),
-		StorageMode: mtl.StorageModePrivate,
-		Usage:       mtl.TextureUsageRenderTarget,
-	}
-	i.stencil = i.graphics.view.getMTLDevice().NewTextureWithDescriptor(td)
-}
-
-// adjustUniformVariablesLayout returns adjusted uniform variables to match the Metal's memory layout.
-func adjustUniformVariablesLayout(uniformTypes []shaderir.Type, uniforms []uint32) []uint32 {
+// appendUniformVariables appends uniform variables in Metal's memory layout to values.
+func appendUniformVariables(values []uint32, uniformTypes []shaderir.Type, uniforms []uint32) []uint32 {
 	// Each type's alignment is defined by the specification.
 	// See https://developer.apple.com/metal/Metal-Shading-Language-Specification.pdf
 
-	var values []uint32
 	fillZerosToFitAlignment := func(values []uint32, align int) []uint32 {
 		if len(values) == 0 {
 			return values
@@ -832,8 +1031,12 @@ func adjustUniformVariablesLayout(uniformTypes []shaderir.Type, uniforms []uint3
 
 	var idx int
 	var byteAlign int
+	structAlign := 1
 	for i, typ := range uniformTypes {
 		n := typ.DwordCount()
+		align := uniformAlignment(typ)
+		structAlign = max(structAlign, align)
+		values = fillZerosToFitAlignment(values, align)
 		switch typ.Main {
 		case shaderir.Bool:
 			if byteAlign == 0 {
@@ -841,23 +1044,12 @@ func adjustUniformVariablesLayout(uniformTypes []shaderir.Type, uniforms []uint3
 			} else {
 				values[len(values)-1] |= uniforms[idx] << (8 * byteAlign)
 			}
-		case shaderir.Float, shaderir.Int:
-			values = append(values, uniforms[idx:idx+n]...)
-		case shaderir.Vec2, shaderir.IVec2:
-			values = fillZerosToFitAlignment(values, 2)
+		case shaderir.Float, shaderir.Int, shaderir.Vec2, shaderir.IVec2, shaderir.Vec4, shaderir.IVec4, shaderir.Mat2:
 			values = append(values, uniforms[idx:idx+n]...)
 		case shaderir.Vec3, shaderir.IVec3:
-			values = fillZerosToFitAlignment(values, 4)
 			values = append(values, uniforms[idx:idx+n]...)
 			values = append(values, 0)
-		case shaderir.Vec4, shaderir.IVec4:
-			values = fillZerosToFitAlignment(values, 4)
-			values = append(values, uniforms[idx:idx+n]...)
-		case shaderir.Mat2:
-			values = fillZerosToFitAlignment(values, 2)
-			values = append(values, uniforms[idx:idx+n]...)
 		case shaderir.Mat3:
-			values = fillZerosToFitAlignment(values, 4)
 			values = append(values, uniforms[idx:idx+3]...)
 			values = append(values, 0)
 			values = append(values, uniforms[idx+3:idx+6]...)
@@ -865,7 +1057,6 @@ func adjustUniformVariablesLayout(uniformTypes []shaderir.Type, uniforms []uint3
 			values = append(values, uniforms[idx+6:idx+9]...)
 			values = append(values, 0)
 		case shaderir.Mat4:
-			values = fillZerosToFitAlignment(values, 4)
 			if i == graphics.ProjectionMatrixUniformVariableIndex {
 				// In Metal, the NDC's Y direction (upward) and the framebuffer's Y direction (downward) don't
 				// match. Then, the Y direction must be inverted.
@@ -890,26 +1081,15 @@ func adjustUniformVariablesLayout(uniformTypes []shaderir.Type, uniforms []uint3
 						values[len(values)-1] |= uniforms[idx+i] << (8 * ((i + byteAlign) % 4))
 					}
 				}
-			case shaderir.Float, shaderir.Int:
-				values = append(values, uniforms[idx:idx+n]...)
-			case shaderir.Vec2, shaderir.IVec2:
-				values = fillZerosToFitAlignment(values, 2)
+			case shaderir.Float, shaderir.Int, shaderir.Vec2, shaderir.IVec2, shaderir.Vec4, shaderir.IVec4, shaderir.Mat2, shaderir.Mat4:
 				values = append(values, uniforms[idx:idx+n]...)
 			case shaderir.Vec3, shaderir.IVec3:
-				values = fillZerosToFitAlignment(values, 4)
-				for j := 0; j < typ.Length; j++ {
+				for j := range typ.Length {
 					values = append(values, uniforms[idx+3*j:idx+3*(j+1)]...)
 					values = append(values, 0)
 				}
-			case shaderir.Vec4, shaderir.IVec4:
-				values = fillZerosToFitAlignment(values, 4)
-				values = append(values, uniforms[idx:idx+n]...)
-			case shaderir.Mat2:
-				values = fillZerosToFitAlignment(values, 2)
-				values = append(values, uniforms[idx:idx+n]...)
 			case shaderir.Mat3:
-				values = fillZerosToFitAlignment(values, 4)
-				for j := 0; j < typ.Length; j++ {
+				for j := range typ.Length {
 					values = append(values, uniforms[idx+9*j:idx+9*j+3]...)
 					values = append(values, 0)
 					values = append(values, uniforms[idx+9*j+3:idx+9*j+6]...)
@@ -917,9 +1097,6 @@ func adjustUniformVariablesLayout(uniformTypes []shaderir.Type, uniforms []uint3
 					values = append(values, uniforms[idx+9*j+6:idx+9*j+9]...)
 					values = append(values, 0)
 				}
-			case shaderir.Mat4:
-				values = fillZerosToFitAlignment(values, 4)
-				values = append(values, uniforms[idx:idx+n]...)
 			default:
 				panic(fmt.Sprintf("metal: not implemented type for uniform variables: %s", typ.String()))
 			}
@@ -937,5 +1114,20 @@ func adjustUniformVariablesLayout(uniformTypes []shaderir.Type, uniforms []uint3
 		}
 	}
 
-	return values
+	// The struct's size is a multiple of its alignment, and Metal requires bytes for the whole struct.
+	return fillZerosToFitAlignment(values, structAlign)
+}
+
+// uniformAlignment returns the alignment of a uniform variable of type t in Metal's memory layout, in dwords rounded up.
+func uniformAlignment(t shaderir.Type) int {
+	if t.Main == shaderir.Array {
+		t = t.Sub[0]
+	}
+	switch t.Main {
+	case shaderir.Vec2, shaderir.IVec2, shaderir.Mat2:
+		return 2
+	case shaderir.Vec3, shaderir.IVec3, shaderir.Vec4, shaderir.IVec4, shaderir.Mat3, shaderir.Mat4:
+		return 4
+	}
+	return 1
 }

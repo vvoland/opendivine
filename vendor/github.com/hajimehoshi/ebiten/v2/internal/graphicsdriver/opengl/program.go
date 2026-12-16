@@ -19,6 +19,7 @@ package opengl
 import (
 	"fmt"
 	"math"
+	"runtime"
 	"unsafe"
 
 	"github.com/hajimehoshi/ebiten/v2/internal/graphics"
@@ -83,14 +84,6 @@ func (a *arrayBufferLayout) enable(context *context) {
 	}
 }
 
-// disable stops using the array buffer.
-func (a *arrayBufferLayout) disable(context *context) {
-	// TODO: Disabling should be done in reversed order?
-	for i := range a.parts {
-		context.ctx.DisableVertexAttribArray(uint32(i))
-	}
-}
-
 // theArrayBufferLayout is the array buffer layout for Ebitengine.
 var theArrayBufferLayout arrayBufferLayout
 
@@ -142,8 +135,92 @@ type openGLState struct {
 	elementArrayBufferSizeInBytes int
 
 	lastProgram       program
-	lastUniforms      map[string][]uint32
+	lastUniforms      uniformCache
 	lastActiveTexture int
+}
+
+// uniformCache keeps the last values of the uniform variables of each program, the sampler variables
+// included, so that a draw does not send a value that the program already has.
+// OpenGL keeps uniform values for each program object, so a switch of programs does not invalidate them.
+// A slot names a variable of a program: samplerSlot for a sampler variable and uniformSlot for a uniform variable.
+type uniformCache struct {
+	programs map[program]*programUniforms
+	current  *programUniforms
+
+	// generation invalidates every cached value at once when it changes.
+	generation uint64
+}
+
+// programUniforms holds the cached values of one program, indexed by slot.
+type programUniforms struct {
+	values []cachedUniform
+}
+
+type cachedUniform struct {
+	// value is an owned copy, as the caller's slice is reused for the next frame.
+	value      []uint32
+	generation uint64
+}
+
+// samplerSlot returns the slot of the sampler variable of the source image i.
+func samplerSlot(i int) int {
+	return i
+}
+
+// uniformSlot returns the slot of the uniform variable i.
+func uniformSlot(i int) int {
+	return graphics.ShaderSrcImageCount + i
+}
+
+// use makes p the program of the next calls of isSame and set.
+func (c *uniformCache) use(p program) {
+	if c.programs == nil {
+		c.programs = map[program]*programUniforms{}
+	}
+	m, ok := c.programs[p]
+	if !ok {
+		m = &programUniforms{}
+		c.programs[p] = m
+	}
+	c.current = m
+}
+
+// isSame reports whether the current program has the value for the variable of the slot.
+func (c *uniformCache) isSame(slot int, value []uint32) bool {
+	if c.current == nil || slot >= len(c.current.values) {
+		return false
+	}
+	cached := &c.current.values[slot]
+	return cached.generation == c.generation && areSameUint32Array(cached.value, value)
+}
+
+// set records that the current program has the value for the variable of the slot.
+func (c *uniformCache) set(slot int, value []uint32) {
+	if slot >= len(c.current.values) {
+		c.current.values = append(c.current.values, make([]cachedUniform, slot+1-len(c.current.values))...)
+	}
+	cached := &c.current.values[slot]
+	cached.value = append(cached.value[:0], value...)
+	cached.generation = c.generation
+}
+
+// invalidate forgets the values of every program, and keeps the storage for the next values.
+func (c *uniformCache) invalidate() {
+	c.generation++
+}
+
+// deleteProgram forgets the values of p, as a new program can reuse its name.
+func (c *uniformCache) deleteProgram(p program) {
+	if c.current == c.programs[p] {
+		c.current = nil
+	}
+	delete(c.programs, p)
+}
+
+// clear forgets every program, for a new context.
+func (c *uniformCache) clear() {
+	clear(c.programs)
+	c.current = nil
 }
 
 // reset resets or initializes the OpenGL state.
@@ -154,7 +231,7 @@ func (s *openGLState) reset(context *context) error {
 
 	s.lastProgram = 0
 	context.ctx.UseProgram(0)
-	clear(s.lastUniforms)
+	s.lastUniforms.clear()
 
 	if s.arrayBuffer != 0 {
 		context.ctx.DeleteBuffer(uint32(s.arrayBuffer))
@@ -193,6 +270,13 @@ func (s *openGLState) setVertices(context *context, vertices []float32, indices 
 	}
 	context.ctx.BindVertexArray(s.vertexArray)
 
+	// Unless a buffer is created at this upload, orphan it with storage sized to this upload.
+	// Otherwise a driver might copy or synchronize the whole buffer, which has the size of the largest upload so far,
+	// on every BufferSubData (#4111). Sizing it to this upload keeps BufferData cheap:
+	// Mesa pays for the whole size on every BufferData, and flushes with few vertices are common.
+	// On browsers, BufferData fills the new storage with zeros, which costs more than it saves.
+	orphan := runtime.GOOS != "js"
+
 	if size := len(vertices) * int(unsafe.Sizeof(vertices[0])); s.arrayBufferSizeInBytes < size {
 		if s.arrayBuffer != 0 {
 			context.ctx.DeleteBuffer(uint32(s.arrayBuffer))
@@ -205,6 +289,10 @@ func (s *openGLState) setVertices(context *context, vertices []float32, indices 
 
 		// Reenable the array buffer layout explicitly after resetting the array buffer.
 		theArrayBufferLayout.enable(context)
+	} else if orphan {
+		newSize := pow2(size)
+		context.ctx.BufferInit(gl.ARRAY_BUFFER, newSize, gl.DYNAMIC_DRAW)
+		s.arrayBufferSizeInBytes = newSize
 	}
 
 	if size := len(indices) * int(unsafe.Sizeof(indices[0])); s.elementArrayBufferSizeInBytes < size {
@@ -216,9 +304,13 @@ func (s *openGLState) setVertices(context *context, vertices []float32, indices 
 		// newElementArrayBuffer calls BindBuffer.
 		s.elementArrayBuffer = context.newElementArrayBuffer(newSize)
 		s.elementArrayBufferSizeInBytes = newSize
+	} else if orphan {
+		newSize := pow2(size)
+		context.ctx.BufferInit(gl.ELEMENT_ARRAY_BUFFER, newSize, gl.DYNAMIC_DRAW)
+		s.elementArrayBufferSizeInBytes = newSize
 	}
 
-	// Note that the vertices and the indices passed to BufferSubData is not under GC management in the gl package.
+	// Note that the vertices and the indices passed to BufferSubData are not under GC management in the gl package.
 	vs := unsafe.Slice((*byte)(unsafe.Pointer(&vertices[0])), len(vertices)*int(unsafe.Sizeof(vertices[0])))
 	context.ctx.BufferSubData(gl.ARRAY_BUFFER, 0, vs)
 	is := unsafe.Slice((*byte)(unsafe.Pointer(&indices[0])), len(indices)*int(unsafe.Sizeof(indices[0])))
@@ -226,7 +318,7 @@ func (s *openGLState) setVertices(context *context, vertices []float32, indices 
 }
 
 func (s *openGLState) resetLastUniforms() {
-	clear(s.lastUniforms)
+	s.lastUniforms.invalidate()
 }
 
 // areSameUint32Array returns a boolean indicating if a and b are deeply equal.
@@ -253,17 +345,14 @@ type textureVariable struct {
 	native textureNative
 }
 
-func (g *Graphics) textureVariableName(idx int) string {
-	if v, ok := g.textureVariableNameCache[idx]; ok {
-		return v
+// textureVariableNames holds the names of the sampler variables of the source images.
+var textureVariableNames = func() [graphics.ShaderSrcImageCount]string {
+	var names [graphics.ShaderSrcImageCount]string
+	for i := range names {
+		names[i] = fmt.Sprintf("T%d", i)
 	}
-	if g.textureVariableNameCache == nil {
-		g.textureVariableNameCache = map[int]string{}
-	}
-	name := fmt.Sprintf("T%d", idx)
-	g.textureVariableNameCache[idx] = name
-	return name
-}
+	return names
+}()
 
 func (g *Graphics) deleteProgram(p program) {
 	// A name of a deleted program can be reused for a new program.
@@ -271,72 +360,72 @@ func (g *Graphics) deleteProgram(p program) {
 	if g.state.lastProgram == p {
 		g.state.lastProgram = 0
 	}
+	g.state.lastUniforms.deleteProgram(p)
 	g.context.deleteProgram(p)
 }
 
-// useProgram uses the program (programTexture).
+// useProgram uses the program with the given uniforms and textures.
 func (g *Graphics) useProgram(program program, uniforms []uniformVariable, textures [graphics.ShaderSrcImageCount]textureVariable) error {
 	if g.state.lastProgram != program {
 		g.context.ctx.UseProgram(uint32(program))
 
 		g.state.lastProgram = program
-		clear(g.state.lastUniforms)
+		g.state.lastUniforms.use(program)
 		g.state.lastActiveTexture = 0
 		g.context.ctx.ActiveTexture(gl.TEXTURE0)
 		g.context.lastTexture = 0 // Make sure next bindTexture call actually does something.
 	}
 
-	for _, u := range uniforms {
+	for i, u := range uniforms {
 		if u.value == nil {
 			continue
 		}
-		if got, expected := len(u.value), u.typ.DwordCount(); got != expected {
-			// Copy a shaderir.Type value once. Do not pass u.typ directly to fmt.Errorf arguments, or
-			// the value u would be allocated on heap.
-			typ := u.typ
-			return fmt.Errorf("opengl: length of a uniform variables %s (%s) doesn't match: expected %d but %d", u.name, typ.String(), expected, got)
-		}
-
-		cached, ok := g.state.lastUniforms[u.name]
-		if ok && areSameUint32Array(cached, u.value) {
+		if g.state.lastUniforms.isSame(uniformSlot(i), u.value) {
 			continue
 		}
 		g.context.uniforms(program, u.name, u.value, u.typ)
-		if g.state.lastUniforms == nil {
-			g.state.lastUniforms = map[string][]uint32{}
-		}
-		g.state.lastUniforms[u.name] = u.value
+		g.state.lastUniforms.set(uniformSlot(i), u.value)
 	}
 
 	var idx int
 loop:
 	for i, t := range textures {
+		native := t.native
+		// A sampler for a slot without an image must not sample a texture left by an earlier draw,
+		// as the texture might be the destination (#3923). Let such samplers sample an empty texture.
 		if !t.valid {
-			continue
+			if !g.context.hasUniform(program, textureVariableNames[i]) {
+				continue
+			}
+			if g.context.emptyTexture == 0 {
+				// Creating a texture binds it to the active texture unit. Activate the unit idx first:
+				// the new texture takes it, and no texture of this draw is bound to it yet.
+				g.activateTextureUnit(idx)
+				if err := g.context.ensureEmptyTexture(); err != nil {
+					return err
+				}
+			}
+			native = g.context.emptyTexture
 		}
 
 		// If the texture is already bound, set the texture variable to point to the texture.
 		// Rebinding the same texture seems problematic (#1193).
 		for _, at := range g.activatedTextures {
-			if t.native == at.textureNative {
-				g.context.uniformInt(program, g.textureVariableName(i), at.index)
+			if native == at.textureNative {
+				g.setSampler(program, i, at.index)
 				continue loop
 			}
 		}
 
 		g.activatedTextures = append(g.activatedTextures, activatedTexture{
-			textureNative: t.native,
+			textureNative: native,
 			index:         idx,
 		})
-		g.context.uniformInt(program, g.textureVariableName(i), idx)
-		if g.state.lastActiveTexture != idx {
-			g.context.ctx.ActiveTexture(uint32(gl.TEXTURE0 + idx))
-			g.state.lastActiveTexture = idx
-			g.context.lastTexture = 0 // Make sure next bindTexture call actually does something.
-		}
+		g.setSampler(program, i, idx)
+		g.activateTextureUnit(idx)
 
 		// Apparently, a texture must be bound every time. The cache is not used here.
-		g.context.bindTexture(t.native)
+		g.context.bindTexture(native)
 
 		idx++
 	}
@@ -347,6 +436,26 @@ loop:
 	g.activatedTextures = g.activatedTextures[:0]
 
 	return nil
+}
+
+// activateTextureUnit makes the texture unit at index active.
+func (g *Graphics) activateTextureUnit(index int) {
+	if g.state.lastActiveTexture == index {
+		return
+	}
+	g.context.ctx.ActiveTexture(uint32(gl.TEXTURE0 + index))
+	g.state.lastActiveTexture = index
+	g.context.lastTexture = 0 // Make sure next bindTexture call actually does something.
+}
+
+// setSampler sets the sampler variable of the texture i to the texture unit, unless the program has it already.
+func (g *Graphics) setSampler(program program, i int, unit int) {
+	v := [...]uint32{uint32(unit)}
+	if g.state.lastUniforms.isSame(samplerSlot(i), v[:]) {
+		return
+	}
+	g.context.uniformInt(program, textureVariableNames[i], unit)
+	g.state.lastUniforms.set(samplerSlot(i), v[:])
 }
 
 func uint32sToFloat32s(s []uint32) []float32 {

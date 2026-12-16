@@ -17,6 +17,7 @@
 package ui
 
 import (
+	"errors"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -35,7 +36,7 @@ type uiBackend interface {
 	run(game Game, options *RunOptions) error
 	readInputState(inputState *InputState)
 	updateInputStateForFrame(deviceScaleFactor float64) error
-	updateIconIfNeeded() error
+	updateWindowImagesIfNeeded() error
 	IsFocused() bool
 	IsFullscreen() bool
 	SetFullscreen(fullscreen bool)
@@ -50,38 +51,18 @@ type uiBackend interface {
 	KeyName(key Key) string
 }
 
-// backendWindow is the part of Window that a backend implements.
-// The methods are called only while the game runs. The remaining part of
-// Window is answered by desktopWindow from the settings in userInterfaceImpl.
-//
-// An applyX method takes no value and applies the setting currently stored in
-// userInterfaceImpl or desktopWindow, rather than a value passed by the caller.
-// The store and this apply run as two steps, so a value-carrying apply could let
-// two concurrent setters leave the store and the window disagreeing; applying the
-// stored value instead keeps them in agreement (#3481).
+// backendWindow provides window queries and actions.
 type backendWindow interface {
 	IsDecorated() bool
-	SetDecorated(decorated bool)
 	IsVisible() bool
-	SetVisible(visible bool)
-	applyResizingMode()
-	SetMonitor(monitor *Monitor)
 	Position() (int, int)
-	SetPosition(x, y int)
 	Size() (int, int)
-	SetSize(width, height int)
-	SetSizeLimits(minw, minh, maxw, maxh int)
 	IsFloating() bool
-	SetFloating(floating bool)
 	Maximize()
 	IsMaximized() bool
 	Minimize()
 	IsMinimized() bool
-	applyTitle()
-	applyColorMode()
 	Restore()
-	applyClosingHandled()
-	SetMousePassthrough(enabled bool)
 	IsMousePassthrough() bool
 	RequestAttention()
 }
@@ -108,10 +89,11 @@ type userInterfaceImpl struct {
 	runnableOnUnfocused atomic.Bool
 	fpsMode             atomic.Int32
 	cursorShape         atomic.Int32
+	customCursorShape   windowSetting[*CustomCursorShape]
 
-	initMonitor    atomic.Pointer[Monitor]
-	initFullscreen atomic.Bool
-	initCursorMode atomic.Int32
+	requestedMonitor windowSetting[*Monitor]
+	initFullscreen   atomic.Bool
+	initCursorMode   atomic.Int32
 
 	desktopWindow desktopWindow
 
@@ -129,20 +111,33 @@ func (u *UserInterface) init() error {
 }
 
 func (u *UserInterface) Run(game Game, options *RunOptions) error {
+	if err := setVMHostThreadMode(options.SingleThread); err != nil {
+		return err
+	}
+
 	b := maybeNewVMGuestBackend(u, options)
 	vmguest.MarkGuest(b != nil)
 	if b != nil {
 		return b.run(game, options)
 	}
-	if b := maybeNewGLFWBackend(u); b != nil {
+
+	var errs []error
+	for _, newBackend := range []func(u *UserInterface) (uiBackend, error){
+		newGLFWBackend,
+		// Without a window system, prefer a DRM/KMS display driven with GBM (Mali
+		// and Mesa/panfrost-class GPUs), then fall back to a plain framebuffer
+		// device.
+		newGBMBackend,
+		newFbdevBackend,
+	} {
+		b, err := newBackend(u)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
 		return b.run(game, options)
 	}
-	// Fall back to a framebuffer device where there is no window system.
-	fb, err := maybeNewFbdevBackend(u)
-	if err != nil {
-		return fmt.Errorf("ui: no window system is available: %w", err)
-	}
-	return fb.run(game, options)
+	return fmt.Errorf("ui: no backend is available: %w", errors.Join(errs...))
 }
 
 // maybeNewVMGuestBackend returns a remote (guest) backend when a host endpoint is configured, or nil
@@ -188,12 +183,12 @@ func (u *UserInterface) runningBackend() uiBackend {
 	return *b
 }
 
-func (u *UserInterface) setInitMonitor(m *Monitor) {
-	u.initMonitor.Store(m)
+func (u *UserInterface) setRequestedMonitor(m *Monitor) bool {
+	return u.requestedMonitor.Store(m)
 }
 
-func (u *UserInterface) getInitMonitor() *Monitor {
-	return u.initMonitor.Load()
+func (u *UserInterface) getRequestedMonitor() *Monitor {
+	return u.requestedMonitor.Load()
 }
 
 func (u *UserInterface) isInitFullscreen() bool {
@@ -232,8 +227,8 @@ func (u *UserInterface) updateInputStateForFrame(deviceScaleFactor float64) erro
 	return u.runningBackend().updateInputStateForFrame(deviceScaleFactor)
 }
 
-func (u *UserInterface) updateIconIfNeeded() error {
-	return u.runningBackend().updateIconIfNeeded()
+func (u *UserInterface) updateWindowImagesIfNeeded() error {
+	return u.runningBackend().updateWindowImagesIfNeeded()
 }
 
 func (u *UserInterface) IsFocused() bool {
@@ -350,6 +345,14 @@ func (u *UserInterface) SetCursorShape(shape CursorShape) {
 	b.applyCursorShape()
 }
 
+func (u *UserInterface) SetCustomCursorShape(shape *CustomCursorShape) {
+	if u.isTerminated() || !u.customCursorShape.Store(shape) {
+		return
+	}
+
+	u.ScheduleFrame()
+}
+
 func (u *UserInterface) Window() Window {
 	if microsoftgdk.IsXbox() {
 		return &nullWindow{}
@@ -365,7 +368,7 @@ func (u *UserInterface) Monitor() *Monitor {
 		if err := u.ensureGLFWInit(); err != nil {
 			return nil
 		}
-		return u.getInitMonitor()
+		return u.getRequestedMonitor()
 	}
 	return b.Monitor()
 }

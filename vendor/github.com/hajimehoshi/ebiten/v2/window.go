@@ -15,6 +15,7 @@
 package ebiten
 
 import (
+	"fmt"
 	"image"
 	"sync/atomic"
 
@@ -34,7 +35,7 @@ const (
 	WindowResizingModeDisabled WindowResizingModeType = WindowResizingModeType(ui.WindowResizingModeDisabled)
 
 	// WindowResizingModeOnlyFullscreenEnabled indicates the mode to disallow resizing the window,
-	// but allow to make the window fullscreen by a user.
+	// but allow making the window fullscreen by a user.
 	// This works only on macOS so far.
 	// On the other platforms, this is the same as WindowResizingModeDisabled.
 	WindowResizingModeOnlyFullscreenEnabled WindowResizingModeType = WindowResizingModeType(ui.WindowResizingModeOnlyFullscreenEnabled)
@@ -44,6 +45,8 @@ const (
 )
 
 // IsWindowDecorated reports whether the window is decorated.
+//
+// IsWindowDecorated always returns false if the platform is not a desktop.
 //
 // IsWindowDecorated is concurrent-safe.
 func IsWindowDecorated() bool {
@@ -133,6 +136,9 @@ func SetWindowTitle(title string) {
 //
 // If len(iconImages) is 0, SetWindowIcon reverts the icon to the default one.
 //
+// SetWindowIcon defers reading the given images until the game loop is running. If an image is an
+// [*Image], it must not be disposed before the icon has been set.
+//
 // For desktops, see the document of glfwSetWindowIcon of GLFW 3.2:
 //
 //	This function sets the icon of the specified window.
@@ -162,7 +168,7 @@ func SetWindowIcon(iconImages []image.Image) {
 // The origin position is the upper-left corner of the current monitor.
 // The unit is device-independent pixels.
 //
-// If the main loop does not start yet, WindowPosition returns the initial window position set by
+// If the main loop has not started yet, WindowPosition returns the initial window position set by
 // [SetWindowPosition], or (0, 0) if no initial position is set.
 //
 // WindowPosition returns the original window position in fullscreen mode.
@@ -234,8 +240,16 @@ func WindowSizeLimits() (minw, minh, maxw, maxh int) {
 // SetWindowSizeLimits sets the limitation of the window size on desktops.
 // A negative value indicates the size is not limited.
 //
+// SetWindowSizeLimits panics if a non-negative minimum exceeds a non-negative maximum.
+//
 // SetWindowSizeLimits is concurrent-safe.
 func SetWindowSizeLimits(minw, minh, maxw, maxh int) {
+	if minw >= 0 && maxw >= 0 && minw > maxw {
+		panic(fmt.Sprintf("ebiten: the minimum width (%d) must not exceed the maximum width (%d)", minw, maxw))
+	}
+	if minh >= 0 && maxh >= 0 && minh > maxh {
+		panic(fmt.Sprintf("ebiten: the minimum height (%d) must not exceed the maximum height (%d)", minh, maxh))
+	}
 	ui.Get().Window().SetSizeLimits(minw, minh, maxw, maxh)
 }
 
@@ -281,7 +295,7 @@ func IsWindowMaximized() bool {
 
 // MinimizeWindow minimizes the window.
 //
-// If the main loop does not start yet, MinimizeWindow does nothing.
+// If the main loop has not started yet, MinimizeWindow does nothing.
 //
 // MinimizeWindow does nothing if the platform is not a desktop.
 //
@@ -301,13 +315,13 @@ func IsWindowMinimized() bool {
 
 // RestoreWindow restores the window from its maximized or minimized state.
 //
-// RestoreWindow panics when the window is not maximized nor minimized.
+// RestoreWindow panics on desktops if the window is neither maximized nor minimized,
+// or if the window is not resizable and is not minimized.
+//
+// RestoreWindow does nothing if the platform is not a desktop.
 //
 // RestoreWindow is concurrent-safe.
 func RestoreWindow() {
-	if !IsWindowMaximized() && !IsWindowMinimized() {
-		panic("ebiten: RestoreWindow must be called on a maximized or a minimized window")
-	}
 	ui.Get().Window().Restore()
 }
 
@@ -346,10 +360,10 @@ func IsWindowClosingHandled() bool {
 	return ui.Get().Window().IsClosingHandled()
 }
 
-// SetWindowMousePassthrough sets whether a mouse cursor passthroughs the window or not on desktops. The default state is false.
+// SetWindowMousePassthrough sets whether a mouse cursor passes through the window or not on desktops. The default state is false.
 //
 // Even if this is set true, some platforms might require a window to be undecorated
-// in order to make the mouse cursor passthrough the window.
+// in order to make the mouse cursor pass through the window.
 //
 // SetWindowMousePassthrough works only on desktops.
 // SetWindowMousePassthrough does nothing if the platform is not a desktop.
@@ -359,7 +373,7 @@ func SetWindowMousePassthrough(enabled bool) {
 	ui.Get().Window().SetMousePassthrough(enabled)
 }
 
-// IsWindowMousePassthrough reports whether a mouse cursor passthroughs the window or not on desktops.
+// IsWindowMousePassthrough reports whether a mouse cursor passes through the window or not on desktops.
 //
 // IsWindowMousePassthrough always returns false if the platform is not a desktop.
 //

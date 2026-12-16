@@ -178,8 +178,7 @@ func getWindowState(window *Window) int {
 
 // isSelectionEvent reports whether it is a selection event for the helper
 // window.
-func isSelectionEvent(display uintptr, eventPtr uintptr, pointer uintptr) uintptr {
-	event := (*_XEvent)(unsafe.Pointer(eventPtr))
+func isSelectionEvent(display uintptr, event *_XEvent, pointer uintptr) uintptr {
 	if event.xany().Window != _glfw.platformWindow.helperWindowHandle {
 		return 0
 	}
@@ -196,8 +195,7 @@ var isSelectionEventCallback uintptr
 
 // isFrameExtentsEvent reports whether it is a _NET_FRAME_EXTENTS event for
 // the window whose XID is passed as the pointer argument.
-func isFrameExtentsEvent(display uintptr, eventPtr uintptr, pointer uintptr) uintptr {
-	event := (*_XEvent)(unsafe.Pointer(eventPtr))
+func isFrameExtentsEvent(display uintptr, event *_XEvent, pointer uintptr) uintptr {
 	if event.EventType() != _PropertyNotify {
 		return 0
 	}
@@ -220,8 +218,7 @@ var selPropNewValueNotification *_XEvent
 
 // isSelPropNewValueNotify reports whether it is a property event for the
 // selection transfer awaited in selPropNewValueNotification.
-func isSelPropNewValueNotify(display uintptr, eventPtr uintptr, pointer uintptr) uintptr {
-	event := (*_XEvent)(unsafe.Pointer(eventPtr))
+func isSelPropNewValueNotify(display uintptr, event *_XEvent, pointer uintptr) uintptr {
 	if event.EventType() != _PropertyNotify {
 		return 0
 	}
@@ -331,8 +328,11 @@ func updateWindowHints(window *Window) {
 
 // updateNormalHints updates the normal hints according to the window
 // settings.
-func updateNormalHints(window *Window, width, height int) {
+func updateNormalHints(window *Window, width, height int) error {
 	hintsPtr := xAllocSizeHints()
+	if hintsPtr == 0 {
+		return fmt.Errorf("%w: x11: failed to allocate size hints", ErrOutOfMemory)
+	}
 	defer xFree(hintsPtr)
 
 	hints := (*_XSizeHints)(unsafe.Pointer(hintsPtr))
@@ -375,6 +375,7 @@ func updateNormalHints(window *Window, width, height int) {
 	xSetWMNormalHints(_glfw.platformWindow.display, window.platform.handle, hints)
 
 	updateWindowHints(window)
+	return nil
 }
 
 // updateWindowMode updates the full screen status of the window.
@@ -457,7 +458,7 @@ func updateWindowMode(window *Window) {
 // convertLatin1toUTF8 converts the specified Latin-1 string to UTF-8.
 func convertLatin1toUTF8(source string) string {
 	codepoints := make([]rune, len(source))
-	for i := 0; i < len(source); i++ {
+	for i := range len(source) {
 		codepoints[i] = rune(source[i])
 	}
 	return string(codepoints)
@@ -509,25 +510,398 @@ func enableRawMouseMotion(window *Window) {
 	mask := make([]byte, xiMaskLen(_XI_RawMotion))
 	xiSetMask(mask, _XI_RawMotion)
 
+	var pinner runtime.Pinner
+	pinner.Pin(&mask[0])
+	defer pinner.Unpin()
+
 	em := _XIEventMask{
 		Deviceid: _XIAllMasterDevices,
 		MaskLen:  int32(len(mask)),
-		Mask:     uintptr(unsafe.Pointer(&mask[0])),
+		Mask:     &mask[0],
 	}
 	_glfw.platformWindow.xi.SelectEvents(_glfw.platformWindow.display, _glfw.platformWindow.root, &em, 1)
-	runtime.KeepAlive(mask)
 }
 
 func disableRawMouseMotion(window *Window) {
+	// Raw motion also carries the scroll deltas; it stays selected while they are in use.
+	if _glfw.platformWindow.xi.scrollAvailable {
+		return
+	}
+
 	mask := make([]byte, 1)
+
+	var pinner runtime.Pinner
+	pinner.Pin(&mask[0])
+	defer pinner.Unpin()
 
 	em := _XIEventMask{
 		Deviceid: _XIAllMasterDevices,
 		MaskLen:  int32(len(mask)),
-		Mask:     uintptr(unsafe.Pointer(&mask[0])),
+		Mask:     &mask[0],
 	}
 	_glfw.platformWindow.xi.SelectEvents(_glfw.platformWindow.display, _glfw.platformWindow.root, &em, 1)
-	runtime.KeepAlive(mask)
+}
+
+// xiScrollAxis is one scroll axis of an input device. A raw motion event's delta on the axis, divided
+// by the increment, is the scroll amount in wheel notches.
+type xiScrollAxis struct {
+	number     int32
+	scrollType int32
+	increment  float64
+}
+
+// selectXIEvents routes the window's pointer button and motion events through XInput2, and selects
+// raw motion, whose scroll axis deltas are the scrolling amounts: they are reported as posted by the
+// device, so scrolling needs no counter baseline. The device motion event of the same input report
+// decides the window they scroll. With XI 2.4, it also selects the window's touchpad pinch gestures.
+func selectXIEvents(window *Window) {
+	if !_glfw.platformWindow.xi.scrollAvailable {
+		return
+	}
+
+	enableRawMouseMotion(window)
+
+	pointerMask := make([]byte, xiMaskLen(_XI_GesturePinchEnd))
+	xiSetMask(pointerMask, _XI_ButtonPress)
+	xiSetMask(pointerMask, _XI_ButtonRelease)
+	xiSetMask(pointerMask, _XI_Motion)
+	if _glfw.platformWindow.xi.gestureAvailable {
+		xiSetMask(pointerMask, _XI_GesturePinchBegin)
+		xiSetMask(pointerMask, _XI_GesturePinchUpdate)
+		xiSetMask(pointerMask, _XI_GesturePinchEnd)
+	}
+
+	deviceMask := make([]byte, xiMaskLen(_XI_DeviceChanged))
+	xiSetMask(deviceMask, _XI_DeviceChanged)
+
+	var pinner runtime.Pinner
+	pinner.Pin(&pointerMask[0])
+	pinner.Pin(&deviceMask[0])
+	defer pinner.Unpin()
+
+	em := []_XIEventMask{
+		{
+			Deviceid: _XIAllMasterDevices,
+			MaskLen:  int32(len(pointerMask)),
+			Mask:     &pointerMask[0],
+		},
+		{
+			Deviceid: _XIAllDevices,
+			MaskLen:  int32(len(deviceMask)),
+			Mask:     &deviceMask[0],
+		},
+	}
+	_glfw.platformWindow.xi.SelectEvents(_glfw.platformWindow.display, window.platform.handle, &em[0], int32(len(em)))
+}
+
+// xiPinch turns the scales of a pinch gesture into the changes between consecutive events. XInput
+// reports the scale relative to the beginning of the gesture, as libinput does: the distance between
+// the fingers divided by the distance when the gesture began.
+type xiPinch struct {
+	// scale is the scale of the previous event of the gesture in progress.
+	scale float64
+}
+
+// delta returns the change of the scale an event of a pinch gesture asks for: the scale is to be
+// multiplied by 1 + the returned value.
+func (p *xiPinch) delta(evtype int32, scale float64) float64 {
+	switch evtype {
+	case _XI_GesturePinchBegin:
+		p.scale = 1
+		return 0
+	case _XI_GesturePinchEnd:
+		// The end event repeats the scale of the last update (libinput's contract), so it adds
+		// nothing. A cancelled gesture also ends here: what it scaled is not undone.
+		p.scale = 1
+		return 0
+	}
+	prev := p.scale
+	if !(scale > 0) || !(prev > 0) {
+		// A broken value, including NaN, would spoil every later delta of the gesture.
+		return 0
+	}
+	p.scale = scale
+	return scale/prev - 1
+}
+
+// xiRotation returns the angle an event of a pinch gesture turns by, in radians. XInput reports the angle
+// since the previous event in degrees, clockwise, as libinput does. Only update events turn.
+func xiRotation(evtype int32, deltaAngle float64) float64 {
+	if evtype != _XI_GesturePinchUpdate || math.IsNaN(deltaAngle) || math.IsInf(deltaAngle, 0) {
+		return 0
+	}
+	return deltaAngle * math.Pi / 180
+}
+
+// xiGesturePinchEvent reports a touchpad pinch gesture, with its rotation, to the window it happens on.
+func xiGesturePinchEvent(e *_XIGesturePinchEvent) {
+	delta := _glfw.platformWindow.xi.pinch.delta(e.Evtype, e.Scale)
+	angle := xiRotation(e.Evtype, e.DeltaAngle)
+	if delta == 0 && angle == 0 {
+		return
+	}
+	window := _glfw.platformWindow.windowsByXID[e.Event]
+	if window == nil {
+		return
+	}
+	if delta != 0 {
+		window.inputPinch(delta)
+	}
+	if angle != 0 {
+		window.inputRotate(angle)
+	}
+}
+
+// xiScrollAxesFromClasses reads the scroll axes out of a device class list (from XIQueryDevice or an
+// XIDeviceChanged event) into dst, keyed by the source device ID the classes belong to.
+func xiScrollAxesFromClasses(numClasses int32, classes uintptr, dst map[int32][]xiScrollAxis) {
+	if numClasses <= 0 || classes == 0 {
+		return
+	}
+
+	ptrs := unsafe.Slice((*uintptr)(unsafe.Pointer(classes)), numClasses)
+
+	axesBySource := map[int32][]xiScrollAxis{}
+	for _, p := range ptrs {
+		if (*_XIAnyClassInfo)(unsafe.Pointer(p)).Type != _XIScrollClass {
+			continue
+		}
+		c := (*_XIScrollClassInfo)(unsafe.Pointer(p))
+		axesBySource[c.Sourceid] = append(axesBySource[c.Sourceid], xiScrollAxis{
+			number:     c.Number,
+			scrollType: c.ScrollType,
+			increment:  c.Increment,
+		})
+	}
+	for sourceid, axes := range axesBySource {
+		dst[sourceid] = axes
+	}
+}
+
+// refreshXIScrollAxes rebuilds the scroll axes of all input devices.
+func refreshXIScrollAxes() {
+	xi := &_glfw.platformWindow.xi
+
+	var n int32
+	grabErrorHandlerX11()
+	infos := xi.QueryDevice(_glfw.platformWindow.display, _XIAllDevices, &n)
+	releaseErrorHandlerX11()
+	if infos == 0 {
+		return
+	}
+
+	m := map[int32][]xiScrollAxis{}
+	for _, info := range unsafe.Slice((*_XIDeviceInfo)(unsafe.Pointer(infos)), n) {
+		xiScrollAxesFromClasses(info.NumClasses, info.Classes, m)
+	}
+	xi.FreeDeviceInfo(infos)
+	xi.scrollAxes = m
+}
+
+// refreshXIScrollAxesForDevice rebuilds the scroll axes of the device identified by deviceid,
+// returning its axes (nil when the device is gone or has none).
+func refreshXIScrollAxesForDevice(deviceid int32) []xiScrollAxis {
+	xi := &_glfw.platformWindow.xi
+
+	var n int32
+	grabErrorHandlerX11()
+	infos := xi.QueryDevice(_glfw.platformWindow.display, deviceid, &n)
+	releaseErrorHandlerX11()
+	if infos == 0 {
+		xi.scrollAxes[deviceid] = nil
+		return nil
+	}
+
+	for _, info := range unsafe.Slice((*_XIDeviceInfo)(unsafe.Pointer(infos)), n) {
+		xiScrollAxesFromClasses(info.NumClasses, info.Classes, xi.scrollAxes)
+	}
+	xi.FreeDeviceInfo(infos)
+
+	// Record a device without scroll axes too, so its motion events don't re-query it.
+	if _, ok := xi.scrollAxes[deviceid]; !ok {
+		xi.scrollAxes[deviceid] = nil
+	}
+	return xi.scrollAxes[deviceid]
+}
+
+// xiScrollAxisOffset converts a raw motion delta on the scroll axis numbered number to scroll offsets
+// in notches.
+func xiScrollAxisOffset(axes []xiScrollAxis, number int32, delta float64) (xoff, yoff float64) {
+	for _, axis := range axes {
+		if axis.number != number || axis.increment == 0 {
+			continue
+		}
+		ticks := delta / axis.increment
+		// A positive delta scrolls down or right, which emulates Button5 or Button7, reported as a
+		// negative offset.
+		switch axis.scrollType {
+		case _XIScrollTypeVertical:
+			return 0, -ticks
+		case _XIScrollTypeHorizontal:
+			return -ticks, 0
+		}
+		return 0, 0
+	}
+	return 0, 0
+}
+
+// xiPendingScroll is the scroll offsets of a device's latest raw motion event, in notches, with the
+// event's time.
+type xiPendingScroll struct {
+	time _Time
+	xoff float64
+	yoff float64
+}
+
+// xiRecordPendingScroll records the scroll offsets of a device's raw motion event, replacing the
+// offsets of the device's previous one.
+func xiRecordPendingScroll(pending map[int32]xiPendingScroll, sourceid int32, time _Time, xoff, yoff float64) {
+	pending[sourceid] = xiPendingScroll{time: time, xoff: xoff, yoff: yoff}
+}
+
+// xiTakePendingScroll returns and clears the scroll offsets recorded for the device's raw motion
+// event of the input report at time.
+//
+// The pairing relies on event order: the server generates the raw motion event of an input report
+// before the report's device motion event, so the entry a device motion event finds is the one of
+// its own report, or of a later report whose device motion event was delivered elsewhere. The
+// timestamps alone do not identify a report; matching them rejects only an entry left by a raw
+// motion event whose device motion event never arrived.
+func xiTakePendingScroll(pending map[int32]xiPendingScroll, sourceid int32, time _Time) (xoff, yoff float64) {
+	p, ok := pending[sourceid]
+	if !ok {
+		return 0, 0
+	}
+	delete(pending, sourceid)
+	if p.time != time {
+		return 0, 0
+	}
+	return p.xoff, p.yoff
+}
+
+// xiRawMotionScroll records the scroll offsets of a raw motion event for the device motion event of
+// the same input report, whose window delivery decides which window they scroll.
+func xiRawMotionScroll(re *_XIRawEvent) {
+	xi := &_glfw.platformWindow.xi
+	if !xi.scrollAvailable {
+		return
+	}
+
+	axes, ok := xi.scrollAxes[re.Sourceid]
+	if !ok {
+		axes = refreshXIScrollAxesForDevice(re.Sourceid)
+	}
+	if len(axes) == 0 {
+		return
+	}
+
+	var xoff, yoff float64
+	// The server emulates a motion, flagged as such, from a legacy scroll button press that it
+	// delivers as well; that press carries the scroll.
+	if re.Flags&_XIPointerEmulated == 0 && re.Valuators.MaskLen > 0 {
+		mask := unsafe.Slice((*byte)(unsafe.Pointer(re.Valuators.Mask)), re.Valuators.MaskLen)
+		values := re.RawValues
+		for i := range int(re.Valuators.MaskLen) * 8 {
+			if !xiMaskIsSet(mask, i) {
+				continue
+			}
+			delta := *(*float64)(unsafe.Pointer(values))
+			values += unsafe.Sizeof(float64(0))
+
+			dx, dy := xiScrollAxisOffset(axes, int32(i), delta)
+			xoff += dx
+			yoff += dy
+		}
+	}
+	xiRecordPendingScroll(xi.pendingScroll, re.Sourceid, re.Time, xoff, yoff)
+}
+
+// xiMotionEvent handles an XI_Motion event: the scrolling of the input report, recorded from its raw
+// motion event, then the cursor position in the same way as the core MotionNotify handler.
+func xiMotionEvent(e *_XIDeviceEvent) {
+	window := _glfw.platformWindow.windowsByXID[e.Event]
+	if window == nil {
+		return
+	}
+
+	if xi := &_glfw.platformWindow.xi; xi.scrollAvailable {
+		if xoff, yoff := xiTakePendingScroll(xi.pendingScroll, e.Sourceid, e.Time); xoff != 0 || yoff != 0 {
+			window.inputScroll(xoff, yoff, xoff, yoff, ScrollUnitNotch)
+		}
+	}
+
+	x := int(e.EventX)
+	y := int(e.EventY)
+
+	if x != window.platform.warpCursorPosX ||
+		y != window.platform.warpCursorPosY {
+		// The cursor was moved by something other than GLFW
+
+		if window.cursorMode == CursorDisabled {
+			if _glfw.platformWindow.disabledCursorWindow != window {
+				return
+			}
+			if window.rawMouseMotion {
+				return
+			}
+
+			dx := x - window.platform.lastCursorPosX
+			dy := y - window.platform.lastCursorPosY
+
+			window.inputCursorPos(window.virtualCursorPosX+float64(dx),
+				window.virtualCursorPosY+float64(dy))
+		} else {
+			window.inputCursorPos(float64(x), float64(y))
+		}
+	}
+
+	window.platform.lastCursorPosX = x
+	window.platform.lastCursorPosY = y
+}
+
+// xiButtonEvent handles an XI_ButtonPress or XI_ButtonRelease event in the same way as the core
+// ButtonPress and ButtonRelease handlers.
+func xiButtonEvent(e *_XIDeviceEvent, action Action) {
+	window := _glfw.platformWindow.windowsByXID[e.Event]
+	if window == nil {
+		return
+	}
+
+	mods := translateState(uint32(e.Mods.Effective))
+	button := int(e.Detail)
+
+	switch {
+	case button >= _Button4 && button <= _Button7:
+		if action != Press {
+			return
+		}
+		// A scroll from a device with scroll axes arrives through the motion valuators; the legacy
+		// button press the server emulates alongside it must not be counted again.
+		if e.Flags&_XIPointerEmulated != 0 {
+			return
+		}
+		switch button {
+		case _Button4:
+			window.inputScroll(0, 1, 0, 1, ScrollUnitNotch)
+		case _Button5:
+			window.inputScroll(0, -1, 0, -1, ScrollUnitNotch)
+		case _Button6:
+			window.inputScroll(1, 0, 1, 0, ScrollUnitNotch)
+		case _Button7:
+			window.inputScroll(-1, 0, -1, 0, ScrollUnitNotch)
+		}
+	case button == _Button1:
+		window.inputMouseClick(MouseButtonLeft, action, mods)
+	case button == _Button2:
+		window.inputMouseClick(MouseButtonMiddle, action, mods)
+	case button == _Button3:
+		window.inputMouseClick(MouseButtonRight, action, mods)
+	default:
+		// Additional buttons after 7 are treated as regular buttons
+		// The gap left by the scroll input above is filled by
+		// subtracting 4
+		window.inputMouseClick(MouseButton(button-_Button1-4), action, mods)
+	}
 }
 
 // disableCursor applies disabled cursor mode to a focused window.
@@ -577,6 +951,10 @@ func createNativeWindow(window *Window, wndconfig *wndconfig, visual uintptr, de
 		height = int(float32(height) * _glfw.platformWindow.contentScaleY)
 	}
 
+	// X11 requires nonzero dimensions.
+	width = max(1, width)
+	height = max(1, height)
+
 	// Create a colormap based on the visual used by the current context
 	window.platform.colormap = xCreateColormap(_glfw.platformWindow.display,
 		_glfw.platformWindow.root,
@@ -606,13 +984,15 @@ func createNativeWindow(window *Window, wndconfig *wndconfig, visual uintptr, de
 		_CWBorderPixel|_CWColormap|_CWEventMask,
 		&wa)
 
-	releaseErrorHandlerX11()
+	errorCode := releaseErrorHandlerX11()
 
 	if window.platform.handle == 0 {
-		return inputErrorX11(PlatformError, "X11: Failed to create window")
+		return inputErrorX11(ErrPlatform, "X11: Failed to create window", errorCode)
 	}
 
 	_glfw.platformWindow.windowsByXID[window.platform.handle] = window
+
+	selectXIEvents(window)
 
 	if !wndconfig.decorated {
 		if err := window.platformSetWindowDecorated(false); err != nil {
@@ -701,7 +1081,7 @@ func createNativeWindow(window *Window, wndconfig *wndconfig, visual uintptr, de
 	{
 		hintsPtr := xAllocWMHints()
 		if hintsPtr == 0 {
-			return fmt.Errorf("glfw: x11: failed to allocate WM hints: %w", OutOfMemory)
+			return fmt.Errorf("%w: x11: failed to allocate WM hints", ErrOutOfMemory)
 		}
 		hints := (*_XWMHints)(unsafe.Pointer(hintsPtr))
 
@@ -716,7 +1096,7 @@ func createNativeWindow(window *Window, wndconfig *wndconfig, visual uintptr, de
 	{
 		hintsPtr := xAllocSizeHints()
 		if hintsPtr == 0 {
-			return fmt.Errorf("glfw: x11: failed to allocate size hints: %w", OutOfMemory)
+			return fmt.Errorf("%w: x11: failed to allocate size hints", ErrOutOfMemory)
 		}
 		hints := (*_XSizeHints)(unsafe.Pointer(hintsPtr))
 
@@ -759,16 +1139,7 @@ func createNativeWindow(window *Window, wndconfig *wndconfig, visual uintptr, de
 			}
 		}
 
-		nameBytes := append([]byte(name), 0)
-		classBytes := append([]byte(class), 0)
-		hint := _XClassHint{
-			ResName:  uintptr(unsafe.Pointer(&nameBytes[0])),
-			ResClass: uintptr(unsafe.Pointer(&classBytes[0])),
-		}
-
-		xSetClassHint(_glfw.platformWindow.display, window.platform.handle, &hint)
-		runtime.KeepAlive(nameBytes)
-		runtime.KeepAlive(classBytes)
+		setClassHint(window, name, class)
 	}
 
 	// Announce support for Xdnd (drag and drop)
@@ -802,6 +1173,23 @@ func createNativeWindow(window *Window, wndconfig *wndconfig, visual uintptr, de
 	}
 
 	return nil
+}
+
+// setClassHint sets the window's WM_CLASS property.
+func setClassHint(window *Window, name, class string) {
+	nameBytes := append([]byte(name), 0)
+	classBytes := append([]byte(class), 0)
+
+	var pinner runtime.Pinner
+	pinner.Pin(&nameBytes[0])
+	pinner.Pin(&classBytes[0])
+	defer pinner.Unpin()
+
+	hint := _XClassHint{
+		ResName:  &nameBytes[0],
+		ResClass: &classBytes[0],
+	}
+	xSetClassHint(_glfw.platformWindow.display, window.platform.handle, &hint)
 }
 
 // writeTargetToProperty writes the selection string in the format of the
@@ -1074,14 +1462,14 @@ func getSelectionString(selection _Atom) (string, error) {
 	}
 
 	if !found {
-		return "", fmt.Errorf("glfw: x11: failed to convert selection to string: %w", FormatUnavailable)
+		return "", fmt.Errorf("%w: x11: failed to convert selection to string", ErrFormatUnavailable)
 	}
 
 	return *selectionString, nil
 }
 
 // acquireMonitor makes the window and its video mode active on its monitor.
-func acquireMonitor(window *Window) error {
+func acquireMonitor(window *Window) (err error) {
 	if _glfw.platformWindow.saver.count == 0 {
 		// Remember old screen saver settings
 		xGetScreenSaver(_glfw.platformWindow.display,
@@ -1096,6 +1484,11 @@ func acquireMonitor(window *Window) error {
 
 	if window.monitor.window == nil {
 		_glfw.platformWindow.saver.count++
+		defer func() {
+			if err != nil {
+				releaseScreenSaver()
+			}
+		}()
 	}
 
 	if err := setVideoModeX11(window.monitor, &window.videoMode); err != nil {
@@ -1105,7 +1498,10 @@ func acquireMonitor(window *Window) error {
 	if window.platform.overrideRedirect {
 		// Manually position the window over its monitor
 		xpos, ypos, _ := window.monitor.platformGetMonitorPos()
-		mode := window.monitor.platformGetVideoMode()
+		mode, err := window.monitor.platformGetVideoMode()
+		if err != nil {
+			return err
+		}
 
 		xMoveResizeWindow(_glfw.platformWindow.display, window.platform.handle,
 			int32(xpos), int32(ypos), uint32(mode.Width), uint32(mode.Height))
@@ -1124,6 +1520,10 @@ func releaseMonitor(window *Window) {
 	window.monitor.inputMonitorWindow(nil)
 	restoreVideoModeX11(window.monitor)
 
+	releaseScreenSaver()
+}
+
+func releaseScreenSaver() {
 	_glfw.platformWindow.saver.count--
 
 	if _glfw.platformWindow.saver.count == 0 {
@@ -1164,7 +1564,9 @@ func processEvent(event *_XEvent) error {
 				_glfw.platformWindow.xkb.group = uint32(event.xkbState().Group)
 			}
 		case _XkbMapNotify:
-			createKeyTables()
+			if err := createKeyTables(); err != nil {
+				return err
+			}
 		}
 
 		return nil
@@ -1172,31 +1574,53 @@ func processEvent(event *_XEvent) error {
 
 	if event.EventType() == _GenericEvent {
 		if _glfw.platformWindow.xi.available {
-			window := _glfw.platformWindow.disabledCursorWindow
 			cookie := event.xcookie()
 
-			if window != nil &&
-				window.rawMouseMotion &&
-				cookie.Extension == _glfw.platformWindow.xi.majorOpcode &&
-				xGetEventData(_glfw.platformWindow.display, cookie) &&
-				cookie.Evtype == _XI_RawMotion {
-				re := (*_XIRawEvent)(unsafe.Pointer(cookie.Data))
-				if re.Valuators.MaskLen != 0 {
-					mask := unsafe.Slice((*byte)(unsafe.Pointer(re.Valuators.Mask)), re.Valuators.MaskLen)
-					values := re.RawValues
-					xpos := window.virtualCursorPosX
-					ypos := window.virtualCursorPosY
+			if cookie.Extension == _glfw.platformWindow.xi.majorOpcode &&
+				xGetEventData(_glfw.platformWindow.display, cookie) {
+				switch cookie.Evtype {
+				case _XI_RawMotion:
+					re := (*_XIRawEvent)(unsafe.Pointer(cookie.Data))
+					xiRawMotionScroll(re)
+					window := _glfw.platformWindow.disabledCursorWindow
+					if window != nil && window.rawMouseMotion {
+						if re.Valuators.MaskLen != 0 {
+							mask := unsafe.Slice((*byte)(unsafe.Pointer(re.Valuators.Mask)), re.Valuators.MaskLen)
+							values := re.RawValues
+							xpos := window.virtualCursorPosX
+							ypos := window.virtualCursorPosY
 
-					if xiMaskIsSet(mask, 0) {
-						xpos += *(*float64)(unsafe.Pointer(values))
-						values += unsafe.Sizeof(float64(0))
+							if xiMaskIsSet(mask, 0) {
+								xpos += *(*float64)(unsafe.Pointer(values))
+								values += unsafe.Sizeof(float64(0))
+							}
+
+							if xiMaskIsSet(mask, 1) {
+								ypos += *(*float64)(unsafe.Pointer(values))
+							}
+
+							window.inputCursorPos(xpos, ypos)
+						}
 					}
 
-					if xiMaskIsSet(mask, 1) {
-						ypos += *(*float64)(unsafe.Pointer(values))
-					}
+				case _XI_Motion:
+					xiMotionEvent((*_XIDeviceEvent)(unsafe.Pointer(cookie.Data)))
 
-					window.inputCursorPos(xpos, ypos)
+				case _XI_ButtonPress:
+					xiButtonEvent((*_XIDeviceEvent)(unsafe.Pointer(cookie.Data)), Press)
+
+				case _XI_ButtonRelease:
+					xiButtonEvent((*_XIDeviceEvent)(unsafe.Pointer(cookie.Data)), Release)
+
+				case _XI_GesturePinchBegin, _XI_GesturePinchUpdate, _XI_GesturePinchEnd:
+					xiGesturePinchEvent((*_XIGesturePinchEvent)(unsafe.Pointer(cookie.Data)))
+
+				case _XI_DeviceChanged:
+					// The event carries the changed device's new classes; rebuild its scroll axes
+					// from them.
+					e := (*_XIDeviceChangedEvent)(unsafe.Pointer(cookie.Data))
+					_glfw.platformWindow.xi.scrollAxes[e.Sourceid] = nil
+					xiScrollAxesFromClasses(e.NumClasses, e.Classes, _glfw.platformWindow.xi.scrollAxes)
 				}
 			}
 
@@ -1346,13 +1770,13 @@ func processEvent(event *_XEvent) error {
 
 		// Modern X provides scroll events as mouse button presses
 		case _Button4:
-			window.inputScroll(0, 1)
+			window.inputScroll(0, 1, 0, 1, ScrollUnitNotch)
 		case _Button5:
-			window.inputScroll(0, -1)
+			window.inputScroll(0, -1, 0, -1, ScrollUnitNotch)
 		case _Button6:
-			window.inputScroll(1, 0)
+			window.inputScroll(1, 0, 1, 0, ScrollUnitNotch)
 		case _Button7:
-			window.inputScroll(-1, 0)
+			window.inputScroll(-1, 0, -1, 0, ScrollUnitNotch)
 
 		default:
 			// Additional buttons after 7 are treated as regular buttons
@@ -1466,8 +1890,7 @@ func processEvent(event *_XEvent) error {
 				&xpos, &ypos,
 				&dummy)
 
-			releaseErrorHandlerX11()
-			if _glfw.platformWindow.errorCode == _BadWindow {
+			if releaseErrorHandlerX11() == _BadWindow {
 				return nil
 			}
 		}
@@ -1692,7 +2115,7 @@ func processEvent(event *_XEvent) error {
 			}
 		}
 
-		if window.platform.ic != 0 {
+		if window.platform.ic != 0 && !window.platform.inputMethodDisabled {
 			xSetICFocus(window.platform.ic)
 		}
 
@@ -1872,7 +2295,7 @@ func (w *Window) platformCreateWindow(wndconfig *wndconfig, ctxconfig *ctxconfig
 				return err
 			}
 		case OSMesaContextAPI:
-			return fmt.Errorf("glfw: x11: OSMesa is not supported: %w", APIUnavailable)
+			return fmt.Errorf("%w: x11: OSMesa is not supported", ErrAPIUnavailable)
 		}
 	}
 
@@ -1973,7 +2396,9 @@ func (w *Window) platformDestroyWindow() error {
 	}
 
 	if w.platform.ic != 0 {
-		xDestroyIC(w.platform.ic)
+		callInputMethod(func() {
+			xDestroyIC(w.platform.ic)
+		})
 		w.platform.ic = 0
 	}
 
@@ -2039,7 +2464,7 @@ func (w *Window) platformSetWindowIcon(images []*Image) error {
 		for _, image := range images {
 			icon = append(icon, _Culong(image.Width), _Culong(image.Height))
 
-			for j := 0; j < image.Width*image.Height; j++ {
+			for j := range image.Width * image.Height {
 				icon = append(icon,
 					_Culong(image.Pixels[j*4+0])<<16|
 						_Culong(image.Pixels[j*4+1])<<8|
@@ -2084,6 +2509,9 @@ func (w *Window) platformSetWindowPos(xpos, ypos int) error {
 	if !w.platformWindowVisible() {
 		var supplied _Clong
 		hintsPtr := xAllocSizeHints()
+		if hintsPtr == 0 {
+			return fmt.Errorf("%w: x11: failed to allocate size hints", ErrOutOfMemory)
+		}
 		hints := (*_XSizeHints)(unsafe.Pointer(hintsPtr))
 
 		if xGetWMNormalHints(_glfw.platformWindow.display, w.platform.handle, hints, &supplied) != 0 {
@@ -2110,6 +2538,10 @@ func (w *Window) platformGetWindowSize() (width, height int, err error) {
 }
 
 func (w *Window) platformSetWindowSize(width, height int) error {
+	// X11 requires nonzero dimensions.
+	width = max(1, width)
+	height = max(1, height)
+
 	if w.monitor != nil {
 		if w.monitor.window == w {
 			if err := acquireMonitor(w); err != nil {
@@ -2118,7 +2550,9 @@ func (w *Window) platformSetWindowSize(width, height int) error {
 		}
 	} else {
 		if !w.resizable {
-			updateNormalHints(w, width, height)
+			if err := updateNormalHints(w, width, height); err != nil {
+				return err
+			}
 		}
 
 		xResizeWindow(_glfw.platformWindow.display, w.platform.handle, uint32(width), uint32(height))
@@ -2133,7 +2567,9 @@ func (w *Window) platformSetWindowSizeLimits(minwidth, minheight, maxwidth, maxh
 	if err != nil {
 		return err
 	}
-	updateNormalHints(w, width, height)
+	if err := updateNormalHints(w, width, height); err != nil {
+		return err
+	}
 	xFlush(_glfw.platformWindow.display)
 	return nil
 }
@@ -2143,7 +2579,9 @@ func (w *Window) platformSetWindowAspectRatio(numer, denom int) error {
 	if err != nil {
 		return err
 	}
-	updateNormalHints(w, width, height)
+	if err := updateNormalHints(w, width, height); err != nil {
+		return err
+	}
 	xFlush(_glfw.platformWindow.display)
 	return nil
 }
@@ -2182,7 +2620,7 @@ func (w *Window) platformGetWindowFrameSize() (left, top, right, bottom int, err
 			isFrameExtentsEventCallback,
 			uintptr(w.platform.handle)) {
 			if !waitForX11Event(&timeout) {
-				return 0, 0, 0, 0, fmt.Errorf("glfw: x11: the window manager has a broken _NET_REQUEST_FRAME_EXTENTS implementation; please report this issue: %w", PlatformError)
+				return 0, 0, 0, 0, fmt.Errorf("%w: x11: the window manager has a broken _NET_REQUEST_FRAME_EXTENTS implementation; please report this issue", ErrPlatform)
 			}
 		}
 	}
@@ -2305,9 +2743,56 @@ func (w *Window) platformMaximizeWindow() error {
 	return nil
 }
 
+func (w *Window) platformMaximizeSupported() bool {
+	// Maximizing goes through _NET_WM_STATE, so it requires a window manager
+	// that advertises the maximized state atoms
+	return _glfw.platformWindow.NET_WM_STATE != 0 &&
+		_glfw.platformWindow.NET_WM_STATE_MAXIMIZED_VERT != 0 &&
+		_glfw.platformWindow.NET_WM_STATE_MAXIMIZED_HORZ != 0
+}
+
+func (w *Window) platformIconifySupported() bool {
+	// Override-redirect windows cannot be iconified or restored, as those
+	// tasks are performed by the window manager
+	return !w.platform.overrideRedirect
+}
+
+func (w *Window) platformRestoreSupported() bool {
+	return !w.platform.overrideRedirect
+}
+
 func (w *Window) platformShowWindow() {
 	if w.platformWindowVisible() {
 		return
+	}
+
+	if w.floating && _glfw.platformWindow.NET_WM_STATE != 0 && _glfw.platformWindow.NET_WM_STATE_ABOVE != 0 {
+		var statesPtr uintptr
+		count := getWindowPropertyX11(w.platform.handle,
+			_glfw.platformWindow.NET_WM_STATE,
+			_XA_ATOM,
+			&statesPtr)
+
+		// The window manager may remove the state property when hiding the window.
+		var states []_Atom
+		if statesPtr != 0 {
+			defer xFree(statesPtr)
+			states = unsafe.Slice((*_Atom)(unsafe.Pointer(statesPtr)), int(count))
+		}
+
+		var i int
+		for ; i < len(states); i++ {
+			if states[i] == _glfw.platformWindow.NET_WM_STATE_ABOVE {
+				break
+			}
+		}
+
+		if i == len(states) {
+			xChangePropertyGeneric(_glfw.platformWindow.display, w.platform.handle,
+				_glfw.platformWindow.NET_WM_STATE, _XA_ATOM,
+				_PropModeAppend,
+				[]_Atom{_glfw.platformWindow.NET_WM_STATE_ABOVE})
+		}
 	}
 
 	xMapWindow(_glfw.platformWindow.display, w.platform.handle)
@@ -2353,7 +2838,9 @@ func (w *Window) platformSetWindowMonitor(monitor *Monitor, xpos, ypos, width, h
 			}
 		} else {
 			if !w.resizable {
-				updateNormalHints(w, width, height)
+				if err := updateNormalHints(w, width, height); err != nil {
+					return err
+				}
 			}
 
 			xMoveResizeWindow(_glfw.platformWindow.display, w.platform.handle,
@@ -2375,7 +2862,9 @@ func (w *Window) platformSetWindowMonitor(monitor *Monitor, xpos, ypos, width, h
 	}
 
 	w.inputWindowMonitor(monitor)
-	updateNormalHints(w, width, height)
+	if err := updateNormalHints(w, width, height); err != nil {
+		return err
+	}
 
 	if w.monitor != nil {
 		if !w.platformWindowVisible() {
@@ -2458,9 +2947,7 @@ func (w *Window) platformWindowHovered() (bool, error) {
 			&root, &child, &rootX, &rootY,
 			&childX, &childY, &mask)
 
-		releaseErrorHandlerX11()
-
-		if _glfw.platformWindow.errorCode == _BadWindow {
+		if releaseErrorHandlerX11() == _BadWindow {
 			window = _glfw.platformWindow.root
 		} else if !result {
 			return false, nil
@@ -2487,8 +2974,7 @@ func (w *Window) platformSetWindowResizable(enabled bool) error {
 	if err != nil {
 		return err
 	}
-	updateNormalHints(w, width, height)
-	return nil
+	return updateNormalHints(w, width, height)
 }
 
 func (w *Window) platformSetWindowDecorated(enabled bool) error {
@@ -2512,14 +2998,18 @@ func (w *Window) platformSetWindowFloating(enabled bool) error {
 			int(_glfw.platformWindow.NET_WM_STATE_ABOVE),
 			0, 1, 0)
 	} else {
+		// The above state is added when the window is shown.
+		if enabled {
+			return nil
+		}
+
 		var statesPtr uintptr
 		count := getWindowPropertyX11(w.platform.handle,
 			_glfw.platformWindow.NET_WM_STATE,
 			_XA_ATOM,
 			&statesPtr)
 
-		// NOTE: We don't check for failure as this property may not exist yet
-		//       and that's fine (and we'll create it implicitly with append)
+		// The state property may be absent on a hidden window.
 
 		var states []_Atom
 		if statesPtr != 0 {
@@ -2527,21 +3017,7 @@ func (w *Window) platformSetWindowFloating(enabled bool) error {
 			states = unsafe.Slice((*_Atom)(unsafe.Pointer(statesPtr)), int(count))
 		}
 
-		if enabled {
-			var i int
-			for ; i < len(states); i++ {
-				if states[i] == _glfw.platformWindow.NET_WM_STATE_ABOVE {
-					break
-				}
-			}
-
-			if i == len(states) {
-				xChangePropertyGeneric(_glfw.platformWindow.display, w.platform.handle,
-					_glfw.platformWindow.NET_WM_STATE, _XA_ATOM,
-					_PropModeAppend,
-					[]_Atom{_glfw.platformWindow.NET_WM_STATE_ABOVE})
-			}
-		} else if states != nil {
+		if states != nil {
 			var i int
 			for ; i < len(states); i++ {
 				if states[i] == _glfw.platformWindow.NET_WM_STATE_ABOVE {
@@ -2571,6 +3047,9 @@ func (w *Window) platformSetWindowMousePassthrough(enabled bool) error {
 
 	if enabled {
 		region := xCreateRegion()
+		if region == 0 {
+			return fmt.Errorf("%w: x11: failed to create a region", ErrOutOfMemory)
+		}
 		_glfw.platformWindow.xshape.CombineRegion(_glfw.platformWindow.display, w.platform.handle,
 			_ShapeInput, 0, 0, region, _ShapeSet)
 		xDestroyRegion(region)
@@ -2752,7 +3231,7 @@ func platformGetScancodeName(scancode int) (string, error) {
 	}
 
 	if scancode < 0 || scancode > 0xff {
-		return "", fmt.Errorf("glfw: x11: invalid scancode %d: %w", scancode, InvalidValue)
+		return "", fmt.Errorf("%w: x11: invalid scancode %d", ErrInvalidValue, scancode)
 	}
 
 	key := _glfw.platformWindow.keycodes[scancode]
@@ -2779,6 +3258,10 @@ func platformGetKeyScancode(key Key) int {
 	return _glfw.platformWindow.scancodes[key]
 }
 
+func platformCustomCursorSupported() bool {
+	return _glfw.platformWindow.xcursor.handle != 0
+}
+
 func (c *Cursor) platformCreateCursor(img *image.NRGBA, xhot, yhot int) error {
 	b := img.Bounds()
 	w := b.Dx()
@@ -2795,7 +3278,7 @@ func (c *Cursor) platformCreateCursor(img *image.NRGBA, xhot, yhot int) error {
 
 	c.platform.handle = createCursorX11(&Image{Width: w, Height: h, Pixels: pixels}, xhot, yhot)
 	if c.platform.handle == _None {
-		return fmt.Errorf("glfw: x11: failed to create cursor: %w", PlatformError)
+		return fmt.Errorf("%w: x11: failed to create cursor", ErrPlatform)
 	}
 
 	return nil
@@ -2867,7 +3350,7 @@ func (c *Cursor) platformCreateStandardCursor(shape StandardCursor) error {
 
 		c.platform.handle = xCreateFontCursor(_glfw.platformWindow.display, native)
 		if c.platform.handle == _None {
-			return fmt.Errorf("glfw: x11: failed to create standard cursor: %w", PlatformError)
+			return fmt.Errorf("%w: x11: failed to create standard cursor", ErrPlatform)
 		}
 	}
 
@@ -2899,7 +3382,7 @@ func platformSetClipboardString(str string) error {
 
 	if xGetSelectionOwner(_glfw.platformWindow.display, _glfw.platformWindow.CLIPBOARD) !=
 		_glfw.platformWindow.helperWindowHandle {
-		return fmt.Errorf("glfw: x11: failed to become owner of clipboard selection: %w", PlatformError)
+		return fmt.Errorf("%w: x11: failed to become owner of clipboard selection", ErrPlatform)
 	}
 	return nil
 }

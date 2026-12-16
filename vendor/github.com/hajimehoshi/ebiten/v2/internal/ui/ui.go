@@ -81,7 +81,6 @@ type UserInterface struct {
 	running                   atomic.Bool
 	terminated                atomic.Bool
 	tick                      atomic.Int64
-	inputTime                 atomic.Int64
 
 	// preferredColorMode is the color mode the application prefers.
 	//
@@ -161,40 +160,49 @@ func newUserInterface() (*UserInterface, error) {
 	return u, nil
 }
 
-func (u *UserInterface) readPixels(img *Image, pixels []byte, region image.Rectangle) error {
+// readPixelsAsync starts reading pixels and returns its result without waiting for a frame.
+//
+// A read-back never fails to be enqueued, so this reports a failure to read the pixels only via the
+// returned result.
+func (u *UserInterface) readPixelsAsync(img *Image, pixels []byte, region image.Rectangle) *graphicscommand.PixelReadback {
 	if !u.running.Load() {
-		panic("ui: ReadPixels cannot be called before the game starts")
+		panic("ui: ReadPixelsAsync cannot be called before the game starts")
 	}
+	return img.readPixelsAsync(pixels, region)
+}
 
-	ok, err := img.readPixels(pixels, region)
-	if err != nil {
-		return err
+// abortedReadPixels returns the error that stopped the graphics driver.
+func (u *UserInterface) abortedReadPixels() *graphicscommand.PixelReadback {
+	return graphicscommand.NewCompletedPixelReadback(u.error())
+}
+
+// FlushAndPollPixelReadbacks submits pending commands and checks read-back completion.
+func (u *UserInterface) FlushAndPollPixelReadbacks() {
+	if err := atlas.FlushAndPollPixelReadbacks(u.graphicsDriver); err != nil {
+		u.setError(err)
 	}
+}
 
-	// ReadPixels failed since this was called in between two frames.
-	// Try this again at the next frame.
-	if !ok {
-		// If this function is called from the same sequence as a game's Update and Draw,
-		// this causes a dead lock.
-		// This never happens so far, but if handling inputs after EndFrame is implemented,
-		// this might be possible (#1704).
-
-		var err error
-		u.context.runInFrame(func() {
-			ok, imgErr := img.readPixels(pixels, region)
-			if imgErr != nil {
-				err = imgErr
-				return
-			}
-			if !ok {
-				// This never reaches since this function must be called in a frame.
-				panic("ui: ReadPixels unexpectedly failed")
-			}
-		})
-		return err
+// FlushAndWaitPixelReadbacks completes the given read-backs and returns their first error, if any.
+func (u *UserInterface) FlushAndWaitPixelReadbacks(results []*graphicscommand.PixelReadback) error {
+	if err := atlas.FlushAndWaitPixelReadbacks(u.graphicsDriver, results); err != nil {
+		u.setError(err)
 	}
-
+	for _, result := range results {
+		done, err := result.Poll()
+		if !done {
+			panic("ui: pixel read-back is incomplete after waiting")
+		}
+		if err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+// TryPollPixelReadbacks requests a completion check if the render loop is accepting work.
+func (u *UserInterface) TryPollPixelReadbacks() {
+	graphicscommand.TryPollPixelReadbacks()
 }
 
 func (u *UserInterface) dumpScreenshot(mipmap *mipmap.Mipmap, name string, blackbg bool) (string, error) {
@@ -256,6 +264,21 @@ func (u *UserInterface) setError(err error) {
 	}
 }
 
+// HasError reports whether an error that ends the game is recorded.
+func (u *UserInterface) HasError() bool {
+	return u.error() != nil
+}
+
+// SetReadPixelsError records err at a synchronous pixel read, which ends the game.
+func (u *UserInterface) SetReadPixelsError(err error) {
+	// A failed flush records the error that its read-backs complete with, and a read-back started after
+	// an error completes with the recorded error.
+	if errors.Is(u.error(), err) {
+		return
+	}
+	u.setError(err)
+}
+
 func (u *UserInterface) IsScreenClearedEveryFrame() bool {
 	return u.isScreenClearedEveryFrame.Load()
 }
@@ -312,23 +335,6 @@ func (u *UserInterface) Tick() int64 {
 
 func (u *UserInterface) incrementTick() {
 	u.tick.Add(1)
-}
-
-// advanceInputTimeToNextTick stamps the input events recorded from now on with the next tick.
-//
-// This must be called right after a tick's input snapshot is taken. An event can be recorded in the
-// middle of a tick, as a main-thread operation like resizing the window pumps the event queue there,
-// and the next tick is the first one that can report its edge.
-func (u *UserInterface) advanceInputTimeToNextTick() {
-	u.inputTime.Store(int64(NewInputTimeFromTick(u.tick.Load() + 1)))
-}
-
-func (u *UserInterface) InputTime() InputTime {
-	t := InputTime(u.inputTime.Add(1))
-	if t.Subtick() == 0 {
-		panic("ui: too many input events in a tick")
-	}
-	return t
 }
 
 // inputTimeSubtickBits is the number of bits for a counter in a tick.

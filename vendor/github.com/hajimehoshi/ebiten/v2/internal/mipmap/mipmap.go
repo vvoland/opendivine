@@ -20,8 +20,8 @@ import (
 	"math"
 
 	"github.com/hajimehoshi/ebiten/v2/internal/atlas"
-	"github.com/hajimehoshi/ebiten/v2/internal/buffered"
 	"github.com/hajimehoshi/ebiten/v2/internal/graphics"
+	"github.com/hajimehoshi/ebiten/v2/internal/graphicscommand"
 	"github.com/hajimehoshi/ebiten/v2/internal/graphicsdriver"
 )
 
@@ -33,18 +33,18 @@ func canUseMipmap(imageType atlas.ImageType) bool {
 	return false
 }
 
-// Mipmap is a set of buffered.Image sorted by the order of mipmap level.
+// Mipmap is a set of atlas.Image indexed by the mipmap level.
 // The level 0 image is a regular image and higher-level images are used for mipmap.
 type Mipmap struct {
 	width     int
 	height    int
 	imageType atlas.ImageType
-	orig      *buffered.Image
+	orig      *atlas.Image
 	imgs      map[int]imageWithDirtyFlag
 }
 
 type imageWithDirtyFlag struct {
-	img   *buffered.Image
+	img   *atlas.Image
 	dirty bool
 }
 
@@ -52,7 +52,7 @@ func New(width, height int, imageType atlas.ImageType) *Mipmap {
 	return &Mipmap{
 		width:     width,
 		height:    height,
-		orig:      buffered.NewImage(width, height, imageType),
+		orig:      atlas.NewImage(width, height, imageType),
 		imageType: imageType,
 	}
 }
@@ -73,8 +73,9 @@ func (m *Mipmap) markDirty() {
 	}
 }
 
-func (m *Mipmap) ReadPixels(graphicsDriver graphicsdriver.Graphics, pixels []byte, region image.Rectangle) (ok bool, err error) {
-	return m.orig.ReadPixels(graphicsDriver, pixels, region)
+// ReadPixelsAsync queues a read-back of the original image and returns its result.
+func (m *Mipmap) ReadPixelsAsync(pixels []byte, region image.Rectangle) *graphicscommand.PixelReadback {
+	return m.orig.ReadPixelsAsync(pixels, region)
 }
 
 func (m *Mipmap) DrawTriangles(srcs [graphics.ShaderSrcImageCount]*Mipmap, vertices []float32, indices []uint32, blend graphicsdriver.Blend, dstRegion image.Rectangle, srcRegions [graphics.ShaderSrcImageCount]image.Rectangle, shader *atlas.Shader, uniforms []uint32, canSkipMipmap bool) {
@@ -84,7 +85,7 @@ func (m *Mipmap) DrawTriangles(srcs [graphics.ShaderSrcImageCount]*Mipmap, verti
 
 	// Use the fast path if mipmap is not used.
 	if canSkipMipmap || srcs[0] == nil || !canUseMipmap(srcs[0].imageType) {
-		var imgs [graphics.ShaderSrcImageCount]*buffered.Image
+		var imgs [graphics.ShaderSrcImageCount]*atlas.Image
 		for i, src := range srcs {
 			if src == nil {
 				continue
@@ -124,10 +125,10 @@ func (m *Mipmap) DrawTriangles(srcs [graphics.ShaderSrcImageCount]*Mipmap, verti
 		}
 	}
 	if level == math.MaxInt32 {
-		panic("mipmap: level must be calculated at least once but not")
+		panic("mipmap: level must be calculated at least once")
 	}
 
-	var imgs [graphics.ShaderSrcImageCount]*buffered.Image
+	var imgs [graphics.ShaderSrcImageCount]*atlas.Image
 	for i, src := range srcs {
 		if src == nil {
 			continue
@@ -140,6 +141,9 @@ func (m *Mipmap) DrawTriangles(srcs [graphics.ShaderSrcImageCount]*Mipmap, verti
 					vertices[i+3] /= s
 				}
 				imgs[i] = img
+				// A sub-image shares the level images with its original image, so the region keeps
+				// describing the sub-image on the level image.
+				srcRegions[i] = src.regionForLevel(srcRegions[i], level)
 				continue
 			}
 		}
@@ -150,7 +154,7 @@ func (m *Mipmap) DrawTriangles(srcs [graphics.ShaderSrcImageCount]*Mipmap, verti
 	m.markDirty()
 }
 
-func (m *Mipmap) setImg(level int, img *buffered.Image) {
+func (m *Mipmap) setImg(level int, img *atlas.Image) {
 	if m.imgs == nil {
 		m.imgs = map[int]imageWithDirtyFlag{}
 	}
@@ -160,9 +164,9 @@ func (m *Mipmap) setImg(level int, img *buffered.Image) {
 	}
 }
 
-func (m *Mipmap) level(level int) *buffered.Image {
+func (m *Mipmap) level(level int) *atlas.Image {
 	if level == 0 {
-		panic("mipmap: level must be non-zero at level")
+		panic("mipmap: level must be non-zero")
 	}
 
 	if !canUseMipmap(m.imageType) {
@@ -175,7 +179,7 @@ func (m *Mipmap) level(level int) *buffered.Image {
 	}
 
 	var srcW, srcH int
-	var src *buffered.Image
+	var src *atlas.Image
 	vs := make([]float32, 4*graphics.VertexFloatCount)
 	switch {
 	case level == 1:
@@ -204,7 +208,7 @@ func (m *Mipmap) level(level int) *buffered.Image {
 		m.setImg(level, nil)
 		return nil
 	}
-	// buffered.NewImage panics with a too big size when actual allocation happens.
+	// atlas.NewImage panics with a too big size when actual allocation happens.
 	// 4096 should be a safe size in most environments (#1399).
 	// Unfortunately a precise max image size cannot be obtained here since this requires GPU access.
 	if dstW > 4096 || dstH > 4096 {
@@ -212,20 +216,32 @@ func (m *Mipmap) level(level int) *buffered.Image {
 		return nil
 	}
 
-	var s *buffered.Image
+	var s *atlas.Image
 	if img.img != nil {
 		// As s is overwritten, this doesn't have to be cleared.
 		s = img.img
 	} else {
-		s = buffered.NewImage(dstW, dstH, m.imageType)
+		s = atlas.NewImage(dstW, dstH, m.imageType)
 	}
 
 	dstRegion := image.Rect(0, 0, dstW, dstH)
 	srcRegion := image.Rect(0, 0, srcW, srcH)
-	s.DrawTriangles([graphics.ShaderSrcImageCount]*buffered.Image{src}, vs, is, graphicsdriver.BlendCopy, dstRegion, [graphics.ShaderSrcImageCount]image.Rectangle{srcRegion}, atlas.LinearFilterShader, nil)
+	s.DrawTriangles([graphics.ShaderSrcImageCount]*atlas.Image{src}, vs, is, graphicsdriver.BlendCopy, dstRegion, [graphics.ShaderSrcImageCount]image.Rectangle{srcRegion}, atlas.LinearFilterShader, nil)
 	m.setImg(level, s)
 
 	return m.imgs[level].img
+}
+
+// regionForLevel converts a region in the original image's coordinates to the level image's
+// coordinates. An empty region stays empty.
+func (m *Mipmap) regionForLevel(region image.Rectangle, level int) image.Rectangle {
+	if region.Empty() {
+		return region
+	}
+	// Min is rounded down and Max is rounded up so that the region covers every pixel of the level
+	// image that the original region overlaps.
+	r := image.Rect(region.Min.X>>level, region.Min.Y>>level, -(-region.Max.X >> level), -(-region.Max.Y >> level))
+	return r.Intersect(image.Rect(0, 0, sizeForLevel(m.width, level), sizeForLevel(m.height, level)))
 }
 
 func sizeForLevel(x int, level int) int {
@@ -249,7 +265,7 @@ func (m *Mipmap) Deallocate() {
 	m.orig.Deallocate()
 }
 
-// mipmapLevel returns an appropriate mipmap level for the given distance.
+// mipmapLevelFromDistance returns an appropriate mipmap level for the given distance.
 func mipmapLevelFromDistance(dx0, dy0, dx1, dy1, sx0, sy0, sx1, sy1 float32) int {
 	const maxLevel = 6
 

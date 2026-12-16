@@ -74,6 +74,12 @@ type remoteBackend struct {
 	// subsystem is always virtual rather than polling real devices.
 	gamepadStates []gamepad.VirtualGamepadState
 
+	// gamepadTouchIDs issues the IDs of the host's gamepad touches from every snapshot the host sends,
+	// one allocator per gamepad and touch surface, so that a host ID missing from a snapshot is a new
+	// touch when it comes back, even if no tick reads that snapshot. The allocators are kept after their
+	// surfaces are gone, so that their IDs are never reused. It is owned by the serve goroutine.
+	gamepadTouchIDs map[gamepadTouchSurface]*touchIDAllocator
+
 	// vibrationsBuf is reused to drain the gamepad vibrations requested during a tick; wireVibrationsBuf
 	// is reused to hold their wire-typed copy for the message. gob encodes the latter synchronously, so it
 	// can be overwritten on the next flush. Both are owned by the serve goroutine.
@@ -93,6 +99,13 @@ type remoteBackend struct {
 	// mutated by the host's press/move/release events and translated to logical coordinates per tick in
 	// updateInputStateForFrame, like the cursor.
 	rawTouches []rawTouch
+
+	// touchIDs issues the IDs the game sees for the host's IDs. A host is not supposed to reuse an ID
+	// for a later touch, but that is not guaranteed.
+	touchIDs touchIDAllocator
+
+	// platformTouchIDsBuf is reused by updateTouchIDs.
+	platformTouchIDsBuf []int
 
 	// outsideWidth and outsideHeight are the host-supplied outside size, in device-independent
 	// pixels. screenWidth and screenHeight are the host-supplied size of the screen the guest
@@ -116,6 +129,7 @@ func newRemoteBackend(u *UserInterface, endpoint string) *remoteBackend {
 	r.monitor = &Monitor{virtual: r}
 	r.scale = 1
 	r.gamepadStates = []gamepad.VirtualGamepadState{}
+	r.gamepadTouchIDs = map[gamepadTouchSurface]*touchIDAllocator{}
 	// A guest forwards the device vibration its game requests to the host, so start recording it. This is
 	// reached only for an actual guest, so non-guest builds keep vibrate's recording off.
 	vibrate.EnableRecording()
@@ -153,6 +167,7 @@ func (r *remoteBackend) run(game Game, options *RunOptions) (err error) {
 	r.setRunningBackend(r)
 	defer r.setRunningBackend(nil)
 
+	defer atlas.AbortReadPixels()
 	return r.serve(conn)
 }
 
@@ -170,7 +185,7 @@ func (r *remoteBackend) dialHost() (net.Conn, error) {
 }
 
 func (r *remoteBackend) serve(conn net.Conn) error {
-	// Assert a matching protocol version on the bare connection before wrapping it in gob codecs. The
+	// Assert a matching protocol version on the bare connection before wrapping it in the message codecs. The
 	// host is the initiator, so the guest receives first.
 	if err := vmprotocol.PerformHandshake(conn, false); err != nil {
 		return fmt.Errorf("ui: the handshake with the virtualization host failed: %w", err)
@@ -182,7 +197,13 @@ func (r *remoteBackend) serve(conn net.Conn) error {
 	// The remote driver forwards commands and read-backs to the host directly through this Host, and the
 	// UI queries host-owned values (the device scale factor) through it too. Its methods run on this same
 	// goroutine (the guest is single-threaded), so sharing enc/dec is safe.
-	host := &vmHostClient{enc: enc, dec: dec}
+	host := &vmHostClient{
+		enc: enc,
+		dec: dec,
+	}
+	defer func() {
+		host.closed = true
+	}()
 	r.graphics.SetHost(host)
 	r.vmHost = host
 
@@ -297,6 +318,12 @@ func (r *remoteBackend) serveLoop(dec *vmprotocol.Decoder, enc *vmprotocol.Encod
 			r.releaseMouseButton(MouseButton(msg.Code))
 		case vmprotocol.HostMessageKindScrollWheel:
 			r.scrollWheel(msg.X, msg.Y)
+		case vmprotocol.HostMessageKindScroll:
+			r.scroll(msg.X, msg.Y)
+		case vmprotocol.HostMessageKindPinch:
+			r.pinch(msg.X)
+		case vmprotocol.HostMessageKindRotate:
+			r.rotate(msg.X)
 		case vmprotocol.HostMessageKindTypeRune:
 			r.typeRune(msg.Rune)
 		case vmprotocol.HostMessageKindReadAudio:
@@ -314,11 +341,11 @@ func (r *remoteBackend) serveLoop(dec *vmprotocol.Decoder, enc *vmprotocol.Encod
 		case vmprotocol.HostMessageKindUpdateGamepads:
 			r.updateGamepads(msg.GamepadStates)
 		case vmprotocol.HostMessageKindPressTouch:
-			r.setTouch(TouchID(msg.Code), msg.X, msg.Y)
+			r.setTouch(msg.Code, msg.X, msg.Y)
 		case vmprotocol.HostMessageKindMoveTouch:
-			r.setTouch(TouchID(msg.Code), msg.X, msg.Y)
+			r.setTouch(msg.Code, msg.X, msg.Y)
 		case vmprotocol.HostMessageKindReleaseTouch:
-			r.releaseTouch(TouchID(msg.Code))
+			r.releaseTouch(msg.Code)
 		case vmprotocol.HostMessageKindTextInputState:
 			vmguest.RunTextInputStateHandler(msg.TextInputID, msg.TextInputState)
 		case vmprotocol.HostMessageKindEndTextInput:
@@ -483,7 +510,7 @@ func (r *remoteBackend) updateInputStateForFrame(deviceScaleFactor float64) erro
 			continue
 		}
 		r.inputState.Touches = append(r.inputState.Touches, Touch{
-			ID: t.id,
+			ID: r.touchIDs.id(t.id),
 			X:  tx,
 			Y:  ty,
 		})
@@ -495,14 +522,14 @@ func (r *remoteBackend) updateInputStateForFrame(deviceScaleFactor float64) erro
 func (r *remoteBackend) pressKey(key Key) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.inputState.setKeyPressed(key, r.InputTime())
+	r.inputState.setKeyPressed(key, r.inputState.nextInputTime())
 }
 
 // releaseKey injects a key-release event.
 func (r *remoteBackend) releaseKey(key Key) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.inputState.setKeyReleased(key, r.InputTime())
+	r.inputState.setKeyReleased(key, r.inputState.nextInputTime())
 }
 
 // moveCursor sets the cursor position in outside-screen device-independent pixels.
@@ -516,14 +543,14 @@ func (r *remoteBackend) moveCursor(x, y float64) {
 func (r *remoteBackend) pressMouseButton(button MouseButton) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.inputState.setMouseButtonPressed(button, r.InputTime())
+	r.inputState.setMouseButtonPressed(button, r.inputState.nextInputTime())
 }
 
 // releaseMouseButton injects a mouse-button-release event.
 func (r *remoteBackend) releaseMouseButton(button MouseButton) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.inputState.setMouseButtonReleased(button, r.InputTime())
+	r.inputState.setMouseButtonReleased(button, r.inputState.nextInputTime())
 }
 
 // scrollWheel injects a wheel movement (accumulated until the next tick reads it).
@@ -532,6 +559,29 @@ func (r *remoteBackend) scrollWheel(x, y float64) {
 	defer r.mu.Unlock()
 	r.inputState.WheelX += x
 	r.inputState.WheelY += y
+}
+
+// scroll injects a scroll movement in device-independent pixels (accumulated until the next tick
+// reads it).
+func (r *remoteBackend) scroll(x, y float64) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.inputState.ScrollDeltaX += x
+	r.inputState.ScrollDeltaY += y
+}
+
+// pinch injects a pinch gesture on a touchpad (accumulated until the next tick reads it).
+func (r *remoteBackend) pinch(delta float64) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.inputState.addPinch(delta)
+}
+
+// rotate injects a rotation gesture on a touchpad (accumulated until the next tick reads it).
+func (r *remoteBackend) rotate(angle float64) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.inputState.RotationDelta += angle
 }
 
 // typeRune injects a typed character.
@@ -544,15 +594,15 @@ func (r *remoteBackend) typeRune(c rune) {
 // rawTouch is one active touch's position, in outside-screen device-independent pixels, pending
 // translation to logical coordinates in updateInputStateForFrame.
 type rawTouch struct {
-	id TouchID
+	id int
 	x  float64
 	y  float64
 }
 
-// setTouch starts or moves the touch identified by id. A press and a move are applied identically: the
-// touch set is membership-based (just-pressed and just-released are recovered by the guest's own
-// inpututil diffing the set across ticks), so both upsert the position.
-func (r *remoteBackend) setTouch(id TouchID, x, y float64) {
+// setTouch starts or moves the touch the host identifies by id. A press and a move are applied
+// identically: the touch set is membership-based (just-pressed and just-released are recovered by the
+// guest's own inpututil diffing the set across ticks), so both upsert the position.
+func (r *remoteBackend) setTouch(id int, x, y float64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for i := range r.rawTouches {
@@ -563,18 +613,30 @@ func (r *remoteBackend) setTouch(id TouchID, x, y float64) {
 		}
 	}
 	r.rawTouches = append(r.rawTouches, rawTouch{id: id, x: x, y: y})
+	r.updateTouchIDs()
 }
 
-// releaseTouch ends the touch identified by id. Releasing an unknown touch is a no-op.
-func (r *remoteBackend) releaseTouch(id TouchID) {
+// releaseTouch ends the touch the host identifies by id. Releasing an unknown touch is a no-op.
+func (r *remoteBackend) releaseTouch(id int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for i := range r.rawTouches {
 		if r.rawTouches[i].id == id {
 			r.rawTouches = slices.Delete(r.rawTouches, i, i+1)
+			r.updateTouchIDs()
 			return
 		}
 	}
+}
+
+// updateTouchIDs reports the touches that are down to the allocator, so that a host ID pressed again
+// after a release becomes a new touch. r.mu must be held.
+func (r *remoteBackend) updateTouchIDs() {
+	r.platformTouchIDsBuf = r.platformTouchIDsBuf[:0]
+	for i := range r.rawTouches {
+		r.platformTouchIDsBuf = append(r.platformTouchIDsBuf, r.rawTouches[i].id)
+	}
+	r.touchIDs.setTouchesFromPlatformIDs(r.platformTouchIDsBuf)
 }
 
 // updateGamepads replaces the connected gamepads with the host's snapshot. Gamepads are a global
@@ -584,7 +646,10 @@ func (r *remoteBackend) updateGamepads(states []vmprotocol.GamepadState) {
 	// states' slices and maps instead of copying them — states is a freshly decoded, read-only message,
 	// so the aliases stay valid — and the buffer may be reused across ticks. It is kept non-nil so the
 	// subsystem stays virtual.
-	r.gamepadStates = r.gamepadStates[:0]
+	r.gamepadStates = slices.Delete(r.gamepadStates, 0, len(r.gamepadStates))
+	for _, a := range r.gamepadTouchIDs {
+		a.nextTouches()
+	}
 	for i := range states {
 		s := &states[i]
 		r.gamepadStates = append(r.gamepadStates, gamepad.VirtualGamepadState{
@@ -595,8 +660,43 @@ func (r *remoteBackend) updateGamepads(states []vmprotocol.GamepadState) {
 			Buttons:         s.Buttons,
 			StandardAxes:    s.StandardAxes,
 			StandardButtons: virtualStandardButtons(s.StandardButtons),
+			TouchSurfaces:   r.virtualTouchSurfaces(s.ID, s.TouchSurfaces),
 		})
 	}
+}
+
+// gamepadTouchSurface identifies one touch surface of one of the host's gamepads.
+type gamepadTouchSurface struct {
+	gamepad int
+	surface int
+}
+
+// virtualTouchSurfaces returns the touch surfaces of the host's gamepad (id) in the snapshot
+// updateGamepads is applying, with the IDs issued for the host's touches.
+func (r *remoteBackend) virtualTouchSurfaces(id int, surfaces [][]vmprotocol.GamepadTouchState) [][]gamepad.VirtualGamepadTouch {
+	if len(surfaces) == 0 {
+		return nil
+	}
+	vs := make([][]gamepad.VirtualGamepadTouch, len(surfaces))
+	for i, touches := range surfaces {
+		key := gamepadTouchSurface{
+			gamepad: id,
+			surface: i,
+		}
+		a, ok := r.gamepadTouchIDs[key]
+		if !ok {
+			a = &touchIDAllocator{}
+			r.gamepadTouchIDs[key] = a
+		}
+		for _, t := range touches {
+			vs[i] = append(vs[i], gamepad.VirtualGamepadTouch{
+				ID: int(a.id(t.ID)),
+				X:  t.X,
+				Y:  t.Y,
+			})
+		}
+	}
+	return vs
 }
 
 func virtualStandardButtons(buttons map[gamepaddb.StandardButton]vmprotocol.GamepadStandardButtonState) map[gamepaddb.StandardButton]gamepad.VirtualStandardGamepadButton {
@@ -659,7 +759,7 @@ func (r *remoteBackend) KeyName(key Key) string {
 	return ""
 }
 
-func (r *remoteBackend) updateIconIfNeeded() error {
+func (r *remoteBackend) updateWindowImagesIfNeeded() error {
 	return nil
 }
 
@@ -723,10 +823,6 @@ func (c *context) updateTickForVMGuest(graphicsDriver graphicsdriver.Graphics, o
 		}
 	}()
 
-	if err := c.processFuncsInFrame(ui); err != nil {
-		return err
-	}
-
 	if w, h, _ := c.layoutGame(outsideWidth, outsideHeight, screenWidth, screenHeight); w == 0 || h == 0 {
 		return nil
 	}
@@ -735,6 +831,7 @@ func (c *context) updateTickForVMGuest(graphicsDriver graphicsdriver.Graphics, o
 		return err
 	}
 
+	clock.UpdateDurationTime()
 	c.readInputStateForTick(ui)
 
 	if err := hook.RunBeforeUpdateHooks(); err != nil {
@@ -745,15 +842,12 @@ func (c *context) updateTickForVMGuest(graphicsDriver graphicsdriver.Graphics, o
 	if err := hook.RunBeforeUpdateHooksWithVMGuestInfo(true); err != nil {
 		return err
 	}
-	if err := c.game.Update(); err != nil {
-		return err
-	}
-	if err := ui.error(); err != nil {
+	if err := c.updateGame(ui); err != nil {
 		return err
 	}
 	ui.incrementTick()
 
-	return ui.updateIconIfNeeded()
+	return ui.updateWindowImagesIfNeeded()
 }
 
 // drawFrameForVMGuest renders the current state in a single atlas frame.
@@ -771,10 +865,6 @@ func (c *context) drawFrameForVMGuest(graphicsDriver graphicsdriver.Graphics, ou
 		}
 	}()
 
-	if err := c.processFuncsInFrame(ui); err != nil {
-		return err
-	}
-
 	if w, h, _ := c.layoutGame(outsideWidth, outsideHeight, screenWidth, screenHeight); w == 0 || h == 0 {
 		return nil
 	}
@@ -786,8 +876,9 @@ func (c *context) drawFrameForVMGuest(graphicsDriver graphicsdriver.Graphics, ou
 
 // vmHostClient forwards the guest's recorded graphics output to the host process over the connection.
 type vmHostClient struct {
-	enc *vmprotocol.Encoder
-	dec *vmprotocol.Decoder
+	enc    *vmprotocol.Encoder
+	dec    *vmprotocol.Decoder
+	closed bool
 }
 
 func (h *vmHostClient) SendGraphicsCommands(cmds []vmprotocol.GraphicsCommand) error {
@@ -812,19 +903,82 @@ func (h *vmHostClient) query(msg *vmprotocol.GuestMessage, want vmprotocol.HostM
 	return &answer, nil
 }
 
-func (h *vmHostClient) ReadPixels(id graphicsdriver.ImageID, regions []image.Rectangle) ([][]byte, error) {
+func (h *vmHostClient) ReadPixelsAsync(id graphicsdriver.ImageID, args []graphicsdriver.PixelsArgs) (graphicsdriver.PixelReadback, error) {
+	regions := make([]image.Rectangle, len(args))
+	for j, a := range args {
+		regions[j] = a.Region
+	}
 	answer, err := h.query(&vmprotocol.GuestMessage{
-		Kind:        vmprotocol.GuestMessageKindQueryReadPixels,
+		Kind:        vmprotocol.GuestMessageKindQueryReadPixelsAsync,
 		ReadImageID: id,
 		ReadRegions: regions,
-	}, vmprotocol.HostMessageKindAnswerReadPixels)
+	}, vmprotocol.HostMessageKindAnswerReadPixelsAsync)
 	if err != nil {
 		return nil, err
 	}
 	if answer.Err != "" {
 		return nil, errors.New(answer.Err)
 	}
-	return answer.Pixels, nil
+	return &vmPixelReadback{
+		host: h,
+		id:   answer.ReadbackID,
+		args: slices.Clone(args),
+	}, nil
+}
+
+type vmPixelReadback struct {
+	host *vmHostClient
+	id   uint64
+	args []graphicsdriver.PixelsArgs
+}
+
+func (r *vmPixelReadback) Wait() error {
+	done, err := r.readPixels(vmprotocol.GuestMessageKindQueryWaitReadPixels)
+	if err != nil {
+		return err
+	}
+	if !done {
+		return errors.New("ui: host returned an incomplete pixel read-back from Wait")
+	}
+	return nil
+}
+
+func (r *vmPixelReadback) Poll() (bool, error) {
+	return r.readPixels(vmprotocol.GuestMessageKindQueryPollReadPixels)
+}
+
+func (r *vmPixelReadback) readPixels(kind vmprotocol.GuestMessageKind) (bool, error) {
+	answer, err := r.host.query(&vmprotocol.GuestMessage{
+		Kind:       kind,
+		ReadbackID: r.id,
+	}, vmprotocol.HostMessageKindAnswerReadPixelsAsync)
+	if err != nil {
+		return false, err
+	}
+	if answer.Err != "" {
+		return false, errors.New(answer.Err)
+	}
+	if !answer.ReadbackDone {
+		return false, nil
+	}
+	for j, a := range r.args {
+		if j < len(answer.Pixels) {
+			copy(a.Pixels, answer.Pixels[j])
+		}
+	}
+	return true, nil
+}
+
+func (r *vmPixelReadback) Dispose() {
+	// Once the operation loop ends, the host no longer receives guest messages.
+	// The host releases the remaining read-backs when closing the session.
+	if !r.host.closed {
+		_ = r.host.enc.EncodeGuestMessage(&vmprotocol.GuestMessage{
+			Kind:       vmprotocol.GuestMessageKindDisposeReadPixels,
+			ReadbackID: r.id,
+		})
+	}
+	r.args = nil
 }
 
 func (h *vmHostClient) MaxImageSize() (int, error) {

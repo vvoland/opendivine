@@ -16,8 +16,12 @@ package ui
 
 import (
 	"math"
+	"regexp"
 	"syscall/js"
+	"time"
 	"unicode"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 var (
@@ -26,25 +30,40 @@ var (
 	stringMeta    = js.ValueOf("Meta")
 	stringShift   = js.ValueOf("Shift")
 
-	stringKeydown    = js.ValueOf("keydown")
-	stringKeyup      = js.ValueOf("keyup")
-	stringMousedown  = js.ValueOf("mousedown")
-	stringMouseup    = js.ValueOf("mouseup")
-	stringMousemove  = js.ValueOf("mousemove")
-	stringWheel      = js.ValueOf("wheel")
-	stringTouchstart = js.ValueOf("touchstart")
-	stringTouchend   = js.ValueOf("touchend")
-	stringTouchmove  = js.ValueOf("touchmove")
+	stringKeydown     = js.ValueOf("keydown")
+	stringKeyup       = js.ValueOf("keyup")
+	stringMousedown   = js.ValueOf("mousedown")
+	stringMouseup     = js.ValueOf("mouseup")
+	stringMousemove   = js.ValueOf("mousemove")
+	stringWheel       = js.ValueOf("wheel")
+	stringTouchstart  = js.ValueOf("touchstart")
+	stringTouchend    = js.ValueOf("touchend")
+	stringTouchmove   = js.ValueOf("touchmove")
+	stringTouchcancel = js.ValueOf("touchcancel")
 
+	stringGesturestart  = js.ValueOf("gesturestart")
+	stringGesturechange = js.ValueOf("gesturechange")
+	stringGestureend    = js.ValueOf("gestureend")
+
+	stringAltGraph = js.ValueOf("AltGraph")
 	stringCapsLock = js.ValueOf("CapsLock")
 	stringNumLock  = js.ValueOf("NumLock")
 )
 
-type touchInClient struct {
-	id TouchID
-	x  float64
-	y  float64
-}
+var appleUserAgent = regexp.MustCompile(`\b(Macintosh|iPhone|iPad)\b`)
+
+// isApple reports whether the browser runs on an Apple platform.
+var isApple = func() bool {
+	nav := js.Global().Get("navigator")
+	if !nav.Truthy() {
+		return false
+	}
+	ua := nav.Get("userAgent")
+	if ua.Type() != js.TypeString {
+		return false
+	}
+	return appleUserAgent.MatchString(ua.String())
+}()
 
 func jsCodeToID(code js.Value) Key {
 	// js.Value cannot be used as a map key.
@@ -101,7 +120,7 @@ func (u *UserInterface) keyDown(event js.Value) {
 	if event.Get("repeat").Bool() {
 		return
 	}
-	now := u.InputTime()
+	now := u.inputState.nextInputTime()
 	key0, key1 := eventToKeys(event)
 	if key0 >= 0 {
 		u.inputState.setKeyPressed(key0, now)
@@ -112,8 +131,12 @@ func (u *UserInterface) keyDown(event js.Value) {
 }
 
 func (u *UserInterface) keyUp(event js.Value) {
-	now := u.InputTime()
+	now := u.inputState.nextInputTime()
 	key0, key1 := eventToKeys(event)
+	if key0 == KeyControlLeft || key0 == KeyControlRight {
+		// The last mouse event might be before the Control key is released.
+		u.controlKeyInMouseEvent = false
+	}
 	if key0 >= 0 {
 		u.inputState.setKeyReleased(key0, now)
 	}
@@ -127,7 +150,7 @@ func (u *UserInterface) mouseDown(code int) {
 	if !ok {
 		return
 	}
-	u.inputState.setMouseButtonPressed(b, u.InputTime())
+	u.inputState.setMouseButtonPressed(b, u.inputState.nextInputTime())
 }
 
 func (u *UserInterface) mouseUp(code int) {
@@ -135,7 +158,7 @@ func (u *UserInterface) mouseUp(code int) {
 	if !ok {
 		return
 	}
-	u.inputState.setMouseButtonReleased(b, u.InputTime())
+	u.inputState.setMouseButtonReleased(b, u.inputState.nextInputTime())
 }
 
 func (u *UserInterface) updateInputFromEvent(e js.Value) error {
@@ -145,8 +168,15 @@ func (u *UserInterface) updateInputFromEvent(e js.Value) error {
 	switch {
 	case t.Equal(stringKeydown):
 		if str := e.Get("key").String(); isKeyString(str) {
-			for _, r := range str {
-				u.inputState.appendRune(r)
+			ctrl := e.Get("ctrlKey").Bool()
+			alt := e.Get("altKey").Bool()
+			meta := e.Get("metaKey").Bool()
+			altGraph := e.Call("getModifierState", stringAltGraph).Bool()
+			// Like the desktop backends, report no characters for shortcut chords (#3502).
+			if !isShortcutChord(ctrl, alt, meta, altGraph, isApple) {
+				for _, r := range str {
+					u.inputState.appendRune(r)
+				}
 			}
 		}
 		u.keyDown(e)
@@ -161,10 +191,64 @@ func (u *UserInterface) updateInputFromEvent(e js.Value) error {
 	case t.Equal(stringMousemove):
 		u.setMouseCursorFromEvent(e)
 	case t.Equal(stringWheel):
-		// TODO: What if e.deltaMode is not DOM_DELTA_PIXEL?
-		u.inputState.WheelX += -e.Get("deltaX").Float()
-		u.inputState.WheelY += -e.Get("deltaY").Float()
-	case t.Equal(stringTouchstart) || t.Equal(stringTouchend) || t.Equal(stringTouchmove):
+		dx := -e.Get("deltaX").Float()
+		dy := -e.Get("deltaY").Float()
+
+		// deltaMode indicates the unit of deltaX and deltaY.
+		const (
+			domDeltaPixel = 0
+			domDeltaLine  = 1
+			domDeltaPage  = 2
+		)
+		var scrollDeltaX, scrollDeltaY float64
+		switch e.Get("deltaMode").Int() {
+		case domDeltaPixel:
+			// CSS pixels are device-independent pixels.
+			scrollDeltaX = dx
+			scrollDeltaY = dy
+		case domDeltaLine:
+			scrollDeltaX = dx * pixelsPerScrollLine
+			scrollDeltaY = dy * pixelsPerScrollLine
+		case domDeltaPage:
+			window := js.Global().Get("window")
+			scrollDeltaX = dx * window.Get("innerWidth").Float()
+			scrollDeltaY = dy * window.Get("innerHeight").Float()
+		}
+
+		if isWheelPinch(e.Get("ctrlKey").Bool(), u.isControlKeyDown()) {
+			// Safari reports a pinch with gesture events instead. Do not count it twice in case it
+			// reports both.
+			if !u.inGesture {
+				u.inputState.addPinch(wheelPinchDelta(scrollDeltaY))
+			}
+			break
+		}
+
+		u.inputState.WheelX += dx
+		u.inputState.WheelY += dy
+		u.inputState.ScrollDeltaX += scrollDeltaX
+		u.inputState.ScrollDeltaY += scrollDeltaY
+	case t.Equal(stringGesturestart):
+		u.inGesture = true
+		u.gestureScale = 1
+		u.gestureRotation = 0
+	case t.Equal(stringGesturechange):
+		if !u.inGesture {
+			break
+		}
+		scale := e.Get("scale").Float()
+		rotation := e.Get("rotation").Float()
+		// On a touch screen, a pinch is reported by touches, like the other platforms.
+		if len(u.touchesInClient) == 0 && u.gestureScale > 0 {
+			u.inputState.addPinch(scale/u.gestureScale - 1)
+			// rotation is in degrees, and a positive value is clockwise.
+			u.inputState.RotationDelta += (rotation - u.gestureRotation) * math.Pi / 180
+		}
+		u.gestureScale = scale
+		u.gestureRotation = rotation
+	case t.Equal(stringGestureend):
+		u.inGesture = false
+	case t.Equal(stringTouchstart) || t.Equal(stringTouchend) || t.Equal(stringTouchmove) || t.Equal(stringTouchcancel):
 		u.updateTouchesFromEvent(e)
 	}
 
@@ -181,7 +265,10 @@ func (u *UserInterface) updateInputFromEvent(e js.Value) error {
 	return nil
 }
 
+// setMouseCursorFromEvent records the cursor position and whether the Control key is down from a mouse event.
 func (u *UserInterface) setMouseCursorFromEvent(e js.Value) {
+	u.controlKeyInMouseEvent = e.Get("ctrlKey").Bool()
+
 	if u.context == nil {
 		return
 	}
@@ -204,18 +291,84 @@ func (u *UserInterface) recoverCursorPosition() {
 	u.cursorYInClient = u.origCursorYInClient
 }
 
-func (u *UserInterface) updateTouchesFromEvent(e js.Value) {
+// isControlKeyDown reports whether the Control key is down according to the keyboard and mouse events so
+// far. The keyboard events reach the canvas only while it has the focus, and the mouse events report
+// the Control key without the focus, such as in an iframe or while a text field has the focus.
+func (u *UserInterface) isControlKeyDown() bool {
+	if u.controlKeyInMouseEvent {
+		return true
+	}
+	for _, k := range []Key{KeyControlLeft, KeyControlRight} {
+		if u.inputState.KeyReleasedTimes[k] < u.inputState.KeyPressedTimes[k] {
+			return true
+		}
+	}
+	return false
+}
+
+// isWheelPinch reports whether a wheel event is a pinch on a touchpad.
+//
+// Browsers other than Safari report a pinch on a touchpad as a wheel event whose ctrlKey is true, as
+// many pages zoom with Ctrl+wheel, though the Control key is not pressed. ctrlKey is ctrlKey of the
+// event, and controlKeyDown reports whether the Control key is actually down. A wheel event with the
+// Control key down is scrolling.
+func isWheelPinch(ctrlKey, controlKeyDown bool) bool {
+	return ctrlKey && !controlKeyDown
+}
+
+// wheelPinchDelta returns the change of the scale a pinch asks for, from the vertical amount of the
+// wheel event that reports it, in device-independent pixels with the sign of ScrollDelta. Chromium
+// makes the amount of the event as 100 times the logarithm of the scale.
+func wheelPinchDelta(scrollDeltaY float64) float64 {
+	return math.Exp(scrollDeltaY/100) - 1
+}
+
+// clearTouches ends all the touches that are down.
+func (u *UserInterface) clearTouches() {
 	u.touchesInClient = u.touchesInClient[:0]
+	u.touchIDs.nextTouches()
+}
+
+// releaseAllInputs releases all the buttons and touches that are down.
+func (u *UserInterface) releaseAllInputs() {
+	u.controlKeyInMouseEvent = false
+	u.inputState.releaseAllButtons(u.inputState.nextInputTime())
+	u.clearTouches()
+}
+
+func (u *UserInterface) updateTouchesFromEvent(e js.Value) {
+	u.clearTouches()
 
 	touches := e.Get("targetTouches")
-	for i := 0; i < touches.Length(); i++ {
+	for i := range touches.Length() {
 		t := touches.Call("item", i)
 		u.touchesInClient = append(u.touchesInClient, touchInClient{
-			id: TouchID(t.Get("identifier").Int()),
+			id: u.touchIDs.id(t.Get("identifier").Int()),
 			x:  t.Get("clientX").Float(),
 			y:  t.Get("clientY").Float(),
 		})
 	}
+}
+
+// isShortcutChord reports whether a keydown with the given modifier states is a shortcut chord rather than text input.
+func isShortcutChord(ctrl, alt, meta, altGraph, isApple bool) bool {
+	// Meta is always a shortcut modifier: Command on macOS (e.g. Command+S) and the Windows key elsewhere.
+	if meta {
+		return true
+	}
+	// AltGraph produces characters on many keyboard layouts (e.g. AltGr+Q gives '@' on a German
+	// layout). Windows reports AltGr as Ctrl+Alt, so AltGraph must be checked before Ctrl and Alt.
+	if altGraph {
+		return false
+	}
+	// Ctrl is the shortcut modifier on Windows and Linux (e.g. Ctrl+C). On macOS, where Command takes
+	// that role, Ctrl+letter still produces no printable character on the desktop.
+	if ctrl {
+		return true
+	}
+	// On Apple platforms, Option produces characters (e.g. Option+A gives 'å') and the key string holds
+	// the produced character. Elsewhere, Alt is a shortcut modifier (e.g. Alt+F).
+	return alt && !isApple
 }
 
 func isKeyString(str string) bool {
@@ -239,7 +392,7 @@ func isKeyString(str string) bool {
 			}
 			continue
 		}
-		if !unicode.Is(unicode.Mc, r) {
+		if !unicode.Is(unicode.Mc, r) && norm.NFC.PropertiesString(str[i:]).CCC() == 0 {
 			return false
 		}
 	}
@@ -269,7 +422,14 @@ func init() {
 	jsKeyboardGetLayoutMapCatchCallback = js.FuncOf(func(this js.Value, args []js.Value) any {
 		err := args[0]
 		js.Global().Get("console").Call("error", "ui: navigator.keyboard.getLayoutMap() failed:", err)
-		jsKeyboardLayoutAvailable = false
+		// A SecurityError means the keyboard-map permissions policy prohibits
+		// the access (e.g., in an iframe without allow="keyboard-map"), which
+		// never recovers, so keep the layout map disabled. For the other
+		// errors, which are assumed to be transient, the map stays undefined
+		// so that a later tick or frame can retry (see KeyName).
+		if err.Type() == js.TypeObject && err.Get("name").String() == "SecurityError" {
+			jsKeyboardLayoutAvailable = false
+		}
 		jsKeyboardGetLayoutMapCh <- js.Undefined()
 		return nil
 	})
@@ -285,10 +445,13 @@ func (u *UserInterface) KeyName(key Key) string {
 		return ""
 	}
 
-	// keyboardLayoutMap is reset every tick.
-	if u.keyboardLayoutMap.IsUndefined() {
-		// Invoke getLayoutMap every tick to detect the keyboard change.
-		// TODO: Calling this every tick might be inefficient. Is there a way to detect a keyboard change?
+	// Successful layout maps are cached until a frame expires them.
+	// Request the layout map at most once per tick even on failure, so that a
+	// failing request does not cause a new request for every KeyName call.
+	// If ticks are paused, a frame allows a retry after the expiration delay.
+	if u.keyboardLayoutMap.IsUndefined() && !u.keyboardLayoutMapRequested {
+		u.keyboardLayoutMapRequested = true
+		u.keyboardLayoutMapTime = time.Now()
 		jsKeyboardGetLayoutMap.Invoke().Call("then", jsKeyboardGetLayoutMapThenCallback).Call("catch", jsKeyboardGetLayoutMapCatchCallback)
 		u.keyboardLayoutMap = <-jsKeyboardGetLayoutMapCh
 	}
@@ -304,7 +467,9 @@ func (u *UserInterface) KeyName(key Key) string {
 }
 
 func (u *UserInterface) UpdateInputFromEvent(e js.Value) {
-	u.updateInputFromEvent(e)
+	if err := u.updateInputFromEvent(e); err != nil {
+		u.setError(err)
+	}
 }
 
 func (u *UserInterface) saveCursorPosition() {
@@ -320,8 +485,8 @@ func (u *UserInterface) updateInputStateForFrame(deviceScaleFactor float64) erro
 
 	if !math.IsNaN(u.savedCursorX) && !math.IsNaN(u.savedCursorY) {
 		// If savedCursorX and savedCursorY are valid values, the cursor is saved just before entering or exiting from fullscreen.
-		// Even after entering or exiting from fullscreening, the outside (body) size is not updated for a while.
-		// Wait for the outside size updated.
+		// Even after entering or exiting from fullscreen, the outside (body) size is not updated for a while.
+		// Wait for the outside size to be updated.
 		if w, h := u.outsideSize(); u.savedOutsideWidth != w || u.savedOutsideHeight != h {
 			u.inputState.CursorX = u.savedCursorX
 			u.inputState.CursorY = u.savedCursorY

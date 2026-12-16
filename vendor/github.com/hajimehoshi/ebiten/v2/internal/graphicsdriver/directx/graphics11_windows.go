@@ -16,6 +16,7 @@ package directx
 
 import (
 	"fmt"
+	"image"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -23,6 +24,7 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/internal/color"
 	"github.com/hajimehoshi/ebiten/v2/internal/graphics"
 	"github.com/hajimehoshi/ebiten/v2/internal/graphicsdriver"
+	"github.com/hajimehoshi/ebiten/v2/internal/graphicsdriver/readbackcache"
 	"github.com/hajimehoshi/ebiten/v2/internal/shaderir"
 	"github.com/hajimehoshi/ebiten/v2/internal/shaderir/hlsl"
 )
@@ -157,6 +159,10 @@ type graphics11 struct {
 	shaders      map[graphicsdriver.ShaderID]*shader11
 	nextShaderID graphicsdriver.ShaderID
 
+	// stagingTextures are idle staging textures for pixel read-backs available for reuse, keyed by their size.
+	// Only completed read-backs enter this cache; pending read-backs own their textures.
+	stagingTextures readbackcache.Cache[image.Point, *_ID3D11Texture2D]
+
 	vertexBuffer            *_ID3D11Buffer
 	vertexBufferSizeInBytes uint32
 
@@ -170,7 +176,7 @@ type graphics11 struct {
 	window       windows.HWND
 }
 
-func newGraphics11(useWARP bool, useDebugLayer bool) (gr11 *graphics11, ferr error) {
+func newGraphics11(useWARP bool, useDebugLayer bool) (gr11 *graphics11, err error) {
 	g := &graphics11{
 		vsyncEnabled: true,
 	}
@@ -186,7 +192,7 @@ func newGraphics11(useWARP bool, useDebugLayer bool) (gr11 *graphics11, ferr err
 	}
 
 	// Avoid _D3D_FEATURE_LEVEL_11_1 as DirectX 11.0 doesn't recognize this.
-	// Avoid _D3D_FEATURE_LEVEL_9_* for some shaders features (#1431).
+	// Avoid _D3D_FEATURE_LEVEL_9_* for some shader features (#1431).
 	featureLevels := []_D3D_FEATURE_LEVEL{
 		_D3D_FEATURE_LEVEL_11_0,
 		_D3D_FEATURE_LEVEL_10_1,
@@ -201,7 +207,7 @@ func newGraphics11(useWARP bool, useDebugLayer bool) (gr11 *graphics11, ferr err
 	}
 	g.device = (*_ID3D11Device)(d)
 	defer func() {
-		if ferr != nil {
+		if err != nil {
 			g.device.Release()
 			g.device = nil
 		}
@@ -209,7 +215,7 @@ func newGraphics11(useWARP bool, useDebugLayer bool) (gr11 *graphics11, ferr err
 	g.featureLevel = fl
 	g.deviceContext = (*_ID3D11DeviceContext)(ctx)
 	defer func() {
-		if ferr != nil {
+		if err != nil {
 			g.deviceContext.Release()
 			g.deviceContext = nil
 		}
@@ -242,7 +248,7 @@ func newGraphics11(useWARP bool, useDebugLayer bool) (gr11 *graphics11, ferr err
 	}
 	g.graphicsInfra = gi
 	defer func() {
-		if ferr != nil {
+		if err != nil {
 			g.graphicsInfra.release()
 			g.graphicsInfra = nil
 		}
@@ -252,7 +258,8 @@ func newGraphics11(useWARP bool, useDebugLayer bool) (gr11 *graphics11, ferr err
 
 	// Set the rasterizer state.
 	if g.rasterizerState == nil {
-		rs, err := g.device.CreateRasterizerState(&_D3D11_RASTERIZER_DESC{
+		var rs *_ID3D11RasterizerState
+		rs, err = g.device.CreateRasterizerState(&_D3D11_RASTERIZER_DESC{
 			FillMode:              _D3D11_FILL_SOLID,
 			CullMode:              _D3D11_CULL_NONE,
 			FrontCounterClockwise: 0,
@@ -269,7 +276,7 @@ func newGraphics11(useWARP bool, useDebugLayer bool) (gr11 *graphics11, ferr err
 		}
 		g.rasterizerState = rs
 		defer func() {
-			if ferr != nil {
+			if err != nil {
 				g.rasterizerState.Release()
 				g.rasterizerState = nil
 			}
@@ -333,6 +340,7 @@ func (g *graphics11) SetVertices(vertices []float32, indices []uint32) error {
 		if g.vertexBuffer != nil {
 			g.vertexBuffer.Release()
 			g.vertexBuffer = nil
+			g.vertexBufferSizeInBytes = 0
 		}
 		b, err := g.device.CreateBuffer(&_D3D11_BUFFER_DESC{
 			ByteWidth:      size,
@@ -352,6 +360,7 @@ func (g *graphics11) SetVertices(vertices []float32, indices []uint32) error {
 		if g.indexBuffer != nil {
 			g.indexBuffer.Release()
 			g.indexBuffer = nil
+			g.indexBufferSizeInBytes = 0
 		}
 		b, err := g.device.CreateBuffer(&_D3D11_BUFFER_DESC{
 			ByteWidth:      size,
@@ -425,6 +434,8 @@ func (g *graphics11) NewScreenFramebufferImage(width, height int) (graphicsdrive
 	if g.screenImage != nil {
 		// Dispose the screen image, so that no reference to the swap chain's buffer remains before
 		// ResizeBuffers.
+		// The context also holds a reference to the bound render-target view.
+		g.deviceContext.OMSetRenderTargets(nil)
 		g.screenImage.Dispose()
 		g.screenImage = nil
 	}
@@ -531,7 +542,7 @@ func (g *graphics11) removeShader(s *shader11) {
 
 func (g *graphics11) DrawTriangles(dstID graphicsdriver.ImageID, srcIDs [graphics.ShaderSrcImageCount]graphicsdriver.ImageID, shaderID graphicsdriver.ShaderID, dstRegions []graphicsdriver.DstRegion, indexOffset int, blend graphicsdriver.Blend, uniforms []uint32) error {
 	// Remove bound textures first. This is needed to avoid warnings on the debugger.
-	g.deviceContext.OMSetRenderTargets([]*_ID3D11RenderTargetView{nil}, nil)
+	g.deviceContext.OMSetRenderTargets([]*_ID3D11RenderTargetView{nil})
 	var srvs [graphics.ShaderSrcImageCount]*_ID3D11ShaderResourceView
 	g.deviceContext.PSSetShaderResources(0, srvs[:])
 

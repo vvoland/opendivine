@@ -11,7 +11,9 @@ import (
 	"image"
 	"log/slog"
 	"math"
+	"math/bits"
 	"runtime"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -108,7 +110,7 @@ func createIcon(image *Image, xhot, yhot int, icon bool) (_HICON, error) {
 
 	source := image.Pixels
 	target := unsafe.Slice((*byte)(unsafe.Pointer(targetPtr)), len(source))
-	for i := 0; i < len(source)/4; i++ {
+	for i := range len(source) / 4 {
 		target[4*i] = source[4*i+2]
 		target[4*i+1] = source[4*i+1]
 		target[4*i+2] = source[4*i+0]
@@ -174,9 +176,9 @@ func (w *Window) updateCursorImage() error {
 			_SetCursor(cursor)
 		}
 	} else {
-		// Connected via Remote Desktop, nil cursor will present SetCursorPos the move the cursor.
-		// using a blank cursor fix that.
-		// When not via Remote Desktop, platformWindow.blankCursor should be nil.
+		// When connected via Remote Desktop, a nil cursor prevents SetCursorPos from moving the cursor.
+		// A blank cursor fixes that.
+		// When not connected via Remote Desktop, platformWindow.blankCursor should be nil.
 		_SetCursor(_glfw.platformWindow.blankCursor)
 	}
 	return nil
@@ -468,17 +470,30 @@ func (w *Window) fitToMonitor() error {
 	return nil
 }
 
-func (w *Window) acquireMonitor() error {
+func (w *Window) acquireMonitor() (err error) {
 	if _glfw.platformWindow.acquiredMonitorCount == 0 {
 		_SetThreadExecutionState(_ES_CONTINUOUS | _ES_DISPLAY_REQUIRED)
+		var restoreMouseTrails bool
+		defer func() {
+			if err == nil {
+				return
+			}
+			_SetThreadExecutionState(_ES_CONTINUOUS)
+			if restoreMouseTrails {
+				if restoreErr := _SystemParametersInfoW(_SPI_SETMOUSETRAILS, _glfw.platformWindow.mouseTrailSize, nil, 0); restoreErr != nil {
+					err = errors.Join(err, restoreErr)
+				}
+			}
+		}()
 
 		// HACK: When mouse trails are enabled the cursor becomes invisible when
 		//       the OpenGL ICD switches to page flipping
 		if winver.IsWindowsXPOrGreater() {
-			if err := _SystemParametersInfoW(_SPI_GETMOUSETRAILS, 0, uintptr(unsafe.Pointer(&_glfw.platformWindow.mouseTrailSize)), 0); err != nil {
+			if err := _SystemParametersInfoW(_SPI_GETMOUSETRAILS, 0, unsafe.Pointer(&_glfw.platformWindow.mouseTrailSize), 0); err != nil {
 				return err
 			}
-			if err := _SystemParametersInfoW(_SPI_SETMOUSETRAILS, 0, 0, 0); err != nil {
+			restoreMouseTrails = true
+			if err := _SystemParametersInfoW(_SPI_SETMOUSETRAILS, 0, nil, 0); err != nil {
 				return err
 			}
 		}
@@ -486,6 +501,11 @@ func (w *Window) acquireMonitor() error {
 
 	if w.monitor.window == nil {
 		_glfw.platformWindow.acquiredMonitorCount++
+		defer func() {
+			if err != nil {
+				_glfw.platformWindow.acquiredMonitorCount--
+			}
+		}()
 	}
 
 	if err := w.monitor.setVideoModeWin32(&w.videoMode); err != nil {
@@ -499,6 +519,10 @@ func (w *Window) releaseMonitor() error {
 	if w.monitor.window != w {
 		return nil
 	}
+	defer func() {
+		w.monitor.inputMonitorWindow(nil)
+		w.monitor.restoreVideoModeWin32()
+	}()
 
 	_glfw.platformWindow.acquiredMonitorCount--
 	if _glfw.platformWindow.acquiredMonitorCount == 0 {
@@ -506,14 +530,12 @@ func (w *Window) releaseMonitor() error {
 
 		// HACK: Restore mouse trail length saved in acquireMonitor
 		if winver.IsWindowsXPOrGreater() {
-			if err := _SystemParametersInfoW(_SPI_SETMOUSETRAILS, _glfw.platformWindow.mouseTrailSize, 0, 0); err != nil {
+			if err := _SystemParametersInfoW(_SPI_SETMOUSETRAILS, _glfw.platformWindow.mouseTrailSize, nil, 0); err != nil {
 				return err
 			}
 		}
 	}
 
-	w.monitor.inputMonitorWindow(nil)
-	w.monitor.restoreVideoModeWin32()
 	return nil
 }
 
@@ -911,19 +933,32 @@ func windowProc(hWnd windows.HWND, uMsg uint32, wParam _WPARAM, lParam _LPARAM) 
 			_glfw.errors = append(_glfw.errors, err)
 			return 0
 		}
+		// The size comes from the device driver, and a report shorter than
+		// _RAWINPUT cannot be interpreted as a mouse event.
+		if size < uint32(unsafe.Sizeof(_RAWINPUT{})) {
+			break
+		}
 		if size > uint32(len(_glfw.platformWindow.rawInput)) {
 			_glfw.platformWindow.rawInput = make([]byte, size)
 		}
 
 		size = uint32(len(_glfw.platformWindow.rawInput))
-		if _, err := _GetRawInputData(ri, _RID_INPUT, unsafe.Pointer(&_glfw.platformWindow.rawInput[0]), &size); err != nil {
+		n, err := _GetRawInputData(ri, _RID_INPUT, unsafe.Pointer(&_glfw.platformWindow.rawInput[0]), &size)
+		if err != nil {
 			_glfw.errors = append(_glfw.errors, err)
 			return 0
 			// TODO: break?
 		}
+		if n < uint32(unsafe.Sizeof(_RAWINPUT{})) {
+			break
+		}
+
+		data := (*_RAWINPUT)(unsafe.Pointer(&_glfw.platformWindow.rawInput[0]))
+		if data.header.dwType != _RIM_TYPEMOUSE {
+			break
+		}
 
 		var dx, dy int
-		data := (*_RAWINPUT)(unsafe.Pointer(&_glfw.platformWindow.rawInput[0]))
 		if data.mouse.usFlags&_MOUSE_MOVE_ABSOLUTE != 0 {
 			if _glfw.platformWindow.isRemoteSession {
 				// Remote Desktop Mode
@@ -980,14 +1015,32 @@ func windowProc(hWnd windows.HWND, uMsg uint32, wParam _WPARAM, lParam _LPARAM) 
 		window.inputCursorEnter(false)
 		return 0
 
+	case _DM_POINTERHITTEST:
+		// Hand a contact on a precision touchpad to Direct Manipulation to receive pans and pinches.
+		// Other pointers, including mice, are not affected.
+		if dm := window.platform.directManipulation; dm != nil {
+			id := uint32(_LOWORD(uint32(wParam)))
+			if t, err := _GetPointerType(id); err == nil && t == _PT_TOUCHPAD {
+				if err := dm.viewport.SetContact(id); err != nil {
+					window.disableDirectManipulation()
+				} else {
+					dm.contactTime = time.Now()
+				}
+			}
+		}
+
 	case _WM_MOUSEWHEEL:
-		window.inputScroll(0, float64(int16(_HIWORD(uint32(wParam))))/_WHEEL_DELTA)
+		notches := float64(int16(_HIWORD(uint32(wParam)))) / _WHEEL_DELTA
+		amount, unit := wheelScrollAmount(notches, wheelScrollSetting(_SPI_GETWHEELSCROLLLINES))
+		window.inputScroll(0, notches, 0, amount, unit)
 		return 0
 
 	case _WM_MOUSEHWHEEL:
 		// This message is only sent on Windows Vista and later
 		// NOTE: The X-axis is inverted for consistency with macOS and X11
-		window.inputScroll(float64(-(int16(_HIWORD(uint32(wParam))))/_WHEEL_DELTA), 0)
+		notches := -float64(int16(_HIWORD(uint32(wParam)))) / _WHEEL_DELTA
+		amount, unit := wheelScrollAmount(notches, wheelScrollSetting(_SPI_GETWHEELSCROLLCHARS))
+		window.inputScroll(notches, 0, amount, 0, unit)
 		return 0
 
 	case _WM_ENTERSIZEMOVE, _WM_ENTERMENULOOP:
@@ -1239,7 +1292,7 @@ func windowProc(hWnd windows.HWND, uMsg uint32, wParam _WPARAM, lParam _LPARAM) 
 	return uintptr(_DefWindowProcW(hWnd, uMsg, wParam, lParam))
 }
 
-var windowProcPtr = windows.NewCallbackCDecl(windowProc)
+var windowProcPtr = windows.NewCallback(windowProc)
 
 // handleToWindow is accessed only from the OS thread that created the windows: it is written when
 // a window is created or destroyed, and it is read in windowProc and in platformPollEvents. Win32
@@ -1512,6 +1565,14 @@ func (w *Window) platformCreateWindow(wndconfig *wndconfig, ctxconfig *ctxconfig
 		return err
 	}
 
+	if !microsoftgdk.IsXbox() {
+		// Direct Manipulation is optional. Without it, gestures on a touchpad are reported as mouse
+		// wheel messages and no pinch is reported.
+		if dm, err := newDirectManipulation(w.platform.handle); err == nil {
+			w.platform.directManipulation = dm
+		}
+	}
+
 	if ctxconfig.client != NoAPI {
 		if ctxconfig.source == NativeContextAPI {
 			if err := initWGL(); err != nil {
@@ -1587,6 +1648,8 @@ func (w *Window) platformDestroyWindow() error {
 		}
 	}
 
+	w.disableDirectManipulation()
+
 	if w.platform.handle != 0 {
 		if !microsoftgdk.IsXbox() {
 			// An error 'invalid window handle' can occur without any specific reasons (#2551).
@@ -1621,6 +1684,24 @@ func (w *Window) platformSetWindowTitle(title string) error {
 	return _SetWindowTextW(w.platform.handle, title)
 }
 
+// classIcon returns the icon handle stored in the window class of hWnd at nIndex, or 0 when the
+// class has no such icon.
+func classIcon(hWnd windows.HWND, nIndex int32) (_HICON, error) {
+	// GetClassLongPtrW is not exported on 32-bit Windows, where it is a macro for GetClassLongW.
+	if bits.UintSize == 64 {
+		i, err := _GetClassLongPtrW(hWnd, nIndex)
+		if err != nil {
+			return 0, err
+		}
+		return _HICON(i), nil
+	}
+	i, err := _GetClassLongW(hWnd, nIndex)
+	if err != nil {
+		return 0, err
+	}
+	return _HICON(i), nil
+}
+
 func (w *Window) platformSetWindowIcon(images []*Image) error {
 	var bigIcon, smallIcon _HICON
 
@@ -1651,20 +1732,21 @@ func (w *Window) platformSetWindowIcon(images []*Image) error {
 		}
 		smallIcon, err = createIcon(smallImage, 0, 0, false)
 		if err != nil {
-			_ = _DestroyIcon(bigIcon)
-			return err
+			return errors.Join(err, _DestroyIcon(bigIcon))
 		}
 	} else {
-		i, err := _GetClassLongPtrW(w.platform.handle, _GCLP_HICON)
+		// A class icon can be 0, e.g. when the class sets no small icon. A 0 handle is valid
+		// for WM_SETICON and leaves the class icon in place.
+		i, err := classIcon(w.platform.handle, _GCLP_HICON)
 		if err != nil {
 			return err
 		}
-		bigIcon = _HICON(i)
-		i, err = _GetClassLongPtrW(w.platform.handle, _GCLP_HICONSM)
+		bigIcon = i
+		i, err = classIcon(w.platform.handle, _GCLP_HICONSM)
 		if err != nil {
 			return err
 		}
-		smallIcon = _HICON(i)
+		smallIcon = i
 	}
 
 	_SendMessageW(w.platform.handle, _WM_SETICON, _ICON_BIG, _LPARAM(bigIcon))
@@ -1864,6 +1946,18 @@ func (w *Window) platformMaximizeWindow() error {
 		}
 	}
 	return nil
+}
+
+func (w *Window) platformMaximizeSupported() bool {
+	return true
+}
+
+func (w *Window) platformIconifySupported() bool {
+	return true
+}
+
+func (w *Window) platformRestoreSupported() bool {
+	return true
 }
 
 func (w *Window) platformShowWindow() {
@@ -2219,10 +2313,6 @@ func platformRawMouseMotionSupported() bool {
 }
 
 func platformPollEvents() error {
-	if len(_glfw.errors) > 0 {
-		return _glfw.errors[0]
-	}
-
 	var msg _MSG
 	for _PeekMessageW(&msg, 0, 0, 0, _PM_REMOVE) {
 		if msg.message == _WM_QUIT {
@@ -2235,6 +2325,14 @@ func platformPollEvents() error {
 		} else {
 			_TranslateMessage(&msg)
 			_DispatchMessageW(&msg)
+		}
+	}
+
+	for _, window := range _glfw.windows {
+		if dm := window.platform.directManipulation; dm != nil {
+			if err := dm.update(window); err != nil {
+				window.disableDirectManipulation()
+			}
 		}
 	}
 
@@ -2300,6 +2398,9 @@ func platformPollEvents() error {
 }
 
 func platformWaitEvents() error {
+	if directManipulationPolling() {
+		return platformWaitEventsTimeout(directManipulationPollingInterval.Seconds())
+	}
 	if err := _WaitMessage(); err != nil {
 		return err
 	}
@@ -2310,6 +2411,9 @@ func platformWaitEvents() error {
 }
 
 func platformWaitEventsTimeout(timeout float64) error {
+	if directManipulationPolling() {
+		timeout = min(timeout, directManipulationPollingInterval.Seconds())
+	}
 	if _, err := _MsgWaitForMultipleObjects(0, nil, false, uint32(timeout*1e3), _QS_ALLINPUT); err != nil {
 		return err
 	}
@@ -2420,7 +2524,7 @@ func (w *Window) platformSetCursorMode(mode int) error {
 
 func platformGetScancodeName(scancode int) (string, error) {
 	if scancode < 0 || scancode > (_KF_EXTENDED|0xff) {
-		return "", fmt.Errorf("glfw: invalid scancode %d: %w", scancode, InvalidValue)
+		return "", fmt.Errorf("%w: invalid scancode %d", ErrInvalidValue, scancode)
 	}
 	key := _glfw.platformWindow.keycodes[scancode]
 	if key == KeyUnknown {
@@ -2433,11 +2537,11 @@ func platformGetKeyScancode(key Key) int {
 	return _glfw.platformWindow.scancodes[key]
 }
 
-func (c *Cursor) platformCreateCursor(img *image.NRGBA, xhot, yhot int) error {
-	if microsoftgdk.IsXbox() {
-		return nil
-	}
+func platformCustomCursorSupported() bool {
+	return !microsoftgdk.IsXbox()
+}
 
+func (c *Cursor) platformCreateCursor(img *image.NRGBA, xhot, yhot int) error {
 	b := img.Bounds()
 	w := b.Dx()
 	h := b.Dy()
@@ -2530,7 +2634,29 @@ func platformGetClipboardString() (string, error) {
 
 func (w *Window) GetWin32Window() (windows.HWND, error) {
 	if !_glfw.initialized {
-		return 0, NotInitialized
+		return 0, ErrNotInitialized
 	}
 	return w.platform.handle, nil
+}
+
+// wheelScrollSetting returns the system's scroll amount per wheel notch for action, which is
+// _SPI_GETWHEELSCROLLLINES (lines) or _SPI_GETWHEELSCROLLCHARS (characters). The Windows default
+// applies when the query fails.
+func wheelScrollSetting(action uint32) uint32 {
+	var n uint32
+	if err := _SystemParametersInfoW(action, 0, unsafe.Pointer(&n), 0); err != nil {
+		return 3
+	}
+	return n
+}
+
+// wheelScrollAmount converts wheel notches to a scroll amount under a system scroll setting: a count
+// of lines (or characters) per notch, 0 for no scrolling, or _WHEEL_PAGESCROLL for a page per notch.
+// A character counts as a line. _WHEEL_PAGESCROLL is documented for the line setting; the character
+// setting reads it the same way.
+func wheelScrollAmount(notches float64, setting uint32) (float64, ScrollUnit) {
+	if setting == _WHEEL_PAGESCROLL {
+		return notches, ScrollUnitPage
+	}
+	return notches * float64(setting), ScrollUnitLine
 }

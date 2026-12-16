@@ -34,7 +34,7 @@ func init() {
 	for i := range pix {
 		pix[i] = 0xff
 	}
-	// This is hacky, but WritePixels is better than Fill in term of automatic texture packing.
+	// This is hacky, but WritePixels is better than Fill in terms of automatic texture packing.
 	whiteImage.WritePixels(pix)
 }
 
@@ -50,19 +50,21 @@ func useCachedVerticesAndIndicesForUtil(fn func([]ebiten.Vertex, []uint32) (vs [
 	theCachedVerticesForUtil, theCachedIndicesForUtil = fn(theCachedVerticesForUtil[:0], theCachedIndicesForUtil[:0])
 }
 
-func circleVertexCount(r float32) int {
+func circleVertexCount(r float64) int {
 	const maxCircleVertexCount = 8192
 
-	if !(r > 0) || math.IsInf(float64(r), 0) {
+	// A full circle with a larger radius cannot have finite float32 vertices.
+	if !(r > 0) || r > math.MaxFloat32 {
 		return 0
 	}
 
 	// At this count, the error from approximating a circle is comparable to
 	// float32 precision, so additional vertices cannot meaningfully improve it.
-	if float64(r) >= maxCircleVertexCount/math.Pi {
+	if r >= maxCircleVertexCount/math.Pi {
 		return maxCircleVertexCount
 	}
-	return int(math.Ceil(math.Pi * float64(r)))
+	// At least three vertices are needed to form non-degenerate triangles.
+	return max(3, int(math.Ceil(math.Pi*r)))
 }
 
 var (
@@ -74,7 +76,15 @@ var (
 )
 
 // StrokeLine strokes a line (x0, y0)-(x1, y1) with the specified width and color.
+// If any coordinate is infinite or NaN, StrokeLine does nothing.
+// Otherwise, zero, infinite, and NaN stroke widths draw nothing, and negative finite stroke widths cause a panic.
 func StrokeLine(dst *ebiten.Image, x0, y0, x1, y1 float32, strokeWidth float32, clr color.Color, antialias bool) {
+	if !isRegular(float64(x0)) || !isRegular(float64(y0)) || !isRegular(float64(x1)) || !isRegular(float64(y1)) {
+		return
+	}
+	if !checkRegularNonNegative(float64(strokeWidth), "stroke width") || strokeWidth == 0 {
+		return
+	}
 	if antialias {
 		path := thePathPool.Get().(*Path)
 		defer func() {
@@ -94,26 +104,48 @@ func StrokeLine(dst *ebiten.Image, x0, y0, x1, y1 float32, strokeWidth float32, 
 
 	// Use a regular DrawImage for batching.
 	op := &ebiten.DrawImageOptions{}
-	op.GeoM.Scale(math.Hypot(float64(x1-x0), float64(y1-y0)), float64(strokeWidth))
-	op.GeoM.Translate(0, -float64(strokeWidth)/2)
-	op.GeoM.Rotate(math.Atan2(float64(y1-y0), float64(x1-x0)))
-	op.GeoM.Translate(float64(x0), float64(y0))
+	op.GeoM = strokeLineGeoM(x0, y0, x1, y1, strokeWidth)
 	op.ColorScale.ScaleWithColor(clr)
 	dst.DrawImage(whiteSubImage, op)
 }
 
-// FillRect fills a rectangle with the specified width and color.
+func strokeLineGeoM(x0, y0, x1, y1, strokeWidth float32) ebiten.GeoM {
+	dx := float64(x1) - float64(x0)
+	dy := float64(y1) - float64(y0)
+	var geoM ebiten.GeoM
+	geoM.Scale(math.Hypot(dx, dy), float64(strokeWidth))
+	geoM.Translate(0, -float64(strokeWidth)/2)
+	geoM.Rotate(math.Atan2(dy, dx))
+	geoM.Translate(float64(x0), float64(y0))
+	return geoM
+}
+
+// FillRect fills a rectangle with the specified position (x, y), size (width, height) and color.
+// If the position or dimensions are infinite or NaN, FillRect does nothing.
+// Negative width or height extends the rectangle left or up from (x, y), respectively.
+// If either dimension is zero, FillRect does nothing.
 func FillRect(dst *ebiten.Image, x, y, width, height float32, clr color.Color, antialias bool) {
+	fillRect(dst, float64(x), float64(y), float64(width), float64(height), clr, antialias)
+}
+
+func fillRect(dst *ebiten.Image, x, y, width, height float64, clr color.Color, antialias bool) {
+	if !isRegular(x) || !isRegular(y) || !isRegular(width) || !isRegular(height) {
+		return
+	}
+	if width == 0 || height == 0 {
+		return
+	}
+
 	if antialias {
 		path := thePathPool.Get().(*Path)
 		defer func() {
 			path.Reset()
 			thePathPool.Put(path)
 		}()
-		path.MoveTo(x, y)
-		path.LineTo(x, y+height)
-		path.LineTo(x+width, y+height)
-		path.LineTo(x+width, y)
+		path.moveTo(x, y)
+		path.lineTo(x, y+height)
+		path.lineTo(x+width, y+height)
+		path.lineTo(x+width, y)
 		drawOp := &DrawPathOptions{}
 		drawOp.AntiAlias = true
 		drawOp.ColorScale.ScaleWithColor(clr)
@@ -123,34 +155,60 @@ func FillRect(dst *ebiten.Image, x, y, width, height float32, clr color.Color, a
 
 	// Use a regular DrawImage for batching.
 	op := &ebiten.DrawImageOptions{}
-	op.GeoM.Scale(float64(width), float64(height))
-	op.GeoM.Translate(float64(x), float64(y))
+	op.GeoM.Scale(width, height)
+	op.GeoM.Translate(x, y)
 	op.ColorScale.ScaleWithColor(clr)
 	dst.DrawImage(whiteSubImage, op)
 }
 
-// DrawFilledRect fills a rectangle with the specified width and color.
+// DrawFilledRect fills a rectangle with the specified position (x, y), size (width, height) and color.
+// If the position or dimensions are infinite or NaN, DrawFilledRect does nothing.
+// Negative width or height extends the rectangle left or up from (x, y), respectively.
+// If either dimension is zero, DrawFilledRect does nothing.
 //
 // Deprecated: as of v2.9. Use [FillRect] instead.
 func DrawFilledRect(dst *ebiten.Image, x, y, width, height float32, clr color.Color, antialias bool) {
 	FillRect(dst, x, y, width, height, clr, antialias)
 }
 
-// StrokeRect strokes a rectangle with the specified width and color.
+// StrokeRect strokes a rectangle with the specified position (x, y), size (width, height), stroke width and color.
+// If the position or dimensions are infinite or NaN, StrokeRect does nothing.
+// Negative width or height extends the rectangle left or up from (x, y), respectively.
+// If both dimensions are zero, StrokeRect does nothing.
+// Otherwise, zero, infinite, and NaN stroke widths draw nothing, and negative finite stroke widths cause a panic.
+// With a positive finite stroke width, exactly one zero dimension produces a line with butt caps.
 func StrokeRect(dst *ebiten.Image, x, y, width, height float32, strokeWidth float32, clr color.Color, antialias bool) {
+	strokeRect(dst, float64(x), float64(y), float64(width), float64(height), float64(strokeWidth), clr, antialias)
+}
+
+func strokeRect(dst *ebiten.Image, x, y, width, height, strokeWidth float64, clr color.Color, antialias bool) {
+	if !isRegular(x) || !isRegular(y) || !isRegular(width) || !isRegular(height) {
+		return
+	}
+	if width == 0 && height == 0 {
+		return
+	}
+	if !checkRegularNonNegative(strokeWidth, "stroke width") || strokeWidth == 0 {
+		return
+	}
+
 	if antialias {
 		path := thePathPool.Get().(*Path)
 		defer func() {
 			path.Reset()
 			thePathPool.Put(path)
 		}()
-		path.MoveTo(x, y)
-		path.LineTo(x, y+height)
-		path.LineTo(x+width, y+height)
-		path.LineTo(x+width, y)
-		path.Close()
+		path.moveTo(x, y)
+		if width == 0 || height == 0 {
+			path.lineTo(x+width, y+height)
+		} else {
+			path.lineTo(x, y+height)
+			path.lineTo(x+width, y+height)
+			path.lineTo(x+width, y)
+			path.Close()
+		}
 		strokeOp := &StrokeOptions{}
-		strokeOp.Width = strokeWidth
+		strokeOp.Width = float32(strokeWidth)
 		strokeOp.MiterLimit = 10
 		drawOp := &DrawPathOptions{}
 		drawOp.AntiAlias = true
@@ -159,12 +217,26 @@ func StrokeRect(dst *ebiten.Image, x, y, width, height float32, strokeWidth floa
 		return
 	}
 
-	if strokeWidth <= 0 {
+	if width < 0 {
+		x += width
+		width = -width
+	}
+	if height < 0 {
+		y += height
+		height = -height
+	}
+
+	if width == 0 {
+		fillRect(dst, x-strokeWidth/2, y, strokeWidth, height, clr, false)
+		return
+	}
+	if height == 0 {
+		fillRect(dst, x, y-strokeWidth/2, width, strokeWidth, clr, false)
 		return
 	}
 
 	if strokeWidth >= width || strokeWidth >= height {
-		FillRect(dst, x-strokeWidth/2, y-strokeWidth/2, width+strokeWidth, height+strokeWidth, clr, false)
+		fillRect(dst, x-strokeWidth/2, y-strokeWidth/2, width+strokeWidth, height+strokeWidth, clr, false)
 		return
 	}
 
@@ -172,46 +244,63 @@ func StrokeRect(dst *ebiten.Image, x, y, width, height float32, strokeWidth floa
 	{
 		// Render the top side.
 		op := &ebiten.DrawImageOptions{}
-		op.GeoM.Scale(float64(width+strokeWidth), float64(strokeWidth))
-		op.GeoM.Translate(float64(x-strokeWidth/2), float64(y-strokeWidth/2))
+		op.GeoM.Scale(width+strokeWidth, strokeWidth)
+		op.GeoM.Translate(x-strokeWidth/2, y-strokeWidth/2)
 		op.ColorScale.ScaleWithColor(clr)
 		dst.DrawImage(whiteSubImage, op)
 	}
 	{
 		// Render the left side.
 		op := &ebiten.DrawImageOptions{}
-		op.GeoM.Scale(float64(strokeWidth), float64(height-strokeWidth))
-		op.GeoM.Translate(float64(x-strokeWidth/2), float64(y+strokeWidth/2))
+		op.GeoM.Scale(strokeWidth, height-strokeWidth)
+		op.GeoM.Translate(x-strokeWidth/2, y+strokeWidth/2)
 		op.ColorScale.ScaleWithColor(clr)
 		dst.DrawImage(whiteSubImage, op)
 	}
 	{
 		// Render the right side.
 		op := &ebiten.DrawImageOptions{}
-		op.GeoM.Scale(float64(strokeWidth), float64(height-strokeWidth))
-		op.GeoM.Translate(float64(x+width-strokeWidth/2), float64(y+strokeWidth/2))
+		op.GeoM.Scale(strokeWidth, height-strokeWidth)
+		op.GeoM.Translate(x+width-strokeWidth/2, y+strokeWidth/2)
 		op.ColorScale.ScaleWithColor(clr)
 		dst.DrawImage(whiteSubImage, op)
 	}
 	{
 		// Render the bottom side.
 		op := &ebiten.DrawImageOptions{}
-		op.GeoM.Scale(float64(width+strokeWidth), float64(strokeWidth))
-		op.GeoM.Translate(float64(x-strokeWidth/2), float64(y+height-strokeWidth/2))
+		op.GeoM.Scale(width+strokeWidth, strokeWidth)
+		op.GeoM.Translate(x-strokeWidth/2, y+height-strokeWidth/2)
 		op.ColorScale.ScaleWithColor(clr)
 		dst.DrawImage(whiteSubImage, op)
 	}
 }
 
 // FillCircle fills a circle with the specified center position (cx, cy), the radius (r) and color.
+// If cx, cy, or r is infinite or NaN, FillCircle does nothing.
+// Otherwise, FillCircle panics if r is negative, leaving dst unchanged.
+// If r is zero, FillCircle does nothing.
 func FillCircle(dst *ebiten.Image, cx, cy, r float32, clr color.Color, antialias bool) {
+	fillCircle(dst, float64(cx), float64(cy), float64(r), clr, antialias)
+}
+
+func fillCircle(dst *ebiten.Image, cx, cy, r float64, clr color.Color, antialias bool) {
+	if !isRegular(cx) || !isRegular(cy) {
+		return
+	}
+	if !checkRegularNonNegative(r, "radius") {
+		return
+	}
+	if r == 0 {
+		return
+	}
+
 	if antialias {
 		path := thePathPool.Get().(*Path)
 		defer func() {
 			path.Reset()
 			thePathPool.Put(path)
 		}()
-		path.Arc(cx, cy, r, 0, 2*math.Pi, Clockwise)
+		path.addArc(cx, cy, r, 0, 2*math.Pi, Clockwise)
 		drawOp := &DrawPathOptions{}
 		drawOp.AntiAlias = true
 		drawOp.ColorScale.ScaleWithColor(clr)
@@ -234,8 +323,8 @@ func FillCircle(dst *ebiten.Image, cx, cy, r float32, clr color.Color, antialias
 		for i := range count {
 			angle := float64(i) * (2 * math.Pi / float64(count))
 			sin, cos := math.Sincos(angle)
-			x := cx + r*float32(cos)
-			y := cy + r*float32(sin)
+			x := float32(cx + r*cos)
+			y := float32(cy + r*sin)
 			vs = append(vs, ebiten.Vertex{
 				DstX:   x,
 				DstY:   y,
@@ -259,6 +348,9 @@ func FillCircle(dst *ebiten.Image, cx, cy, r float32, clr color.Color, antialias
 }
 
 // DrawFilledCircle fills a circle with the specified center position (cx, cy), the radius (r) and color.
+// If cx, cy, or r is infinite or NaN, DrawFilledCircle does nothing.
+// Otherwise, DrawFilledCircle panics if r is negative, leaving dst unchanged.
+// If r is zero, DrawFilledCircle does nothing.
 //
 // Deprecated: as of v2.9. Use [FillCircle] instead.
 func DrawFilledCircle(dst *ebiten.Image, cx, cy, r float32, clr color.Color, antialias bool) {
@@ -266,17 +358,38 @@ func DrawFilledCircle(dst *ebiten.Image, cx, cy, r float32, clr color.Color, ant
 }
 
 // StrokeCircle strokes a circle with the specified center position (cx, cy), the radius (r), width and color.
+// If cx, cy, or r is infinite or NaN, StrokeCircle does nothing.
+// Otherwise, StrokeCircle panics if r is negative, leaving dst unchanged.
+// If r is zero, StrokeCircle does nothing.
+// Otherwise, zero, infinite, and NaN stroke widths draw nothing, and negative finite stroke widths cause a panic.
 func StrokeCircle(dst *ebiten.Image, cx, cy, r float32, strokeWidth float32, clr color.Color, antialias bool) {
+	strokeCircle(dst, float64(cx), float64(cy), float64(r), float64(strokeWidth), clr, antialias)
+}
+
+func strokeCircle(dst *ebiten.Image, cx, cy, r, strokeWidth float64, clr color.Color, antialias bool) {
+	if !isRegular(cx) || !isRegular(cy) {
+		return
+	}
+	if !checkRegularNonNegative(r, "radius") {
+		return
+	}
+	if r == 0 {
+		return
+	}
+	if !checkRegularNonNegative(strokeWidth, "stroke width") || strokeWidth == 0 {
+		return
+	}
+
 	if antialias {
 		path := thePathPool.Get().(*Path)
 		defer func() {
 			path.Reset()
 			thePathPool.Put(path)
 		}()
-		path.Arc(cx, cy, r, 0, 2*math.Pi, Clockwise)
+		path.addArc(cx, cy, r, 0, 2*math.Pi, Clockwise)
 		path.Close()
 		strokeOp := &StrokeOptions{}
-		strokeOp.Width = strokeWidth
+		strokeOp.Width = float32(strokeWidth)
 		strokeOp.LineJoin = LineJoinRound
 		drawOp := &DrawPathOptions{}
 		drawOp.AntiAlias = true
@@ -285,16 +398,14 @@ func StrokeCircle(dst *ebiten.Image, cx, cy, r float32, strokeWidth float32, clr
 		return
 	}
 
-	if strokeWidth <= 0 {
-		return
-	}
-
 	if strokeWidth >= 2*r {
-		FillCircle(dst, cx, cy, r+strokeWidth/2, clr, false)
+		fillCircle(dst, cx, cy, r+strokeWidth/2, clr, false)
 		return
 	}
 
-	count := circleVertexCount(r + strokeWidth/2)
+	outerRadius := r + strokeWidth/2
+	innerRadius := r - strokeWidth/2
+	count := circleVertexCount(outerRadius)
 	if count == 0 {
 		return
 	}
@@ -309,8 +420,8 @@ func StrokeCircle(dst *ebiten.Image, cx, cy, r float32, strokeWidth float32, clr
 		for i := range count {
 			angle := float64(i) * (2 * math.Pi / float64(count))
 			sin, cos := math.Sincos(angle)
-			x0 := cx + (r+strokeWidth/2)*float32(cos)
-			y0 := cy + (r+strokeWidth/2)*float32(sin)
+			x0 := float32(cx + outerRadius*cos)
+			y0 := float32(cy + outerRadius*sin)
 			vs = append(vs, ebiten.Vertex{
 				DstX:   x0,
 				DstY:   y0,
@@ -321,8 +432,8 @@ func StrokeCircle(dst *ebiten.Image, cx, cy, r float32, strokeWidth float32, clr
 				ColorB: cbf,
 				ColorA: caf,
 			})
-			x1 := cx + (r-strokeWidth/2)*float32(cos)
-			y1 := cy + (r-strokeWidth/2)*float32(sin)
+			x1 := float32(cx + innerRadius*cos)
+			y1 := float32(cy + innerRadius*sin)
 			vs = append(vs, ebiten.Vertex{
 				DstX:   x1,
 				DstY:   y1,
@@ -346,6 +457,10 @@ func StrokeCircle(dst *ebiten.Image, cx, cy, r float32, strokeWidth float32, clr
 
 // StrokePath strokes the specified path with the specified options.
 func StrokePath(dst *ebiten.Image, path *Path, strokeOptions *StrokeOptions, drawPathOptions *DrawPathOptions) {
+	if path == nil || len(path.subPaths) == 0 {
+		return
+	}
+
 	if strokeOptions == nil {
 		strokeOptions = &StrokeOptions{}
 	}

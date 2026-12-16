@@ -16,7 +16,6 @@ package directx
 
 import (
 	"fmt"
-	"math"
 	"runtime"
 	"structs"
 	"syscall"
@@ -32,18 +31,20 @@ import (
 // * https://github.com/microsoft/win32metadata
 
 const (
-	_D3D12_APPEND_ALIGNED_ELEMENT            = 0xffffffff
-	_D3D12_DEFAULT_DEPTH_BIAS                = 0
-	_D3D12_DEFAULT_DEPTH_BIAS_CLAMP          = 0.0
-	_D3D12_DEFAULT_STENCIL_READ_MASK         = 0xff
-	_D3D12_DEFAULT_STENCIL_WRITE_MASK        = 0xff
-	_D3D12_DEFAULT_SLOPE_SCALED_DEPTH_BIAS   = 0.0
-	_D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND    = 0xffffffff
-	_D3D12_MAX_DEPTH                         = 1.0
-	_D3D12_MIN_DEPTH                         = 0.0
-	_D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION    = 16384
-	_D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES = 0xffffffff
-	_D3D12XBOX_DEFAULT_SIZE_BYTES            = 0xffffffff
+	_D3D12_APPEND_ALIGNED_ELEMENT                           = 0xffffffff
+	_D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT         = 256
+	_D3D12_DEFAULT_DEPTH_BIAS                               = 0
+	_D3D12_DEFAULT_DEPTH_BIAS_CLAMP                         = 0.0
+	_D3D12_DEFAULT_SLOPE_SCALED_DEPTH_BIAS                  = 0.0
+	_D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND                   = 0xffffffff
+	_D3D12_MAX_DEPTH                                        = 1.0
+	_D3D12_MAX_SHADER_VISIBLE_DESCRIPTOR_HEAP_SIZE_TIER_1   = 1000000
+	_D3D12_MIN_DEPTH                                        = 0.0
+	_D3D12_REQ_RESOURCE_SIZE_IN_MEGABYTES_EXPRESSION_A_TERM = 128
+	_D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION                   = 16384
+	_D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES                = 0xffffffff
+	_D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT                 = 512
+	_D3D12XBOX_DEFAULT_SIZE_BYTES                           = 0xffffffff
 )
 
 type _D3D12_BLEND int32
@@ -76,13 +77,6 @@ const (
 	_D3D12_BLEND_OP_REV_SUBTRACT _D3D12_BLEND_OP = 3
 	_D3D12_BLEND_OP_MIN          _D3D12_BLEND_OP = 4
 	_D3D12_BLEND_OP_MAX          _D3D12_BLEND_OP = 5
-)
-
-type _D3D12_CLEAR_FLAGS int32
-
-const (
-	_D3D12_CLEAR_FLAG_DEPTH   _D3D12_CLEAR_FLAGS = 0x1
-	_D3D12_CLEAR_FLAG_STENCIL _D3D12_CLEAR_FLAGS = 0x2
 )
 
 type _D3D12_COLOR_WRITE_ENABLE int32
@@ -181,26 +175,6 @@ const (
 	_D3D12_DESCRIPTOR_RANGE_TYPE_UAV
 	_D3D12_DESCRIPTOR_RANGE_TYPE_CBV
 	_D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER
-)
-
-type _D3D12_DSV_DIMENSION int32
-
-const (
-	_D3D12_DSV_DIMENSION_UNKNOWN          _D3D12_DSV_DIMENSION = 0
-	_D3D12_DSV_DIMENSION_TEXTURE1D        _D3D12_DSV_DIMENSION = 1
-	_D3D12_DSV_DIMENSION_TEXTURE1DARRAY   _D3D12_DSV_DIMENSION = 2
-	_D3D12_DSV_DIMENSION_TEXTURE2D        _D3D12_DSV_DIMENSION = 3
-	_D3D12_DSV_DIMENSION_TEXTURE2DARRAY   _D3D12_DSV_DIMENSION = 4
-	_D3D12_DSV_DIMENSION_TEXTURE2DMS      _D3D12_DSV_DIMENSION = 5
-	_D3D12_DSV_DIMENSION_TEXTURE2DMSARRAY _D3D12_DSV_DIMENSION = 6
-)
-
-type _D3D12_DSV_FLAGS int32
-
-const (
-	_D3D12_DSV_FLAG_NONE              _D3D12_DSV_FLAGS = 0
-	_D3D12_DSV_FLAG_READ_ONLY_DEPTH   _D3D12_DSV_FLAGS = 0x1
-	_D3D12_DSV_FLAG_READ_ONLY_STENCIL _D3D12_DSV_FLAGS = 0x2
 )
 
 type _D3D12_FENCE_FLAGS int32
@@ -324,7 +298,6 @@ type _D3D12_RESOURCE_FLAGS int32
 const (
 	_D3D12_RESOURCE_FLAG_NONE                        _D3D12_RESOURCE_FLAGS = 0
 	_D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET         _D3D12_RESOURCE_FLAGS = 0x1
-	_D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL         _D3D12_RESOURCE_FLAGS = 0x2
 	_D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS      _D3D12_RESOURCE_FLAGS = 0x4
 	_D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE        _D3D12_RESOURCE_FLAGS = 0x8
 	_D3D12_RESOURCE_FLAG_ALLOW_CROSS_ADAPTER         _D3D12_RESOURCE_FLAGS = 0x10
@@ -799,11 +772,6 @@ type _D3D12_STREAM_OUTPUT_DESC struct {
 	RasterizedStream uint32
 }
 
-type _D3D12_TEX2D_DSV struct {
-	_        structs.HostLayout
-	MipSlice uint32
-}
-
 type _D3D12_TEX2D_SRV struct {
 	_                   structs.HostLayout
 	MostDetailedMip     uint32
@@ -812,7 +780,7 @@ type _D3D12_TEX2D_SRV struct {
 	ResourceMinLODClamp float32
 }
 
-type _D3D12_TEXTURE_COPY_LOCATION_PlacedFootPrint struct {
+type _D3D12_TEXTURE_COPY_LOCATION_PlacedFootprint struct {
 	_               structs.HostLayout
 	pResource       *_ID3D12Resource
 	Type            _D3D12_TEXTURE_COPY_TYPE
@@ -823,6 +791,7 @@ type _D3D12_TEXTURE_COPY_LOCATION_SubresourceIndex struct {
 	_                structs.HostLayout
 	pResource        *_ID3D12Resource
 	Type             _D3D12_TEXTURE_COPY_TYPE
+	_                [unsafe.Sizeof(uintptr(0)) - unsafe.Sizeof(uint32(0))]byte
 	SubresourceIndex uint32
 	_                [unsafe.Sizeof(_D3D12_PLACED_SUBRESOURCE_FOOTPRINT{}) - unsafe.Sizeof(uint32(0))]byte // A padding for union
 }
@@ -976,9 +945,11 @@ func _D3D12SerializeRootSignature(pRootSignature *_D3D12_ROOT_SIGNATURE_DESC, ve
 		proc = procD3D12SerializeRootSignature
 	}
 	r, _, _ := proc.Call(uintptr(unsafe.Pointer(pRootSignature)), uintptr(version), uintptr(unsafe.Pointer(&blob)), uintptr(unsafe.Pointer(&errorBlob)))
+	if errorBlob != nil {
+		defer errorBlob.Release()
+	}
 	if uint32(r) != uint32(windows.S_OK) {
 		if errorBlob != nil {
-			defer errorBlob.Release()
 			return nil, fmt.Errorf("directx: D3D12SerializeRootSignature failed: %s: %w", errorBlob.String(), handleError(windows.Handle(uint32(r))))
 		}
 		return nil, fmt.Errorf("directx: D3D12SerializeRootSignature failed: %w", handleError(windows.Handle(uint32(r))))
@@ -1011,12 +982,6 @@ type _D3D12_DESCRIPTOR_HEAP_DESC struct {
 	NodeMask       uint32
 }
 
-type _D3D12_PLACED_SUBRESOURCE_FOOTPRINT struct {
-	_         structs.HostLayout
-	Offset    uint64
-	Footprint _D3D12_SUBRESOURCE_FOOTPRINT
-}
-
 type _D3D12_RENDER_TARGET_BLEND_DESC struct {
 	_                     structs.HostLayout
 	BlendEnable           _BOOL
@@ -1035,21 +1000,7 @@ type _D3D12_RENDER_TARGET_VIEW_DESC struct {
 	_             structs.HostLayout
 	Format        _DXGI_FORMAT
 	ViewDimension _D3D12_RTV_DIMENSION
-	_             [3]uint32 // Union: D3D12_BUFFER_RTV seems the biggest
-}
-
-type _D3D12_SAMPLER_DESC struct {
-	_              structs.HostLayout
-	Filter         _D3D12_FILTER
-	AddressU       _D3D12_TEXTURE_ADDRESS_MODE
-	AddressV       _D3D12_TEXTURE_ADDRESS_MODE
-	AddressW       _D3D12_TEXTURE_ADDRESS_MODE
-	MipLODBias     float32
-	MaxAnisotropy  uint32
-	ComparisonFunc _D3D12_COMPARISON_FUNC
-	BorderColor    [4]float32
-	MinLOD         float32
-	MaxLOD         float32
+	_             [4]uint32 // Union: D3D12_TEX2D_ARRAY_RTV is the biggest
 }
 
 type _D3D12_SUBRESOURCE_FOOTPRINT struct {
@@ -1205,10 +1156,6 @@ type _ID3D12Debug_Vtbl struct {
 	EnableDebugLayer uintptr
 }
 
-func (i *_ID3D12Debug) As(debug **_ID3D12Debug3) {
-	*debug = (*_ID3D12Debug3)(unsafe.Pointer(i))
-}
-
 func (i *_ID3D12Debug) EnableDebugLayer() {
 	_, _, _ = syscall.Syscall(i.vtbl.EnableDebugLayer, 1, uintptr(unsafe.Pointer(i)), 0, 0)
 }
@@ -1235,10 +1182,6 @@ type _ID3D12Debug3_Vtbl struct {
 	SetGPUBasedValidationFlags                  uintptr
 }
 
-func (i *_ID3D12Debug3) SetEnableGPUBasedValidation(enable bool) {
-	_, _, _ = syscall.Syscall(i.vtbl.SetEnableGPUBasedValidation, 2, uintptr(unsafe.Pointer(i)), boolToUintptr(enable), 0)
-}
-
 type _ID3D12DebugCommandList struct {
 	_    structs.HostLayout
 	vtbl *_ID3D12DebugCommandList_Vtbl
@@ -1255,20 +1198,12 @@ type _ID3D12DebugCommandList_Vtbl struct {
 	GetFeatureMask      uintptr
 }
 
-func (i *_ID3D12DebugCommandList) SetFeatureMask(mask _D3D12_DEBUG_FEATURE) error {
-	r, _, _ := syscall.Syscall(i.vtbl.SetFeatureMask, 2, uintptr(unsafe.Pointer(i)), uintptr(mask), 0)
-	if uint32(r) != uint32(windows.S_OK) {
-		return fmt.Errorf("directx: ID3D12DebugCommandList::SetFeatureMask failed: %w", handleError(windows.Handle(uint32(r))))
-	}
-	return nil
-}
-
 type _ID3D12DescriptorHeap struct {
 	_    structs.HostLayout
-	vtbl *_ID3D12DescriptrHeap_Vtbl
+	vtbl *_ID3D12DescriptorHeap_Vtbl
 }
 
-type _ID3D12DescriptrHeap_Vtbl struct {
+type _ID3D12DescriptorHeap_Vtbl struct {
 	_              structs.HostLayout
 	QueryInterface uintptr
 	AddRef         uintptr
@@ -1451,6 +1386,7 @@ func (i *_ID3D12Device) CreateCommandList(nodeMask uint32, typ _D3D12_COMMAND_LI
 	var r uintptr
 	if microsoftgdk.IsXbox() {
 		desc := struct {
+			_       structs.HostLayout
 			Member1 _D3D12_COMMAND_LIST_TYPE
 			Member2 int32
 			Member3 uint32
@@ -1523,17 +1459,6 @@ func (i *_ID3D12Device) CreateDescriptorHeap(desc *_D3D12_DESCRIPTOR_HEAP_DESC) 
 	return descriptorHeap, nil
 }
 
-func (i *_ID3D12Device) CreateDepthStencilView(pResource *_ID3D12Resource, pDesc *_D3D12_DEPTH_STENCIL_VIEW_DESC, destDescriptor _D3D12_CPU_DESCRIPTOR_HANDLE) {
-	if pDesc != nil {
-		panic("directx: D3D12_DEPTH_STENCIL_VIEW_DESC is not implemented yet (especially for 32bit machine)")
-	}
-	_, _, _ = syscall.Syscall6(i.vtbl.CreateDepthStencilView, 4, uintptr(unsafe.Pointer(i)),
-		uintptr(unsafe.Pointer(pResource)), uintptr(unsafe.Pointer(pDesc)), destDescriptor.ptr,
-		0, 0)
-	runtime.KeepAlive(pResource)
-	runtime.KeepAlive(pDesc)
-}
-
 func (i *_ID3D12Device) CreateFence(initialValue uint64, flags _D3D12_FENCE_FLAGS) (*_ID3D12Fence, error) {
 	var fence *_ID3D12Fence
 	var r uintptr
@@ -1581,12 +1506,6 @@ func (i *_ID3D12Device) CreateRootSignature(nodeMask uint32, pBlobWithRootSignat
 		return nil, fmt.Errorf("directx: ID3D12Device::CreateRootSignature failed: %w", handleError(windows.Handle(uint32(r))))
 	}
 	return signature, nil
-}
-
-func (i *_ID3D12Device) CreateSampler(pDesc *_D3D12_SAMPLER_DESC, destDescriptor _D3D12_CPU_DESCRIPTOR_HANDLE) {
-	_, _, _ = syscall.Syscall(i.vtbl.CreateSampler, 3, uintptr(unsafe.Pointer(i)),
-		uintptr(unsafe.Pointer(pDesc)), destDescriptor.ptr)
-	runtime.KeepAlive(pDesc)
 }
 
 func (i *_ID3D12Device) CreateShaderResourceView(pResource *_ID3D12Resource, pDesc *_D3D12_SHADER_RESOURCE_VIEW_DESC, destDescriptor _D3D12_CPU_DESCRIPTOR_HANDLE) {
@@ -1793,38 +1712,6 @@ type _ID3D12GraphicsCommandList_Vtbl struct {
 	ExecuteIndirect                    uintptr
 }
 
-func (i *_ID3D12GraphicsCommandList) ClearDepthStencilView(depthStencilView _D3D12_CPU_DESCRIPTOR_HANDLE, clearFlags _D3D12_CLEAR_FLAGS, depth float32, stencil uint8, rects []_D3D12_RECT) {
-	if microsoftgdk.IsXbox() {
-		_ID3D12GraphicsCommandList_ClearDepthStencilView(i, depthStencilView, clearFlags, depth, stencil, rects)
-	} else {
-		var pRects *_D3D12_RECT
-		if len(rects) > 0 {
-			pRects = &rects[0]
-		}
-		_, _, _ = syscall.Syscall9(i.vtbl.ClearDepthStencilView, 7, uintptr(unsafe.Pointer(i)),
-			depthStencilView.ptr, uintptr(clearFlags), uintptr(math.Float32bits(depth)),
-			uintptr(stencil), uintptr(len(rects)), uintptr(unsafe.Pointer(pRects)),
-			0, 0)
-	}
-	runtime.KeepAlive(rects)
-}
-
-func (i *_ID3D12GraphicsCommandList) ClearRenderTargetView(pRenderTargetView _D3D12_CPU_DESCRIPTOR_HANDLE, colorRGBA [4]float32, rects []_D3D12_RECT) {
-	if microsoftgdk.IsXbox() {
-		_ID3D12GraphicsCommandList_ClearRenderTargetView(i, pRenderTargetView, colorRGBA, rects)
-	} else {
-		var pRects *_D3D12_RECT
-		if len(rects) > 0 {
-			pRects = &rects[0]
-		}
-		_, _, _ = syscall.Syscall6(i.vtbl.ClearRenderTargetView, 5, uintptr(unsafe.Pointer(i)),
-			pRenderTargetView.ptr, uintptr(unsafe.Pointer(&colorRGBA[0])), uintptr(len(rects)), uintptr(unsafe.Pointer(pRects)),
-			0)
-	}
-	runtime.KeepAlive(pRenderTargetView)
-	runtime.KeepAlive(rects)
-}
-
 func (i *_ID3D12GraphicsCommandList) Close() error {
 	var r uintptr
 	if microsoftgdk.IsXbox() {
@@ -1838,7 +1725,7 @@ func (i *_ID3D12GraphicsCommandList) Close() error {
 	return nil
 }
 
-func (i *_ID3D12GraphicsCommandList) CopyTextureRegion_PlacedFootPrint_SubresourceIndex(pDst *_D3D12_TEXTURE_COPY_LOCATION_PlacedFootPrint, dstX uint32, dstY uint32, dstZ uint32, pSrc *_D3D12_TEXTURE_COPY_LOCATION_SubresourceIndex, pSrcBox *_D3D12_BOX) {
+func (i *_ID3D12GraphicsCommandList) CopyTextureRegion_PlacedFootprint_SubresourceIndex(pDst *_D3D12_TEXTURE_COPY_LOCATION_PlacedFootprint, dstX uint32, dstY uint32, dstZ uint32, pSrc *_D3D12_TEXTURE_COPY_LOCATION_SubresourceIndex, pSrcBox *_D3D12_BOX) {
 	if microsoftgdk.IsXbox() {
 		_ID3D12GraphicsCommandList_CopyTextureRegion(i, unsafe.Pointer(pDst), dstX, dstY, dstZ, unsafe.Pointer(pSrc), pSrcBox)
 	} else {
@@ -1852,7 +1739,7 @@ func (i *_ID3D12GraphicsCommandList) CopyTextureRegion_PlacedFootPrint_Subresour
 	runtime.KeepAlive(pSrcBox)
 }
 
-func (i *_ID3D12GraphicsCommandList) CopyTextureRegion_SubresourceIndex_PlacedFootPrint(pDst *_D3D12_TEXTURE_COPY_LOCATION_SubresourceIndex, dstX uint32, dstY uint32, dstZ uint32, pSrc *_D3D12_TEXTURE_COPY_LOCATION_PlacedFootPrint, pSrcBox *_D3D12_BOX) {
+func (i *_ID3D12GraphicsCommandList) CopyTextureRegion_SubresourceIndex_PlacedFootprint(pDst *_D3D12_TEXTURE_COPY_LOCATION_SubresourceIndex, dstX uint32, dstY uint32, dstZ uint32, pSrc *_D3D12_TEXTURE_COPY_LOCATION_PlacedFootprint, pSrcBox *_D3D12_BOX) {
 	if microsoftgdk.IsXbox() {
 		_ID3D12GraphicsCommandList_CopyTextureRegion(i, unsafe.Pointer(pDst), dstX, dstY, dstZ, unsafe.Pointer(pSrc), pSrcBox)
 	} else {
@@ -1910,28 +1797,19 @@ func (i *_ID3D12GraphicsCommandList) IASetVertexBuffers(startSlot uint32, views 
 	runtime.KeepAlive(views)
 }
 
-func (i *_ID3D12GraphicsCommandList) OMSetRenderTargets(renderTargetDescriptors []_D3D12_CPU_DESCRIPTOR_HANDLE, rtsSingleHandleToDescriptorRange bool, pDepthStencilDescriptor *_D3D12_CPU_DESCRIPTOR_HANDLE) {
+func (i *_ID3D12GraphicsCommandList) OMSetRenderTargets(renderTargetDescriptors []_D3D12_CPU_DESCRIPTOR_HANDLE, rtsSingleHandleToDescriptorRange bool) {
 	if microsoftgdk.IsXbox() {
-		_ID3D12GraphicsCommandList_OMSetRenderTargets(i, renderTargetDescriptors, rtsSingleHandleToDescriptorRange, pDepthStencilDescriptor)
+		_ID3D12GraphicsCommandList_OMSetRenderTargets(i, renderTargetDescriptors, rtsSingleHandleToDescriptorRange, nil)
 	} else {
 		var pRenderTargetDescriptors *_D3D12_CPU_DESCRIPTOR_HANDLE
 		if len(renderTargetDescriptors) > 0 {
 			pRenderTargetDescriptors = &renderTargetDescriptors[0]
 		}
 		_, _, _ = syscall.Syscall6(i.vtbl.OMSetRenderTargets, 5, uintptr(unsafe.Pointer(i)),
-			uintptr(len(renderTargetDescriptors)), uintptr(unsafe.Pointer(pRenderTargetDescriptors)), boolToUintptr(rtsSingleHandleToDescriptorRange), uintptr(unsafe.Pointer(pDepthStencilDescriptor)),
+			uintptr(len(renderTargetDescriptors)), uintptr(unsafe.Pointer(pRenderTargetDescriptors)), boolToUintptr(rtsSingleHandleToDescriptorRange), 0,
 			0)
 	}
 	runtime.KeepAlive(renderTargetDescriptors)
-	runtime.KeepAlive(pDepthStencilDescriptor)
-}
-
-func (i *_ID3D12GraphicsCommandList) OMSetStencilRef(stencilRef uint32) {
-	if microsoftgdk.IsXbox() {
-		_ID3D12GraphicsCommandList_OMSetStencilRef(i, stencilRef)
-		return
-	}
-	_, _, _ = syscall.Syscall(i.vtbl.OMSetStencilRef, 2, uintptr(unsafe.Pointer(i)), uintptr(stencilRef), 0)
 }
 
 func (i *_ID3D12GraphicsCommandList) Release() uint32 {
@@ -2149,9 +2027,4 @@ type _ID3D12RootSignature_Vtbl struct {
 	SetPrivateDataInterface uintptr
 	SetName                 uintptr
 	GetDevice               uintptr
-}
-
-func (i *_ID3D12RootSignature) Release() uint32 {
-	r, _, _ := syscall.Syscall(i.vtbl.Release, 1, uintptr(unsafe.Pointer(i)), 0, 0)
-	return uint32(r)
 }

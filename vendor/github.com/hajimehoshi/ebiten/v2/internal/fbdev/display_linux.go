@@ -12,12 +12,15 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package fbdev provides rendering on a Linux framebuffer device, for systems
-// that have no window system.
+// Package fbdev provides rendering through a vendor EGL implementation that
+// works without a window system, in the display mode reported by the Linux
+// framebuffer device.
 package fbdev
 
 import (
 	"fmt"
+	"structs"
+	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
@@ -26,6 +29,7 @@ import (
 const _FBIOGET_VSCREENINFO = 0x4600
 
 type fbBitfield struct {
+	_        structs.HostLayout
 	offset   uint32
 	length   uint32
 	msbRight uint32
@@ -34,6 +38,7 @@ type fbBitfield struct {
 // fbVarScreeninfo mirrors the kernel's fb_var_screeninfo. The whole layout is
 // declared because the ioctl fills all of it.
 type fbVarScreeninfo struct {
+	_           structs.HostLayout
 	xres        uint32
 	yres        uint32
 	xresVirtual uint32
@@ -96,7 +101,8 @@ func OpenDisplay() (*Display, error) {
 	}()
 
 	var vi fbVarScreeninfo
-	if _, _, e := unix.Syscall(unix.SYS_IOCTL, uintptr(fd), _FBIOGET_VSCREENINFO, uintptr(unsafe.Pointer(&vi))); e != 0 {
+	// syscall.Syscall keeps vi alive during the call on every architecture.
+	if _, _, e := syscall.Syscall(unix.SYS_IOCTL, uintptr(fd), _FBIOGET_VSCREENINFO, uintptr(unsafe.Pointer(&vi))); e != 0 {
 		return nil, fmt.Errorf("fbdev: FBIOGET_VSCREENINFO failed: %w", unix.Errno(e))
 	}
 
