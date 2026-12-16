@@ -3,6 +3,16 @@
 // Package assetid names the numeric references in the game's asset banks.
 package assetid
 
+// HeroIntroductions maps hero classes to clips in the localized voice.cmp.
+var HeroIntroductions = map[string]string{
+	"warm": "voice/i1.ogg",
+	"warf": "voice/i2.ogg",
+	"surm": "voice/i3.ogg",
+	"surf": "voice/i4.ogg",
+	"wizm": "voice/i5.ogg",
+	"wizf": "voice/i6.ogg",
+}
+
 // CPacked image lists.
 const (
 	Objects            = 0

@@ -3,8 +3,12 @@
 package game
 
 import (
+	"bytes"
+	"io"
+	"path/filepath"
 	"testing"
 
+	"github.com/hajimehoshi/ebiten/v2/audio/vorbis"
 	"gotest.tools/v3/assert"
 	"grono.dev/opendivine/internal/testutils"
 	"grono.dev/opendivine/pkg/assets/agentclass"
@@ -12,6 +16,26 @@ import (
 	"grono.dev/opendivine/pkg/assets/assetid"
 	"grono.dev/opendivine/pkg/skill"
 )
+
+func TestCreatorIntroductions(t *testing.T) {
+	t.Parallel()
+
+	var speech selectionSpeech
+	speech.load(filepath.Join(testutils.TestGameData(t), "localizations/english/voice.cmp"))
+
+	seen := map[string]bool{}
+
+	for _, origin := range agentclass.Origins() {
+		name := assetid.HeroIntroductions[origin.Class]
+		assert.Assert(t, !seen[name], origin.Class)
+		seen[name] = true
+		stream, err := vorbis.DecodeF32(bytes.NewReader(speech.clips[origin.Class]))
+		assert.NilError(t, err, origin.Class)
+		n, err := io.Copy(io.Discard, stream)
+		assert.NilError(t, err)
+		assert.Assert(t, n > 0)
+	}
+}
 
 func TestCreatorStartsSelectedHero(t *testing.T) {
 	t.Parallel()
