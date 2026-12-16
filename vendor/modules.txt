@@ -43,6 +43,7 @@ github.com/hajimehoshi/ebiten/v2/audio
 github.com/hajimehoshi/ebiten/v2/audio/internal/convert
 github.com/hajimehoshi/ebiten/v2/audio/internal/vmaudio
 github.com/hajimehoshi/ebiten/v2/audio/vorbis
+github.com/hajimehoshi/ebiten/v2/audio/wav
 github.com/hajimehoshi/ebiten/v2/ebitenutil
 github.com/hajimehoshi/ebiten/v2/inpututil
 github.com/hajimehoshi/ebiten/v2/internal/affine

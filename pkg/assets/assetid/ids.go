@@ -13,6 +13,16 @@ var HeroIntroductions = map[string]string{
 	"wizf": "voice/i6.ogg",
 }
 
+// HeroSelectionEffects maps hero classes to stage sounds in dat/sound.cmp.
+var HeroSelectionEffects = map[string]string{
+	"warm": "wav/UserInterface2/MWar.wav",
+	"warf": "wav/UserInterface2/Fwar.wav",
+	"surm": "wav/UserInterface2/Msur.wav",
+	"surf": "wav/UserInterface2/Fsur.wav",
+	"wizm": "wav/UserInterface2/Mwiz.wav",
+	"wizf": "wav/UserInterface2/Fwiz.wav",
+}
+
 // CPacked image lists.
 const (
 	Objects            = 0

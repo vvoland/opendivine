@@ -51,7 +51,7 @@ type creator struct {
 	name                                  string
 	replaceName                           bool
 	ticks                                 int
-	speech                                selectionSpeech
+	sounds                                selectionAudio
 }
 
 func newCreator(menu *menuScreen) (*creator, error) {
@@ -85,7 +85,7 @@ func newCreator(menu *menuScreen) (*creator, error) {
 		return nil, err
 	}
 
-	c.speech.load(filepath.Join(dir, "localizations/english/voice.cmp"))
+	c.sounds.load(dir)
 
 	return c, nil
 }
@@ -302,7 +302,7 @@ func (c *creator) Update() (Screen, error) {
 
 	pressed := func(id int) bool { return click && cursor.In(c.buttons[id].Bounds().Add(creatorButtons[id])) }
 	if pressed(assetid.CancelButton) || inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
-		c.speech.stop()
+		c.sounds.stop()
 		return c.menu, nil
 	}
 
@@ -330,7 +330,7 @@ func (c *creator) Update() (Screen, error) {
 
 	if c.slot != old {
 		c.portrait = 0
-		c.speech.play(c.heroes[c.slot].origin.Class)
+		c.sounds.play(c.heroes[c.slot].origin.Class)
 	}
 
 	n := len(c.heroes[c.slot].origin.Portraits)
@@ -360,7 +360,7 @@ func (c *creator) Update() (Screen, error) {
 		return nil, nil
 	}
 
-	c.speech.stop()
+	c.sounds.stop()
 	g.startRegionMusic(c.menu.music)
 
 	return gameScreen{g: g}, nil

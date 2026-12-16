@@ -5,11 +5,12 @@ package game
 import (
 	"bytes"
 	"io"
-	"path/filepath"
 	"testing"
 
 	"github.com/hajimehoshi/ebiten/v2/audio/vorbis"
+	"github.com/hajimehoshi/ebiten/v2/audio/wav"
 	"gotest.tools/v3/assert"
+	"grono.dev/opendivine/internal/game/audio"
 	"grono.dev/opendivine/internal/testutils"
 	"grono.dev/opendivine/pkg/assets/agentclass"
 	"grono.dev/opendivine/pkg/assets/apacked"
@@ -17,11 +18,11 @@ import (
 	"grono.dev/opendivine/pkg/skill"
 )
 
-func TestCreatorIntroductions(t *testing.T) {
+func TestCreatorSelectionAudio(t *testing.T) {
 	t.Parallel()
 
-	var speech selectionSpeech
-	speech.load(filepath.Join(testutils.TestGameData(t), "localizations/english/voice.cmp"))
+	var sounds selectionAudio
+	sounds.load(testutils.TestGameData(t))
 
 	seen := map[string]bool{}
 
@@ -29,7 +30,12 @@ func TestCreatorIntroductions(t *testing.T) {
 		name := assetid.HeroIntroductions[origin.Class]
 		assert.Assert(t, !seen[name], origin.Class)
 		seen[name] = true
-		stream, err := vorbis.DecodeF32(bytes.NewReader(speech.clips[origin.Class]))
+		effect, err := wav.DecodeWithSampleRate(audio.SampleRate, bytes.NewReader(sounds.effects[origin.Class]))
+		assert.NilError(t, err, origin.Class)
+		size, err := io.Copy(io.Discard, effect)
+		assert.NilError(t, err)
+		assert.Assert(t, size > 0)
+		stream, err := vorbis.DecodeF32(bytes.NewReader(sounds.voices[origin.Class]))
 		assert.NilError(t, err, origin.Class)
 		n, err := io.Copy(io.Discard, stream)
 		assert.NilError(t, err)
