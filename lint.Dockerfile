@@ -55,7 +55,7 @@ FROM golang-tools AS modernize
 ENTRYPOINT ["/usr/local/bin/modernize"]
 
 FROM golang-base AS build-shfmt
-ARG SHFMT_VERSION=v3.14.1
+ARG SHFMT_VERSION=v3.15.0
 ENV CGO_ENABLED=0 GOFLAGS=-trimpath
 RUN --mount=type=cache,id=go-build,target=/root/.cache/go-build \
     --mount=type=cache,id=go-mod,target=/go/pkg/mod \
