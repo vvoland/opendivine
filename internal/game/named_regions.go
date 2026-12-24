@@ -17,6 +17,12 @@ import (
 	"grono.dev/opendivine/pkg/assets/region"
 )
 
+// File numbers in global/region.NNN, not the engine's region type IDs.
+const (
+	dungeonRegionTable = 5
+	shroudRegionTable  = 7
+)
+
 // Named-region tables span worlds and are independent of world.x<n> loads.
 // Missing or malformed tables must not prevent world exploration.
 func (g *Game) loadNamedRegions() {

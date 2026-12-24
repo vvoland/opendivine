@@ -14,11 +14,8 @@ import (
 func TestShroudSight14(t *testing.T) {
 	t.Parallel()
 
-	g := Game{
-		player:  &character.Character{X: 20 * cellPx, Y: 40 * cellPx},
-		shrouds: map[int]*shroud{},
-	}
-	g.updateShroud()
+	s := newShroud()
+	s.reveal(20, 40, 14, fullDarkness)
 
 	// At sight 14 the middle five rows reach 320 px on either side.
 	// The three rows beyond each end narrow by one cell per side.
@@ -31,7 +28,7 @@ func TestShroudSight14(t *testing.T) {
 			}
 
 			i := (40+row-6)*shroudWidth + 20 + dx
-			assert.Equal(t, g.shrouds[0].levels[i].darkness(), want, "offset (%d, %d)", dx, row-6)
+			assert.Equal(t, s.levels[i].darkness(), want, "offset (%d, %d)", dx, row-6)
 		}
 	}
 }
@@ -39,8 +36,14 @@ func TestShroudSight14(t *testing.T) {
 func TestShroudExploration(t *testing.T) {
 	t.Parallel()
 
-	g := Game{player: &character.Character{}, shrouds: map[int]*shroud{}}
-	g.updateShroud()
+	g := Game{
+		player:  &character.Character{},
+		shrouds: map[int]*shroud{0: newShroud(), 1: newShroud()},
+	}
+	for range fullDarkness {
+		g.updateShroud()
+	}
+
 	assert.Equal(t, g.shrouds[0].levels[0].darkness(), byte(0))
 
 	// Panning the camera must not reveal the far corner. Walking there
@@ -75,8 +78,8 @@ func TestShroudRendererMapSwitch(t *testing.T) {
 	var renderer shroudRenderer
 
 	explored := &shroud{levels: make([]shroudCorner, shroudWidth*shroudHeight)}
-	dark := &shroud{levels: make([]shroudCorner, shroudWidth*shroudHeight)}
-	dark.levels[0] = fullDarkness
+	dark := newShroud()
+	dark.levels[0] = dark.levels[0].hide()
 	world := image.Rect(0, 0, shroudWidth, shroudHeight)
 
 	area, pixels := renderer.takeUpload(explored)
@@ -96,7 +99,6 @@ func TestShroudHover(t *testing.T) {
 	t.Parallel()
 
 	s := newShroud()
-
 	g := Game{
 		shrouds: map[int]*shroud{0: s},
 		insts:   []objectInst{{SpriteW: cellPx, SpriteH: cellPx}},

@@ -3,8 +3,12 @@
 package game
 
 import (
+	"fmt"
 	"image"
+	"log"
 	"math"
+	"os"
+	"path/filepath"
 )
 
 const (
@@ -15,22 +19,104 @@ const (
 
 type shroudCorner byte
 
-func (c shroudCorner) darkness() byte { return byte(c) }
+const (
+	darknessMask shroudCorner = 0x0f
+	protected    shroudCorner = 0x10 // local sight cannot clear this corner
+	wasDark      shroudCorner = 0x20
+	wasProtected shroudCorner = 0x40
+	masked       shroudCorner = 0x80 // temporarily hidden by the current region
+)
+
+func (c shroudCorner) darkness() byte { return byte(c & darknessMask) }
+
+func (c shroudCorner) isProtected() bool { return c&protected != 0 }
 
 func (c shroudCorner) reveal(step byte) shroudCorner {
+	if c.isProtected() {
+		return c
+	}
+
 	return c - shroudCorner(min(step, c.darkness()))
+}
+
+func (c shroudCorner) snapshot() shroudCorner {
+	c &= protected | darknessMask
+	if c.isProtected() {
+		c |= wasProtected
+	}
+
+	if c.darkness() != 0 {
+		c |= wasDark
+	}
+
+	return c
+}
+
+func (c shroudCorner) allowReveal() shroudCorner {
+	return c.snapshot() &^ protected
+}
+
+func (c shroudCorner) hide() shroudCorner {
+	return c.snapshot() | masked | protected | fullDarkness
+}
+
+// The engine saves darkness as one bit, so a partially explored corner
+// returns to full darkness.
+func (c shroudCorner) restore() shroudCorner {
+	if c&masked == 0 {
+		return c
+	}
+
+	var restored shroudCorner
+	if c&wasDark != 0 {
+		restored = fullDarkness
+	}
+
+	if c&wasProtected != 0 {
+		restored |= protected
+	}
+
+	return restored
 }
 
 // Each map remembers darkness at the corners of its 64-pixel cells.
 type shroud struct {
 	levels []shroudCorner
 	dirty  image.Rectangle
+	region shroudRegion
 }
 
 func newShroud() *shroud {
 	s := &shroud{levels: make([]shroudCorner, shroudWidth*shroudHeight)}
 	for i := range s.levels {
 		s.levels[i] = fullDarkness
+	}
+
+	return s
+}
+
+func loadShroud(dir string, world int) *shroud {
+	path := filepath.Join(dir, "main", "startup", fmt.Sprintf("shroud.x%d", world))
+
+	data, err := os.ReadFile(path)
+	if err == nil && (len(data) != 1+shroudWidth*shroudHeight || data[0] > 1) {
+		err = fmt.Errorf("invalid shroud header or length in %s", path)
+	}
+
+	if err != nil {
+		log.Printf("shroud: %v (using unexplored map)", err)
+
+		return newShroud()
+	}
+
+	s := &shroud{levels: make([]shroudCorner, shroudWidth*shroudHeight)}
+	for i, v := range data[1:] {
+		s.levels[i] = shroudCorner(v)
+	}
+
+	if data[0] != 0 {
+		// The file records that a mask was active but not which one.
+		s.restore(restoreBounds)
 	}
 
 	return s

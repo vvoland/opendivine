@@ -175,11 +175,13 @@ func (g *Game) updateShroud() {
 	step := byte(1)
 
 	if s == nil {
-		s = newShroud()
+		s = loadShroud(g.gameDir, g.region)
 		g.shrouds[g.region] = s
 		// Start with a visible spawn, including in single-frame screenshots.
 		step = fullDarkness
 	}
+
+	s.setRegion(g.shroudRegion())
 
 	cx := int(math.Floor(g.player.X / cellPx))
 	cy := int(math.Floor(g.player.Y / cellPx))

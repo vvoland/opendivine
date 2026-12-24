@@ -44,7 +44,7 @@ func TestCreatorSelectionAudio(t *testing.T) {
 	}
 }
 
-func TestCreatorStartsSelectedHero(t *testing.T) {
+func TestCreatorStartsSelectedHeroWithVisibleSpawn(t *testing.T) {
 	t.Parallel()
 	dir := testutils.TestGameData(t)
 	spawn, err := ReadSpawn(dir)

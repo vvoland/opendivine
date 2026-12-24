@@ -160,6 +160,12 @@ func New(cfg Config) (*Game, error) {
 
 	g.player = player
 
+	for _, n := range []int{dungeonRegionTable, shroudRegionTable} {
+		if err := g.loadNamedRegion(n); err != nil {
+			log.Printf("shroud: %v", err)
+		}
+	}
+
 	if err := g.loadRegion(cfg.Region); err != nil {
 		return nil, err
 	}
