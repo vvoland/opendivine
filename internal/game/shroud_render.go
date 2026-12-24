@@ -3,18 +3,28 @@
 package game
 
 import (
+	_ "embed"
 	"image"
 
 	"github.com/hajimehoshi/ebiten/v2"
 )
 
+//go:embed shroud.kage
+var shroudSource []byte
+
 type shroudRenderer struct {
+	shader *ebiten.Shader
 	mask   *ebiten.Image
 	active *shroud
 }
 
-func newShroudRenderer() *shroudRenderer {
-	return &shroudRenderer{mask: ebiten.NewImage(shroudWidth, shroudHeight)}
+func newShroudRenderer() (*shroudRenderer, error) {
+	shader, err := ebiten.NewShader(shroudSource)
+	if err != nil {
+		return nil, err
+	}
+
+	return &shroudRenderer{shader: shader, mask: ebiten.NewImage(shroudWidth, shroudHeight)}, nil
 }
 
 // All maps share one texture. Switching maps replaces the entire mask, even
@@ -48,10 +58,10 @@ func (r *shroudRenderer) draw(screen *ebiten.Image, s *shroud, zoom, originX, or
 		r.mask.SubImage(area).(*ebiten.Image).WritePixels(pixels)
 	}
 
-	// Align texel centers with world corners and interpolate between them.
-	op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}
-	op.GeoM.Translate(-0.5, -0.5)
+	// Each shader unit spans a full tile, starting at its top-left corner.
+	op := &ebiten.DrawRectShaderOptions{}
+	op.Images[0] = r.mask
 	op.GeoM.Scale(cellPx*zoom, cellPx*zoom)
 	op.GeoM.Translate(originX, originY)
-	screen.DrawImage(r.mask, op)
+	screen.DrawRectShader(shroudWidth, shroudHeight, r.shader, op)
 }

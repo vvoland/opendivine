@@ -152,7 +152,7 @@ func (s *shroud) opaqueAt(wx, wy float64) bool {
 		return false
 	}
 
-	// The fog is opaque only if all contributing corners are dark.
+	// The fan is opaque only if all contributing corners are dark.
 	// On a grid line only the corners on that line contribute.
 	cx, cy := wx/cellPx, wy/cellPx
 

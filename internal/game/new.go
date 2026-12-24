@@ -74,7 +74,10 @@ func New(cfg Config) (*Game, error) {
 		shotPath:     cfg.Screenshot,
 	}
 
-	g.shroudRenderer = newShroudRenderer()
+	g.shroudRenderer, err = newShroudRenderer()
+	if err != nil {
+		return nil, fmt.Errorf("shroud shader: %w", err)
+	}
 
 	fr, err := openImagelist(cfg.GamedataDir, assetid.Floors)
 	if err != nil {

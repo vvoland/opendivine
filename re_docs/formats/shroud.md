@@ -66,4 +66,33 @@ Each call reduces darkness by one toward zero unless bit 4 is set, so the edge f
 Neither pass uses the [combat LOS raycast](../npc-ai.md) (`0x56fbc0`).
 The [line of sight config keywords](config.md) do not control the shroud.
 
-OpenDivine currently uses fixed sight 14, clears the unprotected spawn footprint immediately on first visit and linearly interpolates the corner opacities for drawing.
+OpenDivine currently uses fixed sight 14 and clears the unprotected spawn footprint immediately on first visit.
+
+## Direct3D 6 blending (`slash1.dll`)
+
+`0x10025520` draws shroud tiles as **eight triangles per 64 × 64 tile**, not a bilinear texture lookup.
+The normal fog path skips a tile if all four low nibbles are zero (`0x1002586b`).
+Otherwise, name the four darkness levels `a,b` (top left/right), `c,d` (bottom left/right), each in `0..15`.
+`0x1002597c`–`0x10025aae` assign the following vertex levels, with **integer division before conversion to alpha**:
+
+```text
+a           (a+b)/2          b
+(a+c)/2     (a+b+c+d)/4      (b+d)/2
+c           (c+d)/2          d
+```
+
+The draw at `0x10025abd` uses `D3DPT_TRIANGLEFAN` (6), vertex format `0x144` (XYZRHW, diffuse, one texture coordinate set) and ten vertices: center, top left, clockwise around the perimeter and top left again.
+The vertex spacing is 32 px (`[0x1004e3b0]`, doubled at `0x10042950` for the far side).
+The screen origin subtracts `0.5` (`[0x10046b38]` at `0x100258ad`) for D3D's integer pixel centers.
+On a renderer sampling at half-integer pixel centers, use the unshifted tile origin.
+
+`0x1000af22`–`0x1000af74` build the black diffuse-color table at `0x1004fed0`: `ARGB = (17 × level) << 24`.
+Render states `0x13` / `0x14` select `SRCALPHA` / `INVSRCALPHA` (`0x10025681`–`0x10025697`, restored at `0x10025890`–`0x100258a5`).
+Thus `RGBout = RGBscene × (1 − interpolatedLevel / 15)`, using planar interpolation within each triangle.
+For example, one dark corner and three clear corners give center alpha `3 × 17 = 51`, not the bilinear `255 / 4`.
+There is a separate forced-black path (`0x10025736`–`0x10025866`) when the tile record's `+0x0c` is nonzero; it selects zero for both blend factors rather than using the grid.
+
+OpenDivine's `internal/game/shroud.kage` computes the normal fan directly from the four corner samples.
+Within a quadrant, let `dx,dy` be the absolute distances from the center divided by 32.
+The weights are `1 − max(dx,dy)` for the center, `abs(dx − dy)` for the nearest edge midpoint and `min(dx,dy)` for the nearest corner.
+This describes the [Direct3D 6 plugin](../renderer-plugins.md), not a claim about other backends or device-specific framebuffer precision.

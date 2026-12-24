@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//kage:unit pixels
+
+package main
+
+func level(p vec2) float {
+	return floor(imageSrc0UnsafeAt(p).a * 15 + 0.5)
+}
+
+// Reproduce slash1.dll's eight-triangle fan per tile (0x10025520).
+// The final row and column hold corners, not additional tiles.
+func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
+	pos := srcPos - imageSrc0Origin()
+	if pos.x >= imageSrc0Size().x-1 || pos.y >= imageSrc0Size().y-1 {
+		return vec4(0)
+	}
+
+	// Orient the four samples relative to the nearest corner.
+	uv := fract(pos)
+	side := step(vec2(0.5), uv)
+	p := imageSrc0Origin() + floor(pos) + side + 0.5
+	across := vec2(1) - 2*side
+	a := level(p)
+	b := level(p + vec2(across.x, 0))
+	c := level(p + vec2(0, across.y))
+	d := level(p + across)
+
+	// Interpolate between center, nearest edge midpoint and corner.
+	// D3D truncates the averages in level space, before assigning alpha.
+	dist := abs(2*uv - 1)
+	center := floor((a+b+c+d) / 4)
+	edge := floor((a+mix(b, c, step(dist.y, dist.x))) / 2)
+	dark := center*(1-max(dist.x, dist.y)) + edge*abs(dist.x-dist.y) + a*min(dist.x, dist.y)
+	return vec4(0, 0, 0, dark/15)
+}
