@@ -398,16 +398,23 @@ require fcn.0056fbc0(worldmap [0x74eca0], agentPos, Opos)   (line-of-sight)
 → remember O (id [O+0x214]) via fcn.004352e0; the seen-list caps at 16
 ```
 
-So detection is **`dist ≤ sight·32`, then a world line-of-sight test**,
-with two modifiers: the `sees all` flag (`agent+0x224` bit `0x400000`)
-bypasses both the faction filter and is set by the `sees all` command;
-and a **concealment** flag on the target (`[O+0x220] & 0x20`) halves the
-range by day and quarters it at night — the stealth/`Shadows` mechanic,
-time-of-day-aware via the [world clock](world-clock.md). The matched
-objects feed the `seeing triggers event` Osiris hook and the "Seeing"
-runtime state shown by the agent dumper. A separate path (`fcn.004285f0`)
-projects `sight+2` cells along a 16-entry direction table (`0x654e50`,
-8-byte `dx,dy`) for the directional look/scan ray.
+The matched objects feed the `seeing triggers event` Osiris hook and the "Seeing" runtime state shown by the agent dumper.
+A separate path (`fcn.004285f0`) projects `sight+2` cells along a 16-entry direction table (`0x654e50`, 8-byte `dx,dy`) for the directional look/scan ray.
+
+### Single-target sight tests
+
+Two siblings of the scan use the same effective sight (`CStats+0x20`) × 32, distance (`0x40ecb0`), concealment cut and world LOS (`0x56fbc0`).
+Only a target with `+0x220 & 0x20` gets the [clock-dependent](world-clock.md) range cut: half from 05:00 through 22:59, a quarter otherwise.
+
+- **Hero → agent** (`0x435570`, [visibility](https://github.com/ermerp/rivellon-renewed/blob/main/docs/re/visibility.md)): no hostility requirement.
+  The only callers are sprite fade (`0x4496f0`, alpha `+0x274` in steps of 10) and the [agent click handler](dialogue.md) (`0x4a5760`).
+  At sight 14 the cutoff is about 448 world units, even if the screen shows much farther.
+  Disabling the check via [settings `+0x2c`](formats/config.md) keeps on-screen agents visible without changing combat sight.
+- **Observer → enemy** (`0x435410`, [combat sight](https://github.com/ermerp/rivellon-renewed/blob/main/docs/re/combat-sight.md)): first require hostile alignment (`0x4380a0`), unless the **target** has `+0x220 & 0x40` or the **observer** has `+0x224 & 0x400000` (`sees all` / true sight).
+  This bypasses alignment, not distance or LOS.
+  Callers include AI target selection (`0x419350`, `0x423330`), the hero's “near” events (`0x4406c0`), `0x415c30`, `0x540240` and the [ranged fight controllers](fight-controllers.md#ranged-attack-range).
+
+Neither test determines [minimap markers](formats/automap.md#agent-markers) or [terrain reveal](formats/shroud.md).
 
 ## Alignment & faction relations (`fcn.004380a0`)
 

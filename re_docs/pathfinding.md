@@ -2,9 +2,22 @@
 
 How agents route around obstacles. Divine Divinity uses **A\*** search
 (`.\SPRANIM\path.cpp`) — `"Out of A* nodes"`, `"Not enough memory for
-path"`, `"\nHas path"` / `"\nNo path"`. This is the engine-faithful
-replacement for the straight-line click-to-walk in `internal/game/`
-(whose `Update` notes *"Pathfinding TBD"*).
+path"`, `"\nHas path"` / `"\nNo path"`.
+OpenDivine currently uses local [movement steps](formats/collide.md) rather than a full A* route.
+
+## Mouse steering vs. click-to-walk
+
+The original handles two different requests ([movement trace for 1.0062A](https://github.com/ermerp/rivellon-renewed/blob/main/docs/re/movement.md)):
+
+- **Held left button on ground** (`0x4a6360`): steer directly toward the current cursor (`0x441250`) every frame.
+  Run when `dx² + dy² > (3 × screenHeight / 8)²`, using integer division for the radius and offsets from the **screen center**, not the hero or the world destination.
+  Exactly on the boundary, walk.
+- **Click on release** (`0x4a8320` → `0x4a81d0`): find a free spot and request a path (`0x5173e0`).
+  Distance doesn't trigger running here.
+  Player `+0x480` (default 0) can request running in either path; its runtime writer and the exact long-hold release behavior are unresolved.
+
+The run setters (`0x4283b0`, party `0x441030`) toggle `agent+0x220 & 0x08000000` and double the `+0x217` speed byte on entry, halving it on exit.
+`+0x220 & 0x40000000` or zero `+0x354` inhibits running; the hero update (`0x441770`) also cancels it in those states.
 
 ## Search grid
 

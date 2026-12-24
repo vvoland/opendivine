@@ -816,6 +816,5 @@ div.exe:0x00417550   fcn.00417550   DAMAGE APPLY (agentfight.cpp): sub [target.C
   `offenseChance ≤ defense/5`.
 - RNG ✅ — MSVCRT `rand` (`0x5e5dec`) via `random.cpp`
   (`0x40f550`–`0x411250`); `rand() & 0x8000000f` (0..15, `+1` → 1..16).
-- Ranged/spell damage ❓ — projectile and magic damage paths
-  ([`projectiles.md`](projectiles.md), [`skills-magic.md`](skills-magic.md))
-  not yet tied in.
+- Ranged damage ✅ — [sight gates firing](fight-controllers.md#ranged-attack-range); [arrow collision](projectiles.md#basic-arrow-flight-and-collision) selects the recipient of the fire-time roll.
+- Spell damage 🟡 — see [skills and magic](skills-magic.md) for separate spell paths.

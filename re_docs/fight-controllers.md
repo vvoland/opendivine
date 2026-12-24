@@ -37,6 +37,15 @@ So the split is **input vs. resolution**: `CClientFight` is the requester,
 message-driven rather than a direct call, and why a single-player build
 still carries the protocol.
 
+## Ranged attack range
+
+The four handlers at table `0x60cc90` (`0x443e80`, `0x444050`, `0x444230`, `0x444480`) require both distance ≤ the **attacker's** effective sight × 32 and [enemy visibility](npc-ai.md#single-target-sight-tests) (`0x435410`).
+Otherwise the agent walks closer; on success it turns (`0x429c20`) and rolls the attack (`0x418e70`).
+This is a firing decision, not a guarantee of impact: a [basic arrow](projectiles.md#basic-arrow-flight-and-collision) can expire or hit another enemy first.
+
+Elven Sight (`IncreasedRangeBoost`) therefore extends bow range by adding to [base sight `+0x54`](stats.md).
+The five increments (2/4/8/10/12 tiles) stack: from 12, the observed sight values are 14, 18, 26, 36 and 48 ([combat sight](https://github.com/ermerp/rivellon-renewed/blob/main/docs/re/combat-sight.md)).
+
 ## How it connects
 
 - **Damage math** — the controller's resolution path is [`combat.md`](combat.md)

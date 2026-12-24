@@ -38,30 +38,34 @@ the shipped buffer:
 | `0x3f` | 8 816 | fog gradient |
 | `0x7f` | 256 | fog gradient |
 
-So the high nibble carries the reveal level (`0xb` unexplored →
-`0x2` clear, with `0x3/0x7/0xf` as the dawn/dusk-of-vision gradient at
-the boundary of explored areas), and the low nibble is a constant `0xf`.
-The renderer darkens each cell by its level; the boundary gradient
-gives the soft fog edge.
+Those labels describe the **stored sample**, whose low nibble is always `0xf`, not the live renderer format.
+`0x53f190` / `0x53f260` move region bits between the high and low parts.
+In `slash1.dll` the **low nibble is runtime darkness** (0 = clear); bit 4 prevents local clearing.
+
+## Hero reveal on every update
+
+[@ermerp](https://github.com/ermerp) traced the sight-based reveal and gradual fade in [Rivellon Renewed](https://github.com/ermerp/rivellon-renewed/blob/main/docs/re/minimap-shroud.md) and [reported in-game observations](https://github.com/vvoland/opendivine/issues/25) confirming that the shroud edge moves with the hero's sight.
+
+Alongside the region flood below, `0x441a40` calls shroud layer method `+0xd4` with `(x, y, 0, 0, s)` where `s` is current sight (`CStats+0x20`).
+It skips non-hero agents and scripted camera moves (`0x64d9a4`, `0x64d9a8`, `0x650c30`, `0x650c34`).
+
+In `slash1.dll`, `0x1001d450` → `0x1000be70` updates the `0x201 × 0x401` byte grid at `+0x4054` (64 world units per cell; layer getter `+0xdc`).
+The footprint is an octagon: half-extent `s/2 − s/6` with each division truncated separately, full width through `s/6` rows either side of center, then one cell narrower on each side per row.
+Sight 14 gives `7 − 2 = 5` cells, or 320 px.
+Each call reduces darkness by one toward zero unless bit 4 is set, so the edge fades in even without changing region.
 
 ## Reveal logic — region flood (`FUN_0053f810` / `FUN_0053f780`)
 
-The gameplay reveal is **region-based, not line-of-sight**. Each tick
-`FUN_0053f810` walks the live agents (`CAgentManager [0x658d50]`) and, per
+Each tick `FUN_0053f810` walks the live agents (`CAgentManager [0x658d50]`) and, per
 agent, `FUN_0053f780` resolves which **region** the agent currently stands
 in via the point→region lookup `FUN_0058d620` (region table `[0x751628]`,
 16-byte records) and caches it in the agent's shroud-state `+0x04`. **Only
-when that region changes** does it reveal: `FUN_0053f2b0` walks the new
+when that region changes** does this pass run the flood: `FUN_0053f2b0` walks the new
 region's bounding box and, for each cell inside the region polygon
-(`FUN_004ff040` point-in-region test), sets that cell's shroud byte to a
-revealed level (`or byte[cell], 0x9f` / `and …, 0xef`).
+(`FUN_004ff040` point-in-region test), updates that cell's shroud flags (`or byte[cell], 0x9f` / `and …, 0xef`).
 
-So walking into a room/area **floods the whole region clear at once** —
-there is no per-cell sight raycast (`FUN_0056fbc0`, the LOS used by
-[combat perception](../npc-ai.md), has no caller here). The
-`"line of sight on/off"` console toggle is a *rendering/debug* switch, not
-the shroud updater. The `ShroudV1.0` region table (`region.007`,
-[`region.md`](region.md)) overlays always-/never-revealed zones on top.
+Neither pass calls the per-cell raycast (`FUN_0056fbc0`) used by [combat perception](../npc-ai.md).
+The [line of sight config keywords](config.md) do not control shroud updates.
 
 ## Related
 
@@ -73,18 +77,8 @@ the shroud updater. The `ShroudV1.0` region table (`region.007`,
 
 - Layout ✅ — `u8 version` + a `513 × 1025` (cell-corner) byte grid;
   size `1 + 513×1025 = 525826` verified.
-- Level encoding ✅ — high nibble = reveal level (`0xb` unexplored →
-  `0x2` clear, `0x3/0x7/0xf` gradient); low nibble constant `0xf`.
-- Grid orientation 🟡 — `513 × 1025` vs `1025 × 513` (row/col order) not
-  yet confirmed against the loader.
-- Update logic ✅ (corrected) — the reveal is **region flood**, not
-  line-of-sight: `FUN_0053f810` per agent resolves its region
-  (`FUN_0058d620`, table `[0x751628]`), caches it at agent shroud-state
-  `+0x04`, and on a region change floods the new region
-  (`FUN_0053f2b0`: bbox × point-in-region `FUN_004ff040` → `or 0x9f`).
-  The earlier "line-of-sight based" note was wrong (the LOS raycast
-  `FUN_0056fbc0` is not called from the shroud code). `"DBG Update
-  Shroud"` (`FUN_00489cf0`) is still just a debug buffer dump.
+- Update logic — region-change flood plus gradual, sight-sized hero reveal.
+  `"DBG Update Shroud"` (`FUN_00489cf0`) is just a debug buffer dump.
 - Reveal byte op 🟡 (mechanism located) — `FUN_0053f2b0` computes the
   region bbox (`fcn.004ff060`), converts its corners to **64-cell block
   coords** (the four `cdq; and edx,0x3f; add eax,edx; sar eax,6` blocks at

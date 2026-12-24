@@ -5,6 +5,10 @@ written while building OpenDivine. Each doc cites the binary by virtual
 address (image base `0x00400000`) and, for file formats, verifies
 against the shipped data.
 
+These notes also incorporate [ermerp's research on Steam 1.0062A](https://github.com/vvoland/opendivine/issues/25) for [Rivellon Renewed](https://github.com/ermerp/rivellon-renewed/tree/main/docs/re).
+The English executable matches the build studied here; observations attributed to that research are not independent OpenDivine playtests.
+
+
 ## The engine in one paragraph
 
 Divine Divinity is strongly **data-, event-, and script-driven**. The
@@ -95,7 +99,17 @@ formats and the dispatch, not just inline code.
 - [variables.md](variables.md) — script variables & state (global/agent/automatic scopes) shared by all script systems.
 - [localization.md](localization.md) — `.\MISC\translator.cpp` localized text/voice (`localizations\<lang>\`).
 
-- [dialogue.md](dialogue.md) — branching NPC conversations (DivDialogSystem.dll, dialogue flags + UTF-16 text).
+- [dialogue.md](dialogue.md) — NPC conversations, line gates and links, localized graph vs. saved state.
+
+### Diagnosing original-game bugs
+
+The [issue 25 follow-up](https://github.com/vvoland/opendivine/issues/25#issuecomment-7994745186) traces 24 of 36 investigated bugs to **shipped data**.
+Check the [fault patterns and what survives a reload](https://github.com/ermerp/rivellon-renewed/blob/main/docs/re/bug-patterns.md) before changing engine behavior to compensate for a broken quest.
+The investigation tested individual fixes, mostly in automated runs, not a full playthrough.
+
+- [Story rules](https://github.com/ermerp/rivellon-renewed/blob/main/docs/re/story-fixes.md): attacking after bringing Smiruk the wrong axe can leave scene 50 open and block saving because the closing rule asks for `SceneRunning(50)` but only `1` is stored.
+- [Dialogue data](https://github.com/ermerp/rivellon-renewed/blob/main/docs/re/dialogs.md) and [Timmy's region](https://github.com/ermerp/rivellon-renewed/blob/main/docs/re/regions.md) can also block progression independently of the VM.
+- Distinguish those from **engine faults** such as [missing corpse loot due to uninitialized death timing](https://github.com/ermerp/rivellon-renewed/blob/main/docs/re/engine-bugs.md), [item skills repeatedly raising base stats on reload](https://github.com/ermerp/rivellon-renewed/blob/main/docs/re/item-skills.md) and [item duplication](https://github.com/ermerp/rivellon-renewed/blob/main/docs/re/exploits.md).
 
 ## Items & economy
 

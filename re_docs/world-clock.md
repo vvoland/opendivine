@@ -141,16 +141,15 @@ pervasive input, not just a lighting concern. The callers, by subsystem:
 | Consumer | What the hour gates |
 |---|---|
 | Lighting / `CTwilight` (`FUN_0050c000`, documented above) | day/night ambient gradient (night `≤5 \|\| ≥22`) |
-| **Perception** (`FUN_004356f0`, [`npc-ai.md`](npc-ai.md)) | sight/hearing range — reduced at night |
+| **Perception** (`FUN_004356f0` scan, `FUN_00435410` enemy test, `FUN_00435570` hero visibility, [sight tests](npc-ai.md#single-target-sight-tests)) | only for concealed targets (`+0x220 & 0x20`): half sight at hours 5–22 inclusive, quarter otherwise |
 | **Combat** (`FUN_005512c0` / `FUN_00552900`, [`combat.md`](combat.md)) | the time-of-day modifier on the opposed to-hit chance |
-| **Trade** (`FUN_00435410` / `FUN_00435570`, agenttrade.cpp, [`items.md`](items.md)) | merchant availability / greeting by hour |
 | **Daytime-window helper** (`FUN_004f0060`) | an explicit **08:00–17:00** check (`cmp hour,8` / `cmp hour,0x11`) — "business hours" for NPC activity |
 | Spawn / monster-gen (`FUN_00441770`, the `0x441` area-spawn path that also runs the cell query) | time-gated (re)spawns |
 | Magic (`0x4d0ebe`) | a time-dependent spell/effect |
 | Diary / UI (`FUN_00481770` / `FUN_004819c0`) | the on-screen clock readout |
 | Main update (`FUN_0040d1d0`) | top-level per-tick hour checks |
 
-So the world clock drives **perception, combat hit-chance, merchant hours,
+So the world clock drives **perception, combat hit-chance,
 NPC daytime activity (the 8–17 window), spawns, and lighting** off the
 single `Hour` field — the day/night cycle is wired into gameplay, not
 cosmetic. (A few callers are thin `GetHour` wrappers like `FUN_004f0060`

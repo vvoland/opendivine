@@ -52,6 +52,17 @@ objects and the renderer.
   **overlay pass**, separate from the sprite blit, so each backend
   (D3D6/Glide/DirectX/Software) renders glows natively.
 
+## Hero light and the dungeon boundary
+
+`0x448250` draws the hero's light using two radii (`+0x268`/`+0x26c`), scaled by the percentage at `+0x264`: 220/320 px outside, 180/220 inside.
+These are constants, not `light.lib` entries or a function of [shroud reveal](formats/shroud.md).
+Walls occlude this light only with the renderer's **3D shadows** option enabled.
+
+The original has a [resolution-dependent lighting bug](https://github.com/ermerp/rivellon-renewed/blob/main/docs/re/lighting.md), observed at 2560×1440 but not 1024×768 near a dungeon's north wall.
+Floor draw (`0x59d9d0`) treats a tile as inside if its own flag says so or if **the screen's top edge** in world Y (`view+0x40` plus camera Y) is `≥ 0x8000` (compare `0x59db04`, skipped when `[0x658cfc]` is set).
+Scene objects (`0x59e200`) use the **screen center** instead.
+When a taller viewport crosses the boundary, unflagged floor can count as outside while the hero is inside: the light circle disappears or the floor turns red-brown.
+
 ## Flow
 
 ```text

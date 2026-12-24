@@ -94,6 +94,7 @@ order-entangled within a multi-arg `printf`.
 > | Bit | Meaning |
 > |---|---|
 > | `0x00020000` | **spawned-from-egg** — set by the egg hatch (`FUN_0043ccd0`, [monsters.md](monsters.md)); ✅ code-anchored. |
+> | `0x08000000` | **running** — doubles `Walkspeed` (`+0x217`); see [mouse movement](pathfinding.md#mouse-steering-vs-click-to-walk). |
 > | `0x10` | **protected / cannot be attacked** — the attack-engage `fcn.00417050` bails if the *target* has this bit, unless the attacker has `0x40`; ✅ code-anchored ([npc-ai.md](npc-ai.md), `attack $`). |
 > | `0x20` | **concealed / in-shadow** — in the detection scan `fcn.004356f0` a target with this bit gets its detection radius **halved by day, quartered at night** (`CClock::GetHour` `fcn.0050bfe0` on clock `[0x658c1c]`; day = hour 5..22); ✅ code-anchored. |
 > | `0x40` | **ignores relation/attack gating** — on the *attacker* it lets `fcn.00417050` attack a `0x10`-protected target, and in the detection scan `fcn.004356f0` it bypasses the faction/relation filter (`fcn.004380a0`); ✅ code-anchored. |
