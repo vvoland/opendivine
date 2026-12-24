@@ -94,6 +94,13 @@ div.exe:0x0044ede0   FUN_0044ede0   per-tile: seek+read compressed bytes, call d
 div.exe:0x005a4ce0   FUN_005a4ce0   LZO1X-1 decompressor
 ```
 
+## Agent markers
+
+The minimap control draw (`0x44ebb0`) calls `0x44e1b0` to overlay hero, friendly and hostile markers.
+For other agents require distance (`0x40ecb0`) **strictly below** `32 × max(sight, hearing)` (hero `CStats+0x20`, `+0x24`) and absolute height difference `< 0x50`.
+The pass checks region, active/display state, hidden flags and picture bounds, but **not** world line of sight or [shroud](shroud.md).
+A marker can therefore show through a wall or over unexplored ground even when the [agent sprite](../npc-ai.md#single-target-sight-tests) is invisible ([observed in game](https://github.com/ermerp/rivellon-renewed/blob/main/docs/re/minimap-shroud.md)).
+
 ## User notes (`dat\usernotes.bin`, `.\automap\usernote.cpp`)
 
 The player's hand-placed automap annotations — the `UserNotePlate`

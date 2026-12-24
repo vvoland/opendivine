@@ -14,7 +14,7 @@ versioned blocks — one per game subsystem.
     quest_log.000          ← active / completed quest entries
     quickinfo.000          ← player snapshot for the load screen
     telpstates.000         ← teleporter activation state
-    dialogs.000            ← dialog visit-state (see formats/dialogs-savegame.md)
+    dialogs.000            ← dialogue flags and greeting/seen/allowed bytes per line
     story.000              ← Osiris VM dump (see formats/osiris.md)
     world.x0..x4           ← per-region cell + object grid (see formats/world.md)
     objects.x0..x4         ← per-region object instance state
@@ -24,6 +24,8 @@ versioned blocks — one per game subsystem.
     mapv.0..4              ← per-region map version stamps (see formats/mapids.md)
     static/                ← height.x*, dialogs.000, books.000, osinames.000, osiobjects.000
 ```
+
+See [dialogue state](../dialogue.md#dialogs000--startup-and-saved-state) for `dialogs.000` and the separate localized graph loaded before it.
 
 ## `data.000` — block list
 
@@ -448,6 +450,9 @@ LPStr description       → +8
 u8    recs[n][8]        n = u32 at dump offset 0x68 (mem +0x6c) → +0x68
 LPStr rank_text[5]      → +0xc..+0x1c (the 5 per-rank description strings)
 ```
+
+Base Save (`0x5414f0`) writes the name, description and five rank texts themselves, not localization keys.
+Load (`0x541560`) restores those strings, so a German save opened in the English game can still show German skill names ([observed in game](https://github.com/ermerp/rivellon-renewed/blob/main/docs/re/skills.md)).
 
 Subclass tails (Load overrides, all `call fcn.00541560` first; the
 slot→class map recovered from the initializer):

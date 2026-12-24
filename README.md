@@ -45,6 +45,10 @@ Choose **New Game** and click a hero or use Left/Right to select one.
 Use Up/Down to cycle portraits, type to replace the default name, and use the bottom arrows to set difficulty.
 Press Enter to start or Esc to return to the menu.
 
+Walking reveals the map around the hero.
+Explored ground stays visible when you return to a map during the same session.
+Press **F6** to hide or show the fog of war without resetting exploration.
+
 Use `-skipmenu` to start directly in the world.
 For direct starts and screenshots, `-class` accepts `surm`, `surf`, `warm`, `warf`, `wizm`, or `wizf`.
 Other useful flags: `-posx`, `-posy`, `-zoom`, `-region`.

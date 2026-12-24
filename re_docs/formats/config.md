@@ -32,6 +32,14 @@ so a full game day ≈ 28.8 minutes of real time. `images compressed` /
 ([`../dialogue.md`](../dialogue.md)); `no fog` disables the shroud
 ([shroud.md](shroud.md)).
 
+### Settings fields without working config keys (1.0062A)
+
+- `+0x28` — [developer mode](https://github.com/ermerp/rivellon-renewed/blob/main/docs/re/developer-mode.md), initialized to 0 (`89 5e 28` at `0x48d8d5`), not set by `debug on` or any config key.
+  Readers include window creation (`0x557d00`), cursor hiding (`0x40d9e2`) and display setup (`0x40cb47`).
+- `+0x2c` — [hero → agent visibility](../npc-ai.md#single-target-sight-tests), initialized to 1.
+  The parser recognizes `line of sight on` / `line of sight off` but both hit the switch default, so neither changes this field.
+  Zero bypasses the presentation test, not the shroud or combat logic.
+
 ## `keylist.txt` — keybindings
 
 Tab-separated, with a self-describing header. Each binding:

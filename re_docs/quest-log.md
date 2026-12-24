@@ -39,8 +39,8 @@ story script (`binary.div`, [`osiris.md`](osiris.md)) advances a quest, it
 sets the corresponding flag; the Journal then shows that entry's text. So
 the quest log is a **read-out of story-flag state**, not an independent
 quest engine — quest *logic* lives in the Osiris story, the diary is its
-presentation. (This mirrors the dialogue gate: nodes/entries are precomputed
-from flags, not evaluated by a dedicated quest VM.)
+presentation.
+The [dialogue DLL](dialogue.md#branch-gating-and-links) evaluates its own line conditions against the flags.
 
 ### Runtime manager & persistence (`.\Diary\QuestLogMan.cpp`)
 

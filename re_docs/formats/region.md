@@ -112,9 +112,11 @@ The **runtime test is a plain point-in-polygon** over each region's vertex loop.
 The entry point `FUN_004ff040(x, y)` (two `double`s) wraps the core **`fcn.004fef20`**, a double-precision **winding-number** test: it walks the region's edge list and, per edge, computes the edge's x-crossing at the test point's `y` (`(edi.x-edx.x)/(edi.y-edx.y) * (edx.y - y)` reversed to an x) and compares it to the point's `x`, accumulating a signed crossing count in `ebp`; the point is **inside when the winding magnitude reaches `±4`** (`cmp bp,4` / `cmp bp,0xfffc` — one full turn).
 The per-edge `cmp eax,6; ja` selects the crossing case by edge orientation.
 
-The **point→region lookup `FUN_0058d620`** walks the region list (count at `mgr+0x14`) and returns the first region whose polygon contains the point (via the per-region tester `fcn.004f5a00` → `fcn.004fef20`).
+The **point→region lookup `FUN_0058d620`** walks the list (count at `mgr+0x14`) and returns the first enabled record (`+8 == 0`) in the requested world (`+0xc`) whose polygon contains the point (`fcn.004f5a00`).
 
-This winding point-in-polygon test backs the **shroud region-flood reveal** (`FUN_0053f780` → this test, [`shroud.md`](shroud.md)), the **Osiris region enter/leave trigger areas**, the per-region **music/reverb** (`region.004`, [`../sound-runtime.md`](../sound-runtime.md)), and **no-magic zones** — all "which named region is this point in?" queries.
+For [shroud masking](shroud.md), `FUN_0053f780` uses the index from `region.005` to select the outline in `region.007`.
+The winding test `FUN_004ff040` returns **zero for inside**, unlike the boolean tester used for lookup.
+Other polygon consumers include Osiris region enter/leave triggers, [music and reverb](../sound-runtime.md) and no-magic zones.
 
 ## Loader observations
 

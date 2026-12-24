@@ -62,6 +62,7 @@ func New(cfg Config) (*Game, error) {
 		difficulty:   cfg.Difficulty,
 		floorTiles:   map[int16]*ebiten.Image{},
 		objSprites:   map[int]*sprite{},
+		shrouds:      map[int]*shroud{},
 		zoom:         cfg.Zoom,
 		camX:         cfg.PosX,
 		camY:         cfg.PosY,
@@ -71,6 +72,11 @@ func New(cfg Config) (*Game, error) {
 		showFloors:   true,
 		showObjects:  true,
 		shotPath:     cfg.Screenshot,
+	}
+
+	g.shroudRenderer, err = newShroudRenderer()
+	if err != nil {
+		return nil, fmt.Errorf("shroud shader: %w", err)
 	}
 
 	fr, err := openImagelist(cfg.GamedataDir, assetid.Floors)
@@ -157,8 +163,18 @@ func New(cfg Config) (*Game, error) {
 
 	g.player = player
 
+	for _, n := range []int{dungeonRegionTable, shroudRegionTable} {
+		if err := g.loadNamedRegion(n); err != nil {
+			log.Printf("shroud: %v", err)
+		}
+	}
+
 	if err := g.loadRegion(cfg.Region); err != nil {
 		return nil, err
 	}
+
+	// The shell can draw the world before its first update.
+	g.updateShroud()
+
 	return g, nil
 }

@@ -44,7 +44,7 @@ func TestCreatorSelectionAudio(t *testing.T) {
 	}
 }
 
-func TestCreatorStartsSelectedHero(t *testing.T) {
+func TestCreatorStartsSelectedHeroWithVisibleSpawn(t *testing.T) {
 	t.Parallel()
 	dir := testutils.TestGameData(t)
 	spawn, err := ReadSpawn(dir)
@@ -87,6 +87,14 @@ func TestCreatorStartsSelectedHero(t *testing.T) {
 	assert.Assert(t, ok)
 
 	g := world.g
+
+	// The first frame must show the spawn, but not unexplored terrain.
+	s := g.shrouds[spawn.Region]
+	assert.Assert(t, s != nil)
+
+	spawnCorner := int(spawn.Y/cellPx)*shroudWidth + int(spawn.X/cellPx)
+	assert.Equal(t, s.levels[spawnCorner].darkness(), byte(0))
+	assert.Equal(t, s.levels[0].darkness(), byte(fullDarkness))
 
 	assert.Equal(t, menu.cfg.Class, "surm")
 	assert.Equal(t, g.difficulty, 2)

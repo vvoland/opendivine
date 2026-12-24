@@ -50,14 +50,18 @@ type Game struct {
 	player       *character.Character
 	destX, destY float64 // click-to-walk target (world px)
 	hasDest      bool
+	steering     bool // left button held from a ground press, not an interaction
 	cameraFollow bool // true: camera locks to player; false: free pan
 
-	showFloors    bool   // F7 toggle
-	showObjects   bool   // F8 toggle
-	showColliders bool   // F10 toggle: walkability-grid overlay
-	showRegions   bool   // F11 toggle: named-region polygons
-	wantShot      bool   // F12: capture next frame to screenshot
-	shotPath      string // -screenshot flag: write to this path then exit
+	shrouds        map[int]*shroud
+	shroudRenderer *shroudRenderer
+	hideShroud     bool   // F6 toggle
+	showFloors     bool   // F7 toggle
+	showObjects    bool   // F8 toggle
+	showColliders  bool   // F10 toggle: walkability-grid overlay
+	showRegions    bool   // F11 toggle: named-region polygons
+	wantShot       bool   // F12: capture next frame to screenshot
+	shotPath       string // -screenshot flag: write to this path then exit
 
 	namedRegions       [8]*region.File
 	namedRegionsLoaded bool

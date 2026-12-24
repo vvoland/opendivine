@@ -83,6 +83,20 @@ func TestStraightEastLeg(t *testing.T) {
 	}
 }
 
+func TestSpeedChangeOnStraightPath(t *testing.T) {
+	t.Parallel()
+
+	m := New(collision.NewGrid(), collision.MoverMask, 1000, 1000, 4)
+	for _, speed := range []float64{4, 8, 4} {
+		m.Speed = speed
+
+		dx, dy := m.Update(2000, 1000, true)
+		if dx != speed || dy != 0 {
+			t.Fatalf("speed %v: moved (%v, %v), want (%v, 0)", speed, dx, dy, speed)
+		}
+	}
+}
+
 // TestReachesGoal walks a diagonal goal on an open grid and lands within
 // one cell of it.
 func TestReachesGoal(t *testing.T) {
