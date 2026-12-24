@@ -50,6 +50,7 @@ type Game struct {
 	player       *character.Character
 	destX, destY float64 // click-to-walk target (world px)
 	hasDest      bool
+	steering     bool // left button held from a ground press, not an interaction
 	cameraFollow bool // true: camera locks to player; false: free pan
 
 	showFloors    bool   // F7 toggle

@@ -83,32 +83,6 @@ func (g *Game) Update() error {
 	if inpututil.IsKeyJustPressed(ebiten.KeyBackslash) {
 		g.player.ForceSlot = -1
 	}
-	// Movement speed in world pixels per tick. The old loop advanced at 60 TPS
-	// with a 2 px/tick player speed; use 3 px/tick at 40 TPS to preserve its
-	// 120 px/s pace while keeping the simulation at the engine's rate.
-	// Shift is a debug fast-walk with no engine counterpart.
-	speed := heroWalkSpeed
-	if ebiten.IsKeyPressed(ebiten.KeyShift) {
-		speed *= 4
-	}
-
-	// Left-click sets a click-to-walk destination at the world point
-	// under the cursor.  The hero then walks toward it, leg by leg, until
-	// arrival or a wall it cannot get around.  WASD overrides and cancels
-	// the destination.
-	if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
-		mx, my := ebiten.CursorPosition()
-		// Inverse of worldToScreen.
-		wx := (float64(mx)-float64(g.winW)/2.0)/g.zoom + g.camX
-		wy := (float64(my)-float64(g.winH)/2.0)/g.zoom + g.camY
-		// A click on an in-reach interactive object uses it; otherwise it's a
-		// click-to-walk target.
-		if !g.tryInteract(wx, wy) {
-			g.destX, g.destY = wx, wy
-			g.hasDest = true
-		}
-	}
-
 	// Raw key heading (−1/0/+1 per axis); the stepper turns it into legs.
 	hx, hy := 0.0, 0.0
 	if ebiten.IsKeyPressed(ebiten.KeyW) || ebiten.IsKeyPressed(ebiten.KeyArrowUp) {
@@ -123,9 +97,21 @@ func (g *Game) Update() error {
 	if ebiten.IsKeyPressed(ebiten.KeyD) || ebiten.IsKeyPressed(ebiten.KeyArrowRight) {
 		hx += 1
 	}
+
+	mx, my := ebiten.CursorPosition()
+	running := g.mouseMove(mx, my, inpututil.MouseButtonPressDuration(ebiten.MouseButtonLeft))
+
 	wasdActive := hx != 0 || hy != 0
 	if wasdActive {
-		g.hasDest = false // any keyboard input cancels the click target
+		g.hasDest = false
+		g.steering = false
+	}
+
+	speed := heroWalkSpeed
+	if ebiten.IsKeyPressed(ebiten.KeyShift) {
+		speed *= 4 // debug fast-walk
+	} else if g.cameraFollow && !wasdActive && running {
+		speed *= 2
 	}
 
 	if g.cameraFollow {
@@ -174,6 +160,35 @@ func (g *Game) Update() error {
 	g.updateRegionMusic()
 
 	return nil
+}
+
+// mouseMove steers while the button is down and reports whether to run.
+// Releasing leaves a fixed click-to-walk destination.
+func (g *Game) mouseMove(mx, my, heldTicks int) bool {
+	if heldTicks == 0 {
+		g.steering = false
+		return false
+	}
+
+	wx := (float64(mx)-float64(g.winW)/2)/g.zoom + g.camX
+	wy := (float64(my)-float64(g.winH)/2)/g.zoom + g.camY
+
+	if heldTicks == 1 {
+		g.steering = !g.tryInteract(wx, wy)
+	}
+
+	if !g.steering {
+		return false
+	}
+
+	g.destX, g.destY = wx, wy
+	g.hasDest = true
+
+	// 0x4a6360 measures screen pixels from the viewport center, not the hero.
+	dx, dy := mx-g.winW/2, my-g.winH/2
+	radius := 3 * g.winH / 8
+
+	return dx*dx+dy*dy > radius*radius
 }
 
 // useReach is how close (world px) the player's foot must be to an interactive

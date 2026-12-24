@@ -92,15 +92,16 @@ func OctDistance(dx, dy float64) float64 {
 // when idle).
 type Mover struct {
 	X, Y  float64 // float world position (engine Fx/Fy)
-	Speed float64 // px/frame (hero walk = 2)
+	Speed float64 // px/frame
 
 	grid *collision.Grid
 	mask uint16
 
 	// Current leg. remain == 0 means idle (no leg in progress).
-	dir    int
-	remain int
-	vx, vy float64 // per-frame velocity for the active leg
+	dir      int
+	remain   int
+	legSpeed float64 // speed used to compute this leg's duration and velocity
+	vx, vy   float64 // per-frame velocity for the active leg
 
 	// occX, occY is the leg destination in world px — the point the leg
 	// interpolates toward and whose cell is the occupancy cell.
@@ -144,8 +145,8 @@ func (m *Mover) Update(goalX, goalY float64, active bool) (dx, dy float64) {
 		m.stop() // arrived, or walled in on every improving heading
 		return 0, 0
 	}
-	// (Re)commit when idle or when the goal now wants a different heading.
-	if m.remain == 0 || best != m.dir {
+	// Crossing the run threshold changes speed even on a straight path.
+	if m.remain == 0 || best != m.dir || m.Speed != m.legSpeed {
 		m.commit(best)
 	}
 	m.X += m.vx
@@ -200,6 +201,7 @@ func (m *Mover) commit(i int) {
 	d := collision.Dir16[i]
 	v := &vel16[i]
 	m.dir = i
+	m.legSpeed = m.Speed
 	m.remain = v.Factor * int(math.Round(cellPx/m.Speed))
 	m.vx = v.Vx * m.Speed
 	m.vy = v.Vy * m.Speed
