@@ -22,6 +22,22 @@ import (
 	"grono.dev/opendivine/internal/game/collision"
 )
 
+func (g *Game) visibleShroud() *shroud {
+	if g.hideShroud {
+		return nil
+	}
+
+	return g.shrouds[g.region]
+}
+
+func (g *Game) hoverObjectAt(wx, wy float64) int {
+	if s := g.visibleShroud(); s != nil && s.opaqueAt(wx, wy) {
+		return -1
+	}
+
+	return g.objectAtWorld(wx, wy, false)
+}
+
 func (g *Game) Draw(screen *ebiten.Image) {
 	// Visible world rectangle in native pixels.
 	halfW := float64(g.winW) / 2.0 / g.zoom
@@ -315,6 +331,11 @@ func (g *Game) Draw(screen *ebiten.Image) {
 		}
 	}
 
+	if s := g.visibleShroud(); s != nil {
+		ox, oy := worldToScreen(0, 0)
+		g.shroudRenderer.draw(screen, s, g.zoom, ox, oy)
+	}
+
 	// Collider debug overlay (F10): sample the walkability grid across the
 	// visible world and mark every cell that blocks the player in red,
 	// plus the single cell the player currently occupies in green.
@@ -366,6 +387,8 @@ func (g *Game) Draw(screen *ebiten.Image) {
 	}
 	fmt.Fprintf(msg, "region %d  cam (%.0f, %.0f)  player (%.0f, %.0f) %s[F9]  zoom %.2fx  %.1f fps",
 		g.region, g.camX, g.camY, g.player.X, g.player.Y, follow, g.zoom, ebiten.ActualFPS())
+	fmt.Fprintf(msg, "  fog[F6]:%t", !g.hideShroud)
+
 	if g.showColliders {
 		fmt.Fprintf(msg, "  colliders[F10]")
 	}
@@ -382,7 +405,7 @@ func (g *Game) Draw(screen *ebiten.Image) {
 	fmt.Fprintf(msg, "\nhover  world (%.0f, %.0f)  cell (%d, %d)",
 		hoverWX, hoverWY, hoverCX, hoverCY)
 
-	closest := g.objectAtWorld(hoverWX, hoverWY, false)
+	closest := g.hoverObjectAt(hoverWX, hoverWY)
 	if closest >= 0 {
 		in := g.insts[closest]
 		name := ""

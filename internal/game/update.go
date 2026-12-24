@@ -30,6 +30,11 @@ func (g *Game) Update() error {
 			break
 		}
 	}
+
+	if inpututil.IsKeyJustPressed(ebiten.KeyF6) {
+		g.hideShroud = !g.hideShroud
+	}
+
 	if inpututil.IsKeyJustPressed(ebiten.KeyF7) {
 		g.showFloors = !g.showFloors
 	}
@@ -157,9 +162,28 @@ func (g *Game) Update() error {
 		}
 	}
 
+	g.updateShroud()
 	g.updateRegionMusic()
 
 	return nil
+}
+
+func (g *Game) updateShroud() {
+	const heroSight = 14 // until the hero has effective sight stats
+
+	s := g.shrouds[g.region]
+	step := byte(1)
+
+	if s == nil {
+		s = newShroud()
+		g.shrouds[g.region] = s
+		// Start with a visible spawn, including in single-frame screenshots.
+		step = fullDarkness
+	}
+
+	cx := int(math.Floor(g.player.X / cellPx))
+	cy := int(math.Floor(g.player.Y / cellPx))
+	s.reveal(cx, cy, heroSight, step)
 }
 
 // mouseMove steers while the button is down and reports whether to run.

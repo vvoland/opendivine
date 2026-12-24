@@ -11,6 +11,7 @@
 //	Left click         walk to clicked point
 //	Mouse wheel        zoom in/out
 //	Shift              move faster
+//	F6                 toggle fog of war
 //	F7 / F8            toggle floor / object render
 //	F9                 toggle camera follow
 //	F10                toggle collider (walkability) overlay

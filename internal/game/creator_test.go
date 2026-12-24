@@ -88,6 +88,14 @@ func TestCreatorStartsSelectedHero(t *testing.T) {
 
 	g := world.g
 
+	// The first frame must show the spawn, but not unexplored terrain.
+	s := g.shrouds[spawn.Region]
+	assert.Assert(t, s != nil)
+
+	spawnCorner := int(spawn.Y/cellPx)*shroudWidth + int(spawn.X/cellPx)
+	assert.Equal(t, s.levels[spawnCorner].darkness(), byte(0))
+	assert.Equal(t, s.levels[0].darkness(), byte(fullDarkness))
+
 	assert.Equal(t, menu.cfg.Class, "surm")
 	assert.Equal(t, g.difficulty, 2)
 	assert.Equal(t, g.player.Portrait, assetid.FemaleMagePortraits[1])
