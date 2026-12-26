@@ -229,7 +229,6 @@ func (g *Game) clickSheet(id plate, cursor image.Point) {
 		} else {
 			b.selected += pageSize
 		}
-
 	}
 }
 

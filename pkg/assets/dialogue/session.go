@@ -74,6 +74,7 @@ func (s *Session) Close() {
 	active := s.Active()
 	s.current = nil
 	s.offered = nil
+
 	s.visible = nil
 	if active && s.OnClose != nil {
 		s.OnClose()

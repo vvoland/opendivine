@@ -39,10 +39,12 @@ func (p *playtest) step(hx, hy float64) frame {
 		KeyX: hx, KeyY: hy,
 		HasDest: g.hasDest, Moving: g.mover.Moving(),
 	}
+
 	p.trace = append(p.trace, f)
 	if g.walkGrid.Blocked(int(f.X), int(f.Y), playerMask) {
 		p.t.Fatalf("tick %d: entered a blocked cell at %+v", len(p.trace), f)
 	}
+
 	return f
 }
 
@@ -50,9 +52,11 @@ func (p *playtest) logFailure() {
 	if !p.t.Failed() {
 		return
 	}
+
 	for i := max(0, len(p.trace)-8); i < len(p.trace); i++ {
 		p.t.Logf("tick %d: %+v", i+1, p.trace[i])
 	}
+
 	for name, idx := range p.objects {
 		p.t.Logf("%s: %+v", name, p.game.insts[idx])
 	}
@@ -62,17 +66,22 @@ func (p *playtest) logFailure() {
 // click should still walk toward the object, and an obscured target should fail.
 func (p *playtest) clickObject(name string) *objectInst {
 	p.t.Helper()
+
 	idx, ok := p.objects[name]
 	if !ok {
 		p.t.Fatalf("unknown fixture object %q", name)
 	}
+
 	in := &p.game.insts[idx]
 	x := float64(in.X + in.SpriteW/2)
+
 	y := float64(in.Y - in.Elev + in.SpriteH/2)
 	if hit := p.game.objectAtWorld(x, y, true); hit != idx {
 		p.t.Fatalf("click %q at (%g,%g) hit instance %d, want %d", name, x, y, hit, idx)
 	}
+
 	p.click(x, y)
+
 	return in
 }
 
@@ -80,6 +89,7 @@ func (p *playtest) clickObject(name string) *objectInst {
 func (p *playtest) click(x, y float64) {
 	p.t.Helper()
 	p.game.clickWorld(x, y)
+
 	for range 400 {
 		f := p.step(0, 0)
 		if !f.HasDest && !f.Moving {
@@ -87,6 +97,7 @@ func (p *playtest) click(x, y float64) {
 			return
 		}
 	}
+
 	p.t.Fatalf("tick %d: click (%g,%g) timed out", len(p.trace), x, y)
 }
 
@@ -97,13 +108,16 @@ const (
 )
 
 func newCorridor(t *testing.T) *playtest {
-	const door = 320
-	const y = corridorY
+	const (
+		door = 320
+		y    = corridorY
+	)
 	// One cell wide: the mover cannot slide around the closed door.
 	grid := collision.NewGrid()
 	for _, wallY := range []int{y - 32, y + 32} {
 		grid.Stamp(collision.Cube{Y: wallY, XExtent: 640, Mask: collision.MaskStatic})
 	}
+
 	cat := objects.Object{FlagsA: objects.SDoor | objects.SClosed}
 	in := objectInst{X: door, Y: y, SpriteW: 32, SpriteH: 32, ColliderIdx: 0}
 	classifyInteraction(&in, &cat)
@@ -120,6 +134,7 @@ func newCorridor(t *testing.T) *playtest {
 	}
 	p := &playtest{t: t, game: g, objects: map[string]int{"door": 0}}
 	t.Cleanup(p.logFailure)
+
 	return p
 }
 
@@ -147,6 +162,7 @@ func traverseDoor(t *testing.T) []frame {
 	assert.Assert(t, !door.Open)
 	p.click(corridorStart, corridorY)
 	assert.Assert(t, player.X >= x+32 && player.X < x+64)
+
 	return p.trace
 }
 
@@ -159,6 +175,7 @@ func TestPlayKeyboardCancelsWalk(t *testing.T) {
 
 	west := p.step(-1, 0)
 	assert.Assert(t, west.X < east.X)
+
 	for range 20 {
 		idle := p.step(0, 0)
 		assert.Equal(t, idle.X, west.X)

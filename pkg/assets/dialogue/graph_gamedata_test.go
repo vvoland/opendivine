@@ -14,8 +14,11 @@ import (
 func TestInstalledDialogue(t *testing.T) {
 	t.Parallel()
 
-	const base = "../../../gamedata/"
-	const english = base + "localizations/english/"
+	const (
+		base    = "../../../gamedata/"
+		english = base + "localizations/english/"
+	)
+
 	text, err := os.ReadFile(english + "dialogtxt.dat")
 	assert.NilError(t, err)
 	lines, err := DecodeText(text)
@@ -34,6 +37,7 @@ func TestInstalledDialogue(t *testing.T) {
 		assert.Assert(t, s.Active())
 		assert.Equal(t, s.Answer().Index, answer)
 		assert.Equal(t, s.ReplyCount(), len(replies))
+
 		for i, want := range replies {
 			assert.Equal(t, s.Reply(i).Index, want)
 		}
@@ -62,6 +66,7 @@ func TestInstalledDialogue(t *testing.T) {
 	progress := s.Progress()
 	s, err = Decode(graph, state, lines)
 	assert.NilError(t, err)
+
 	s.EventChanged = func(uint32, bool) { t.Fatal("load replayed a dialogue action") }
 	assert.NilError(t, s.RestoreProgress(progress))
 	assert.Assert(t, s.flags[126])

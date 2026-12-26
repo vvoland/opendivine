@@ -416,6 +416,7 @@ func (c *Character) layerSprite(layer, frame int) (*ebiten.Image, heroes.IDCReco
 func (c *Character) Draw(screen *ebiten.Image, zoom float64, worldToScreen func(wx, wy float64) (float64, float64)) bool {
 	if c.StandingSprite != nil {
 		x, y := worldToScreen(c.X-float64(c.ClassAnchorX), c.Y-float64(c.ClassAnchorY))
+
 		op := &ebiten.DrawImageOptions{}
 		if c.Mirrored {
 			op.GeoM.Scale(-1, 1)

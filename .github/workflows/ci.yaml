@@ -27,8 +27,12 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: ${{ matrix.target == 'golangci-lint' && '0' || '1' }}
 
       - name: Run ${{ matrix.target }}
+        env:
+          WSL_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: make -f lint.Makefile ${{ matrix.target }}
 
   test:

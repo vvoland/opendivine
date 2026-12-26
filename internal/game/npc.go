@@ -158,6 +158,7 @@ func (g *Game) advanceNPCs() {
 	actors := g.npcs[g.region]
 	for i := range actors {
 		n := &actors[i]
+
 		c := n.actor
 		if c.Frozen {
 			continue

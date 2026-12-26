@@ -54,18 +54,24 @@ func TestPlayStartupNPCs(t *testing.T) {
 	g.player = &player
 	richard := seen["Sir Richard"].actor
 	player.X, player.Y = richard.X-64, richard.Y
+
 	g.advanceNPCs()
+
 	west := richard.StandingSprite
 	assert.Assert(t, !richard.Mirrored)
+
 	player.X += 128
+
 	g.advanceNPCs()
 	assert.Assert(t, richard.Mirrored && richard.StandingSprite == west)
 
 	seth, joram := seen["Seth"].actor, seen["Joram"].actor
 	first, still := seth.StandingSprite, joram.StandingSprite
+
 	for range objectAnimationTicksPerFrame {
 		g.advanceNPCs()
 	}
+
 	assert.Assert(t, seth.StandingSprite != first && joram.StandingSprite == still)
 	assert.Equal(t, joram.X, 8000.0)
 	assert.Equal(t, joram.Y, 3728.0)
@@ -80,6 +86,7 @@ func TestPlayNPCWalk(t *testing.T) {
 		Class: "warm", Zoom: 1, Dir: -1, WalkFrame: -1, Slot: -1})
 	assert.NilError(t, err)
 	assert.NilError(t, g.startNPCFrame(44))
+
 	goal, err := readSpawn(dir, "stps_lanMAR")
 	assert.NilError(t, err)
 
@@ -87,35 +94,47 @@ func TestPlayNPCWalk(t *testing.T) {
 		if n.name != "Lanilor" {
 			continue
 		}
+
 		c := n.actor
 		startX, startY := c.X, c.Y
 		idle := c.StandingSprite
+
 		var walked, animated bool
+
 		for tick := range 120 {
 			x, y, image := c.X, c.Y, c.StandingSprite
+
 			g.advanceNPCs()
 			assert.Assert(t, c.X >= x-4 && c.X <= x+4 && c.Y >= y-4 && c.Y <= y+4)
+
 			if c.Moving {
 				animated = animated || (walked && image != c.StandingSprite)
 				walked = true
+
 				assert.Assert(t, c.StandingSprite != idle)
 			}
+
 			if tick%20 == 19 {
 				t.Logf("tick %d: (%g,%g) walking=%t", tick+1, c.X, c.Y, c.Moving)
 			}
 		}
+
 		assert.Assert(t, walked && animated && !c.Moving)
 		assert.Assert(t, startX != c.X && startY != c.Y)
 		assert.Equal(t, c.X, goal.X)
 		assert.Equal(t, c.Y, goal.Y)
+
 		return
 	}
+
 	t.Fatal("missing Lanilor")
 }
 
 func TestPlayBedsidePotion(t *testing.T) {
 	t.Parallel()
+
 	const dir = "../../gamedata"
+
 	spawn, err := ReadSpawn(dir)
 	assert.NilError(t, err)
 	g, err := New(Config{GamedataDir: dir, Region: spawn.Region, PosX: spawn.X, PosY: spawn.Y,
@@ -124,6 +143,7 @@ func TestPlayBedsidePotion(t *testing.T) {
 	p := playtest{t: t, game: g}
 	// The original 1024×768 view puts the bottle at (762,329).
 	p.step(0, 0)
+
 	x, y := g.camX+762-512, g.camY+329-384
 	i := g.objectAtWorld(x, y, false)
 	assert.Assert(t, i >= 0)
@@ -135,9 +155,11 @@ func TestPlayBedsidePotion(t *testing.T) {
 	p.step(0, 0)
 	assert.Equal(t, len(g.bag.items), 0)
 	p.step(-1, 0)
+
 	for range 160 {
 		p.step(0, 0)
 	}
+
 	assert.Assert(t, !in.taken)
 	p.click(x, y)
 	assert.DeepEqual(t, g.bag.items, []int{in.ObjID})
@@ -231,32 +253,44 @@ func TestPlayBasementExit(t *testing.T) {
 	assert.Assert(t, !scene.done && g.cutaway == nil)
 	assert.Equal(t, scene.target.name, "Lanilor")
 	g.clickWorld(7552, 3920)
+
 	for range 60 {
 		p.step(0, 0)
+
 		if g.camX < 6100 {
 			break
 		}
 	}
+
 	assert.Assert(t, g.camX < 6100 && g.player.X > 7500)
+
 	for range 80 {
 		p.step(0, 0)
 	}
+
 	assert.Assert(t, scene.playing != nil)
 	assert.Equal(t, len(scene.playing.lines), 4)
 	assert.Equal(t, scene.target.actor.X, 5888.0)
 	assert.Equal(t, scene.target.actor.Y, 4944.0)
+
 	for range 4 {
 		scene.playing.remaining = 0
+
 		p.step(0, 0)
 	}
+
 	assert.Assert(t, g.cutaway != nil)
+
 	for range 175 {
 		p.step(0, 0)
 	}
+
 	assert.Assert(t, g.cutaway != nil)
+
 	for range 45 {
 		p.step(0, 0)
 	}
+
 	assert.Assert(t, scene.done && !g.hasDest && !scene.second)
 	assert.Equal(t, g.camX, g.player.X)
 	assert.Equal(t, g.camY, g.player.Y)
@@ -279,13 +313,17 @@ func TestPlayBasementExit(t *testing.T) {
 	assert.Assert(t, loaded.checkSightScene())
 	s := loaded.cutaway
 	assert.Equal(t, len(s.playing.lines), 7)
+
 	for range 6 {
 		assert.Assert(t, !s.target.actor.Frozen)
 		s.playing.remaining = 0
+
 		loaded.stepMovement(0, 0, heroWalkSpeed)
 	}
+
 	assert.Assert(t, s.target.actor.Frozen && loaded.talk.Event(37))
 	s.playing.remaining = 0
+
 	loaded.stepMovement(0, 0, heroWalkSpeed)
 	assert.Assert(t, loaded.cutaway == nil && !loaded.checkSightScene())
 	assert.NilError(t, loaded.save(path))
@@ -311,20 +349,26 @@ func TestPlayBasementExit(t *testing.T) {
 	g.player.X, g.player.Y = x, y
 
 	assert.Assert(t, !scene.from.Contains(g.player.X, g.player.Y))
+
 	g.winW, g.winH = 1024, 768
 	for _, pt := range [][2]float64{{7148, 4214}, {6744, 4496}, {6340, 4772}, {5924, 4746}, {5650, 4980}, {5664, 5280}, {5472, 5392}, {5248, 5488}} {
 		g.clickWorld(pt[0], pt[1])
+
 		for range 160 {
 			p.step(0, 0)
+
 			if scene.second || !g.hasDest {
 				break
 			}
 		}
+
 		t.Logf("street: hero %g,%g; Lanilor %g,%g; Mardaneus %g,%g", g.player.X, g.player.Y, scene.target.actor.X, scene.target.actor.Y, g.sceneActor("Mardaneus").actor.X, g.sceneActor("Mardaneus").actor.Y)
+
 		if scene.second {
 			break
 		}
 	}
+
 	assert.Assert(t, scene.second && scene.playing != nil)
 }
 
@@ -332,8 +376,10 @@ func TestPlayJournal(t *testing.T) {
 	t.Parallel()
 
 	const dir = "../../gamedata"
+
 	c, err := loadConversation(dir)
 	assert.NilError(t, err)
+
 	g := Game{talk: c}
 	assert.NilError(t, g.loadJournal(dir))
 	assert.Assert(t, g.talkTo("Joram"))
@@ -362,6 +408,7 @@ func TestPlayJournal(t *testing.T) {
 
 func TestPlayCreatedHero(t *testing.T) {
 	t.Parallel()
+
 	cfg := Config{GamedataDir: "../../gamedata", Class: "wizm", HeroName: "Mira", Portrait: 1057, Difficulty: 2, PosX: 7160, PosY: 5820, Zoom: 1, Dir: -1, WalkFrame: -1, Slot: -1}
 	g, err := New(cfg)
 	assert.NilError(t, err)
@@ -410,6 +457,7 @@ func TestPlayEquipment(t *testing.T) {
 	assert.Assert(t, drag != nil)
 	g.dropItem(drag, bagPlate, image.Pt(40, 83)) // occupied by the giant sword
 	assert.Equal(t, g.bag.wornSlot(sword), "Weapon")
+
 	pos := image.Pt(199, 180)
 	g.dropItem(drag, bagPlate, pos)
 	assert.Equal(t, len(g.bag.worn), 0)
@@ -444,9 +492,11 @@ func TestPlayHerbDelivery(t *testing.T) {
 		Class: "warm", Zoom: 1, Dir: -1, WalkFrame: -1, Slot: -1})
 	assert.NilError(t, err)
 	g.clickWorld(7456, 5650)
+
 	for _, choice := range []int{1, 0, 0, 0} {
 		g.talk.Choose(choice)
 	}
+
 	assert.Assert(t, !g.talk.Active())
 	assert.Equal(t, g.journal.status[9], uint32(1))
 
@@ -472,6 +522,7 @@ func TestPlayHerbDelivery(t *testing.T) {
 	x, y := g.player.X, g.player.Y
 	g, err = loadGame(g.cfg, path)
 	assert.NilError(t, err)
+
 	p.game = g
 	assert.Equal(t, g.player.X, x)
 	assert.Equal(t, g.player.Y, y)

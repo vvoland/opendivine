@@ -273,6 +273,7 @@ func (r *startupReader) readAgent(tag uint32) (NPC, uint32, bool) {
 	stats := r.stats(field(0x28) != 0)
 	r.text() // alignment
 	npc := NPC{Name: r.text(), X: int(field(4)), Y: int(field(8)), Region: int(field(0x284))}
+
 	npc.ID = int(uint16(field(0x214)))
 	if stats != nil {
 		npc.Sight = int(binary.LittleEndian.Uint32(stats[0x20:]))

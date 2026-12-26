@@ -106,6 +106,30 @@ lint_actionlint() {
         lint/actionlint -color
 }
 
+# Keep the existing linters repository-wide. Only enforce WSL on changed
+# lines, including tagged tests. The lint image has no Git executable.
+run_wsl() (
+    local base=${WSL_BASE:-HEAD} tmp
+    if [[ $base =~ ^0+$ ]]; then
+        base=$(git hash-object -t tree /dev/null) # first push
+    fi
+
+    tmp=$(mktemp -d)
+    trap 'rm -f "$tmp/go.patch"; rmdir "$tmp"' EXIT
+    git diff --no-color --no-ext-diff "$base" -- '*.go' >"$tmp/go.patch"
+    [[ -s $tmp/go.patch ]] || return 0
+
+    # The container runs as a non-root user.
+    chmod 644 "$tmp/go.patch"
+    docker_run \
+        -v ./:/work \
+        -v "$tmp/go.patch:/go.patch:ro" \
+        ${VENDOR_MOUNT[@]+"${VENDOR_MOUNT[@]}"} \
+        "${GO_CACHE_MOUNTS[@]}" \
+        lint/golangci-lint run --enable-only=wsl_v5 --build-tags=playtest,gamedata \
+        --new-from-patch=/go.patch "$@" ./...
+)
+
 lint_golangci_lint() {
     build golangci-lint
     printf "%s> Linting Go files%s\n" "$INFO" "$RESET"
@@ -114,6 +138,7 @@ lint_golangci_lint() {
         ${VENDOR_MOUNT[@]+"${VENDOR_MOUNT[@]}"} \
         "${GO_CACHE_MOUNTS[@]}" \
         lint/golangci-lint run --color=always ./...
+    run_wsl
 }
 
 lint_modernize() {
@@ -191,6 +216,7 @@ fmt_golangci_lint() {
         ${VENDOR_MOUNT[@]+"${VENDOR_MOUNT[@]}"} \
         "${GO_CACHE_MOUNTS[@]}" \
         lint/golangci-lint run --fix ./...
+    run_wsl --fix
 }
 
 case "${1:-}" in
