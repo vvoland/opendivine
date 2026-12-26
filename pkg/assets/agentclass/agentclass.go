@@ -54,9 +54,7 @@ type Class struct {
 // player's "Hero" class.
 // We only read the fixed 0x318 class record (no trailing variable-length
 // payloads), which is enough to extract the per-anim-slot direction counts.
-// The trailing payloads include a virtual-call serialization at param_1+0x120
-// (FUN_004126c0:14) whose byte layout depends on the behavior subclass.
-// Iterating beyond class 0 requires decoding that.
+// ReadNPCs walks the remaining classes and the live agent table.
 func ReadHero(r io.Reader) (*Class, error) {
 	data, err := io.ReadAll(r)
 	if err != nil {

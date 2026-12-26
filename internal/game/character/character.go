@@ -33,6 +33,9 @@ type Character struct {
 	Equip    CharacterEquipment // currently-equipped items
 	Layers   []heroLayer
 
+	// StandingSprite is a single NPC frame, already composed in the image bank.
+	StandingSprite *ebiten.Image
+
 	// dirCounts: per-anim-slot direction count loaded from
 	// data.000's AgentClasses section ("Hero" class)
 	// Indexed by AnimSlot (0..18); 0 = slot disabled.
@@ -417,6 +420,16 @@ func (c *Character) layerSprite(layer, frame int) (*ebiten.Image, heroes.IDCReco
 // the active camera + zoom.
 // Returns true if anything was drawn.
 func (c *Character) Draw(screen *ebiten.Image, zoom float64, worldToScreen func(wx, wy float64) (float64, float64)) bool {
+	if c.StandingSprite != nil {
+		x, y := worldToScreen(c.X-float64(c.ClassAnchorX), c.Y-float64(c.ClassAnchorY))
+		op := &ebiten.DrawImageOptions{}
+		op.GeoM.Scale(zoom, zoom)
+		op.GeoM.Translate(x, y)
+		screen.DrawImage(c.StandingSprite, op)
+
+		return true
+	}
+
 	// Each layer's IDC record carries (XMin, YMin, Width, Height) in COMPOSITE
 	// coordinates.
 	// The agent's world (X, Y) maps to the per-class composite anchor

@@ -66,6 +66,7 @@ type Game struct {
 	namedRegions       [8]*region.File
 	namedRegionsLoaded bool
 	music              *audio.RegionMusic
+	npcs               map[int][]npc // placed actors by world
 }
 
 func (g *Game) Layout(outsideWidth, outsideHeight int) (int, int) {

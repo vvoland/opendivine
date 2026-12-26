@@ -3,16 +3,13 @@
 package game
 
 import (
-	"errors"
+	"fmt"
 	"os"
 
 	"grono.dev/opendivine/pkg/assets/location"
 )
 
-// Spawn is the survivor's starting world position recorded in
-// global/location.000.
-// Used by callers that want to populate Config.PosX/PosY/Region with
-// engine-faithful defaults before flag-parsing.
+// Spawn is a named starting position in global/location.000.
 type Spawn struct {
 	X, Y   float64
 	Region int
@@ -21,20 +18,31 @@ type Spawn struct {
 // ReadSpawn returns the "stps_hero" record from
 // <gamedataDir>/global/location.000.
 func ReadSpawn(gamedataDir string) (Spawn, error) {
-	fallback := Spawn{X: worldXPx / 2, Y: worldYPx / 2}
+	s, err := readSpawn(gamedataDir, "stps_hero")
+	if err != nil {
+		return Spawn{X: worldXPx / 2, Y: worldYPx / 2}, err
+	}
+
+	return s, nil
+}
+
+func readSpawn(gamedataDir, name string) (Spawn, error) {
 	f, err := os.Open(gamedataDir + "/global/location.000")
 	if err != nil {
-		return fallback, err
+		return Spawn{}, err
 	}
 	defer f.Close()
+
 	loc, err := location.Decode(f)
 	if err != nil {
-		return fallback, err
+		return Spawn{}, err
 	}
+
 	for _, r := range loc.Records {
-		if r.Name == "stps_hero" {
+		if r.Name == name {
 			return Spawn{X: float64(r.V0), Y: float64(r.V1), Region: int(r.V3)}, nil
 		}
 	}
-	return fallback, errors.New("no stps_hero record in location.000")
+
+	return Spawn{}, fmt.Errorf("no %s record in location.000", name)
 }

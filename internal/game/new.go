@@ -173,6 +173,10 @@ func New(cfg Config) (*Game, error) {
 		return nil, err
 	}
 
+	if g.npcs, err = loadNPCs(cfg.GamedataDir); err != nil {
+		log.Printf("NPCs: %v", err)
+	}
+
 	// The shell can draw the world before its first update.
 	g.updateShroud()
 

@@ -106,14 +106,23 @@ func (g *Game) Draw(screen *ebiten.Image) {
 	// walls in front of the player hide his lower half and walls behind don't.
 	//
 	// Player sort key = (Layer=0, playerY) matches floor-level objects. Build
-	// the list of characters to Y-sort with world objects. Currently just the
-	// player; once NPCs are spawned they go in here too. Each character's sort
-	// key = (Layer=0, Y).
+	// the list of characters to Y-sort with world objects.
 	type charDraw struct {
 		c    *character.Character
 		done bool
 	}
 	chars := []charDraw{{c: g.player}}
+	for _, actor := range g.npcs[g.region] {
+		c := actor.actor
+		// Cull before appending: the fallback pass draws every character
+		// that was not emitted by the visible-object sort.
+		if c.X+float64(c.ClassAnchorX+1) < viewMinX || c.X-float64(c.ClassAnchorX) > viewMaxX ||
+			c.Y+float64(c.CompMaxHeight-c.ClassAnchorY) < viewMinY || c.Y-float64(c.ClassAnchorY) > viewMaxY {
+			continue
+		}
+
+		chars = append(chars, charDraw{c: c})
+	}
 
 	objDrawn := 0
 
