@@ -17,6 +17,7 @@ import (
 )
 
 type Game struct {
+	controls   controls
 	gameDir    string
 	region     int
 	difficulty int
@@ -67,6 +68,8 @@ type Game struct {
 	namedRegionsLoaded bool
 	music              *audio.RegionMusic
 	talk               conversation
+	journal            journal
+	bag                inventory
 	npcs               map[int][]npc // placed actors by world
 }
 

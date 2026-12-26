@@ -28,8 +28,10 @@ type sprite struct {
 
 // objectInst is one placed object in the world.
 type objectInst struct {
-	X, Y, ObjID int
-	Layer       int
+	ordinal       int // placement order before sorting
+	pickup, taken bool
+	X, Y, ObjID   int
+	Layer         int
 	// AnimationIndex selects an APacked world-object animation; -1 means the
 	// catalogue entry has no animation. AnimationFrame is the selected frame;
 	// AnimationTick counts the ticks spent showing it for ambient animations.

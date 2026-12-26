@@ -17,6 +17,7 @@ const (
 
 // Session holds dialogue-local state across conversations in one game.
 type Session struct {
+	EventChanged     func(uint32, bool)
 	OnClose          func()
 	nodes            map[uint32]*node
 	roots            map[uint32][]*node
@@ -127,14 +128,31 @@ func (s *Session) show(n *node) {
 	slices.SortStableFunc(s.visible, func(a, b *node) int { return cmp.Compare(a.order, b.order) })
 }
 
+// SetEvent updates a condition from the world without echoing it as a
+// dialogue action. It takes effect on the next turn.
+func (s *Session) SetEvent(id uint32, value bool) {
+	s.flags[id] = value
+}
+
+func (s *Session) setFlag(id uint32, value bool) {
+	if s.flags[id] == value {
+		return
+	}
+
+	s.flags[id] = value
+	if s.EventChanged != nil {
+		s.EventChanged(id, value)
+	}
+}
+
 func (s *Session) apply(n *node) {
 	n.used = true
 	for _, id := range n.set {
-		s.flags[id] = true
+		s.setFlag(id, true)
 	}
 
 	for _, id := range n.clear {
-		s.flags[id] = false
+		s.setFlag(id, false)
 	}
 
 	// A farewell clears earlier topics, but it can still lead to an

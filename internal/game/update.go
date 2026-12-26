@@ -24,6 +24,10 @@ func (g *Game) Update() error {
 		return nil
 	}
 
+	if (!g.journal.open && g.bag.update()) || g.journal.update() {
+		return nil
+	}
+
 	if inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
 		return ebiten.Termination
 	}
@@ -279,6 +283,11 @@ func (g *Game) tryInteract(wx, wy float64) bool {
 		return true
 	}
 
+	if in.pickup {
+		g.collect(in)
+		return true
+	}
+
 	g.useObject(in)
 	return true
 }
@@ -334,7 +343,7 @@ func (g *Game) objectAtWorld(wx, wy float64, interactiveOnly bool) int {
 	best := -1
 	for i := range g.insts {
 		in := &g.insts[i]
-		if interactiveOnly && !in.Interactive {
+		if in.taken || (interactiveOnly && !in.Interactive) {
 			continue
 		}
 		if !g.objectContainsWorld(in, wx, wy) {

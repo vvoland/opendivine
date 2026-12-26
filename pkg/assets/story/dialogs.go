@@ -9,8 +9,15 @@ import (
 )
 
 type DialogBindings struct {
-	Defaults map[string]uint32 // NPC name to conversation group
-	Story    *Story
+	Defaults        map[string]uint32 // NPC name to conversation group
+	Story           *Story
+	Quests          []QuestRule
+	Carry           map[uint32][]uint32
+	TransferOnClear bool
+}
+
+type QuestRule struct {
+	Quest, Event, Value, Status uint32
 }
 
 // Select facts by relation name and type, not a byte signature that may
@@ -82,6 +89,39 @@ func DefaultDialogs(data []byte) (*DialogBindings, error) {
 
 		b.Defaults[name] = row[1].ID
 	}
+
+	quests, err := s.facts("DialogEvent_QuestData", 1, SymbolDialogEvent, 1, 1)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, row := range quests {
+		b.Quests = append(b.Quests, QuestRule{Quest: row[0].ID, Event: row[1].ID, Value: row[2].ID, Status: row[3].ID})
+	}
+
+	classes, err := s.facts("ObjectClassGroup", SymbolObjectClass, 1)
+	if err != nil {
+		return nil, err
+	}
+
+	items, err := s.facts("ObjectClassesQuest", 1, SymbolDialogEvent, 1)
+	if err != nil {
+		return nil, err
+	}
+
+	groups := make(map[uint32][]uint32)
+	for _, row := range items {
+		groups[row[0].ID] = append(groups[row[0].ID], row[1].ID)
+	}
+
+	b.Carry = make(map[uint32][]uint32)
+
+	for _, row := range classes {
+		class := row[0].ID
+		b.Carry[class] = append(b.Carry[class], groups[row[1].ID]...)
+	}
+
+	b.TransferOnClear = s.transfersQuestItems()
 
 	return b, nil
 }

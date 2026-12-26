@@ -29,6 +29,8 @@ const (
 	SLever       = 1 << 6  // value: marks a lever
 	SChest       = 1 << 10 // value: marks a chest/container
 	SLight       = 1 << 11 // value: light source
+	SMove        = 1 << 18 // movable object
+	SItemClass   = 1 << 19 // item class
 	SLocked      = 1 << 21 // bool: locked (hard gate until unlocked)
 	SWalkThrough = 1 << 24 // bool: never blocks movement
 	SClosed      = 1 << 25 // bool: starts closed

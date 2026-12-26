@@ -57,6 +57,7 @@ func New(cfg Config) (*Game, error) {
 	}
 
 	g := &Game{
+		controls:     loadControls(cfg.GamedataDir),
 		gameDir:      cfg.GamedataDir,
 		region:       cfg.Region,
 		difficulty:   cfg.Difficulty,
@@ -169,6 +170,10 @@ func New(cfg Config) (*Game, error) {
 		}
 	}
 
+	if g.talk, err = loadConversation(cfg.GamedataDir); err != nil {
+		log.Printf("dialogue: %v", err)
+	}
+
 	if err := g.loadRegion(cfg.Region); err != nil {
 		return nil, err
 	}
@@ -177,10 +182,16 @@ func New(cfg Config) (*Game, error) {
 		log.Printf("NPCs: %v", err)
 	}
 
-	if g.talk, err = loadConversation(cfg.GamedataDir); err != nil {
-		log.Printf("dialogue: %v", err)
-	} else if err := g.loadNamedRegion(0); err != nil {
-		log.Printf("greeting regions: %v", err)
+	if g.talk.Session != nil {
+		if err := g.loadNamedRegion(0); err != nil {
+			log.Printf("greeting regions: %v", err)
+		}
+
+		if err := g.loadJournal(cfg.GamedataDir); err != nil {
+			log.Printf("journal: %v", err)
+		}
+
+		g.bindInventory()
 	}
 
 	// The shell can draw the world before its first update.

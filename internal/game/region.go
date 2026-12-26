@@ -46,6 +46,8 @@ func (g *Game) loadRegion(n int) error {
 		log.Printf("region %d teleports: %v", n, err)
 	}
 
+	ordinal := 0
+
 	if err := world.Walk(worldBytes, func(cellX, cellY int, c world.Cell) {
 		hasFloor := c.FloorTileID != tileVoid
 
@@ -62,6 +64,10 @@ func (g *Game) loadRegion(n int) error {
 			})
 		}
 		for _, o := range c.Objects {
+			ordinal++
+			if g.bag.taken[placement{n, ordinal}] {
+				continue
+			}
 			// Layer ALWAYS contributes to elevation, including for walls.
 			// An earlier hack zeroed elevation for SBLightBlocker but that
 			// broke door lintels (e.g. id=45 layer=112: a thin top-piece
@@ -71,6 +77,7 @@ func (g *Game) loadRegion(n int) error {
 			wx := cellX + int(o.SubX)
 			wy := cellY + int(o.SubY)
 			inst := objectInst{
+				ordinal:        ordinal,
 				X:              wx,
 				Y:              wy,
 				ObjID:          catID,
@@ -84,6 +91,11 @@ func (g *Game) loadRegion(n int) error {
 				cat = &g.catalog.Entries[catID]
 				inst.AnimationIndex = cat.AnimationIndex
 				classifyInteraction(&inst, cat)
+
+				questItem := g.talk.bindings != nil && len(g.talk.bindings.Carry[uint32(catID)]) > 0
+				if cat.HasS(objects.SMove) && (questItem || cat.HasS(objects.SItemClass)) {
+					inst.pickup, inst.Interactive = true, true
+				}
 			}
 
 			if trap, ok := objects.LeverTrap(heap, o.Handle, wx, wy, o.CatalogueID); ok {

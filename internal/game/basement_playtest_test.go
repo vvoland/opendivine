@@ -100,6 +100,7 @@ func TestPlayBasementExit(t *testing.T) {
 	g.talk.Choose(1)
 	p.step(0, 0)
 	assert.Assert(t, !g.talk.Active())
+	assert.Equal(t, len(g.journal.entries), 0)
 
 	// Crossing the threshold again must not restart the completed greeting.
 	p.click(8160, 3792)
@@ -140,6 +141,88 @@ func TestPlayBasementExit(t *testing.T) {
 	}
 
 	t.Fatal("missing house_joram boundary")
+}
+
+func TestPlayJournal(t *testing.T) {
+	t.Parallel()
+
+	const dir = "../../gamedata"
+	c, err := loadConversation(dir)
+	assert.NilError(t, err)
+	g := Game{talk: c}
+	assert.NilError(t, g.loadJournal(dir))
+	assert.Assert(t, g.talkTo("Joram"))
+	g.talk.Choose(1) // What is this place?
+	assert.Equal(t, len(g.journal.entries), 0)
+	assert.Equal(t, g.talk.Reply(1).Index, uint32(7209))
+	g.talk.Choose(1)
+	assert.Equal(t, len(g.journal.entries), 1)
+	id := g.journal.entries[0]
+	assert.Equal(t, g.journal.quests[id].Title, "Restore Mardaneus' sanity.")
+	assert.Assert(t, g.journal.unread)
+	g.talk.Close()
+
+	// Hearing about the job isn't enough. Accepting it adds another
+	// entry without replacing the one from the previous conversation.
+	assert.Assert(t, g.talkTo("George"))
+	g.talk.Choose(1)
+	g.talk.Choose(0)
+	assert.Equal(t, len(g.journal.entries), 1)
+	assert.Equal(t, g.talk.Reply(0).Index, uint32(2467))
+	g.talk.Choose(0)
+	assert.Equal(t, len(g.journal.entries), 2)
+	assert.Equal(t, g.journal.entries[0], id)
+	assert.Equal(t, g.journal.quests[g.journal.entries[1]].Title, "Collect herbs for George.")
+}
+
+func TestPlayHerbDelivery(t *testing.T) {
+	t.Parallel()
+
+	g, err := New(Config{GamedataDir: "../../gamedata", PosX: 7510, PosY: 5700,
+		Class: "warm", Zoom: 1, Dir: -1, WalkFrame: -1, Slot: -1})
+	assert.NilError(t, err)
+	g.clickWorld(7456, 5650)
+	for _, choice := range []int{1, 0, 0, 0} {
+		g.talk.Choose(choice)
+	}
+	assert.Assert(t, !g.talk.Active())
+	assert.Equal(t, g.journal.status[9], uint32(1))
+
+	p := playtest{t: t, game: g}
+	t.Cleanup(p.logFailure)
+	g.clickWorld(7980, 5683)
+	assert.Assert(t, g.hasDest && len(g.bag.items) == 0)
+	p.click(7560, 5744)
+	p.click(7606, 5710)
+	p.click(7570, 5804)
+	p.click(7730, 5760)
+	p.click(7940, 5700)
+	g.clickWorld(7980, 5683)
+	assert.Equal(t, len(g.bag.items), 1)
+	assert.Equal(t, g.catalog.Entries[g.bag.items[0]].Name, "Drudanae")
+	// An inventory refresh is not a request from the current speaker.
+	g.talk.SetEvent(203, false)
+	assert.Equal(t, len(g.bag.items), 1)
+	g.syncCarried(g.bag.items[0])
+	assert.Assert(t, !g.hasDest)
+	g.clickWorld(7980, 5683)
+	assert.Equal(t, len(g.bag.items), 1)
+
+	p.click(7744, 5760)
+	p.click(7640, 5760)
+	p.click(7520, 5760)
+	p.click(7498, 5666)
+	g.clickWorld(7456, 5650)
+	assert.Assert(t, g.talk.Active())
+	assert.Equal(t, g.talk.Reply(0).Index, uint32(2482))
+	g.talk.Choose(0)
+	assert.Equal(t, g.talk.Answer().Index, uint32(2483))
+	assert.Equal(t, len(g.bag.items), 0)
+	assert.Equal(t, g.journal.status[9], uint32(3))
+
+	assert.NilError(t, g.loadRegion(0))
+	assert.Equal(t, g.objectAtWorld(7980, 5683, true), -1)
+	assert.Assert(t, g.objectAtWorld(8004, 5659, true) >= 0)
 }
 
 // The abandoned house reuses both sprites. Neither end should lead to Joram.

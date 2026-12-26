@@ -225,6 +225,10 @@ func (g *Game) Draw(screen *ebiten.Image) {
 
 		for idx := range g.insts {
 			in := &g.insts[idx]
+			if in.taken {
+				continue
+			}
+
 			img, offsetX, offsetY := g.objectImage(*in)
 			if img == nil {
 				continue
@@ -425,7 +429,10 @@ func (g *Game) Draw(screen *ebiten.Image) {
 			sb = e.SBFlags
 		}
 		fmt.Fprintf(msg, "\n  obj id=%d %q  layer=%d  sb=0x%05x", in.ObjID, name, in.Layer, sb)
-		if in.Interactive {
+
+		if in.pickup {
+			fmt.Fprint(msg, "  [pick up / I: inventory]")
+		} else if in.Interactive {
 			state := "closed"
 			if in.Open {
 				state = "open"
@@ -442,6 +449,10 @@ func (g *Game) Draw(screen *ebiten.Image) {
 
 	if g.talk.Active() {
 		g.drawGreeting(screen)
+	} else if g.bag.open {
+		g.drawInventory(screen)
+	} else {
+		g.journal.draw(screen, g.winW, g.winH)
 	}
 
 	if g.wantShot {
