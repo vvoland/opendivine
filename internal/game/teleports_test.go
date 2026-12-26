@@ -81,7 +81,6 @@ func useEntrance(t *testing.T, g *Game, x, y, wantX, wantY float64) {
 	assert.Equal(t, g.mover.Y, wantY)
 	assert.Assert(t, !g.hasDest && !g.mover.Moving())
 
-	camX, camY := g.player.CameraTarget()
-	assert.Equal(t, g.camX, camX)
-	assert.Equal(t, g.camY, camY)
+	assert.Equal(t, g.camX, wantX)
+	assert.Equal(t, g.camY, wantY)
 }

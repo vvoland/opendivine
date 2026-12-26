@@ -53,7 +53,7 @@ func heroStats(data []byte) *HeroStats {
 		Offense: field(0x14), Defense: field(0x18),
 		LightningResistance: field(0x28), PoisonResistance: field(0x2c),
 		FireResistance: field(0x30), SpiritResistance: field(0x34),
-		Strength: field(0x80), Dexterity: field(0x84), Intelligence: field(0x88), MaxStamina: field(0x90),
+		Strength: field(0x80), Dexterity: field(0x84), Intelligence: field(0x88), Stamina: field(0x8c), MaxStamina: field(0x90),
 	}
 }
 

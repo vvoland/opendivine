@@ -3,6 +3,7 @@
 package game
 
 import (
+	"image"
 	"slices"
 
 	"github.com/hajimehoshi/ebiten/v2"
@@ -16,17 +17,20 @@ type placement struct {
 }
 
 type inventory struct {
-	taken    map[placement]bool
-	items    []int
-	gear     map[int]objects.Equipment
-	worn     map[string]int // slot -> index in items, not a second copy
-	plates   []plate        // back to front
-	selected int
-	stacks   []itemStack
-	panel    *ebiten.Image
-	art      *sheetArt
-	tab      int
-	visible  []itemStack
+	taken     map[placement]bool
+	items     []int
+	gear      map[int]objects.Equipment
+	worn      map[string]int // slot -> index in items, not a second copy
+	plates    []plate        // back to front
+	selected  int
+	keyboard  bool
+	drag      *itemDrag
+	positions map[int]image.Point // stack class -> center on its inventory page
+	stacks    []itemStack
+	panel     *ebiten.Image
+	art       *sheetArt
+	tab       int
+	visible   []itemStack
 }
 
 func (g *Game) collect(in *objectInst) {
@@ -104,6 +108,10 @@ func (g *Game) handOver(event uint32) {
 	}
 
 	g.bag.items = slices.Delete(g.bag.items, i, i+1)
+	if !slices.Contains(g.bag.items, class) {
+		delete(g.bag.positions, class)
+	}
+
 	g.refreshAppearance()
 	g.syncCarried(class)
 }

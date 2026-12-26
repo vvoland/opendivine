@@ -178,6 +178,9 @@ func newGame(cfg Config, saved *saveGame) (*Game, error) {
 	}
 
 	g.player = player
+	if g.hud, err = loadHUD(cfg.GamedataDir); err != nil {
+		log.Printf("HUD unavailable: %v", err)
+	}
 
 	for _, n := range []int{dungeonRegionTable, shroudRegionTable} {
 		if err := g.loadNamedRegion(n); err != nil {

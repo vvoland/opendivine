@@ -171,5 +171,5 @@ func (g *Game) stepScene() {
 func (g *Game) finishScene(s *exitScene) {
 	s.ticks = 0
 	g.cutaway = nil
-	g.camX, g.camY = g.player.CameraTarget()
+	g.camX, g.camY = g.player.X, g.player.Y
 }

@@ -5,6 +5,7 @@
 package game
 
 import (
+	"image"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -121,8 +122,9 @@ func TestPlayBedsidePotion(t *testing.T) {
 		Class: "warm", Zoom: 1, Dir: -1, WalkFrame: -1, Slot: -1})
 	assert.NilError(t, err)
 	p := playtest{t: t, game: g}
-	// The potion is across the bed, outside interaction range at spawn.
-	const x, y = 10489, 58360
+	// The original 1024×768 view puts the bottle at (762,329).
+	p.step(0, 0)
+	x, y := g.camX+762-512, g.camY+329-384
 	i := g.objectAtWorld(x, y, false)
 	assert.Assert(t, i >= 0)
 	in := &g.insts[i]
@@ -179,9 +181,8 @@ func TestPlayBasementExit(t *testing.T) {
 	assert.Equal(t, g.player.X, 8160.0)
 	assert.Equal(t, g.player.Y, 3792.0)
 
-	x, y := g.player.CameraTarget()
-	assert.Equal(t, g.camX, x)
-	assert.Equal(t, g.camY, y)
+	assert.Equal(t, g.camX, g.player.X)
+	assert.Equal(t, g.camY, g.player.Y)
 
 	// Use the exposed hatch behind the table, then climb back up.
 	assert.Assert(t, !g.talk.Active())
@@ -257,9 +258,8 @@ func TestPlayBasementExit(t *testing.T) {
 		p.step(0, 0)
 	}
 	assert.Assert(t, scene.done && !g.hasDest && !scene.second)
-	x, y = g.player.CameraTarget()
-	assert.Equal(t, g.camX, x)
-	assert.Equal(t, g.camY, y)
+	assert.Equal(t, g.camX, g.player.X)
+	assert.Equal(t, g.camY, g.player.Y)
 	path := filepath.Join(t.TempDir(), "street.json")
 	assert.NilError(t, g.save(path))
 	loaded, err := loadGame(g.cfg, path)
@@ -300,7 +300,7 @@ func TestPlayBasementExit(t *testing.T) {
 	// click separately, without claiming a walk from the street to the shop.
 	g.clickWorld(7456, 5650)
 	assert.Assert(t, !g.talk.Active() && g.hasDest)
-	x, y = g.player.X, g.player.Y
+	x, y := g.player.X, g.player.Y
 	g.player.X, g.player.Y = 7510, 5700
 	g.clickWorld(7456, 5650)
 	assert.Assert(t, g.talk.Active() && !g.hasDest)
@@ -398,6 +398,21 @@ func TestPlayEquipment(t *testing.T) {
 	assert.Equal(t, g.catalog.Entries[giant].Name, "Giant Sword")
 	assert.Equal(t, g.catalog.Entries[sword].Name, "Short Sword")
 	assert.Equal(t, g.catalog.Entries[shield].Name, "Metal Shield")
+	g.bag.groupItems()
+	g.showTab(2)
+	drag := g.bag.pickItem(bagPlate, image.Pt(96, 83))
+	assert.Assert(t, drag != nil)
+	g.dropItem(drag, gearPlate, image.Pt(175, 96)) // wrong slot
+	assert.Equal(t, len(g.bag.worn), 0)
+	g.dropItem(drag, gearPlate, image.Pt(45, 96))
+	assert.Equal(t, g.bag.wornSlot(sword), "Weapon")
+	drag = g.bag.pickItem(gearPlate, image.Pt(45, 96))
+	assert.Assert(t, drag != nil)
+	g.dropItem(drag, bagPlate, image.Pt(40, 83)) // occupied by the giant sword
+	assert.Equal(t, g.bag.wornSlot(sword), "Weapon")
+	pos := image.Pt(199, 180)
+	g.dropItem(drag, bagPlate, pos)
+	assert.Equal(t, len(g.bag.worn), 0)
 	g.toggleEquipment(sword)
 	g.toggleEquipment(giant)
 	g.toggleEquipment(shield) // needs 25 strength
@@ -411,6 +426,12 @@ func TestPlayEquipment(t *testing.T) {
 	assert.Equal(t, loaded.player.Equip, g.player.Equip)
 	assert.DeepEqual(t, loaded.bag.items, g.bag.items)
 	assert.Equal(t, loaded.bag.wornSlot(sword), "Weapon")
+	loaded.bag.groupItems()
+	loaded.showTab(2)
+	drag = loaded.bag.pickItem(bagPlate, pos)
+	assert.Assert(t, drag != nil)
+	assert.Equal(t, drag.class, sword)
+	assert.DeepEqual(t, loaded.bag.items, []int{giant, sword, shield})
 	loaded.toggleEquipment(sword)
 	assert.Equal(t, loaded.player.Equip.Weapon, byte(0))
 	assert.DeepEqual(t, loaded.bag.items, g.bag.items)

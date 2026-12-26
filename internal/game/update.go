@@ -19,6 +19,10 @@ var regionKeys = []ebiten.Key{
 }
 
 func (g *Game) Update() error {
+	if inpututil.IsKeyJustPressed(ebiten.KeyF3) {
+		g.showDebug = !g.showDebug
+	}
+
 	if g.cutaway != nil {
 		if line := g.cutaway.playing; line != nil && (inpututil.IsKeyJustPressed(ebiten.KeySpace) || inpututil.IsKeyJustPressed(ebiten.KeyEnter)) {
 			line.remaining = 0
@@ -35,7 +39,20 @@ func (g *Game) Update() error {
 		return nil
 	}
 
+	if g.bag.drag != nil {
+		g.updateItemDrag()
+		return nil
+	}
+
+	if g.hud != nil && g.updateHUD() {
+		return nil
+	}
+
 	if (!g.journal.open && g.updateInventory()) || g.journal.update() {
+		return nil
+	}
+
+	if g.hud != nil && g.hud.paused {
 		return nil
 	}
 
@@ -80,7 +97,7 @@ func (g *Game) Update() error {
 	if inpututil.IsKeyJustPressed(ebiten.KeyF9) {
 		g.cameraFollow = !g.cameraFollow
 		if g.cameraFollow {
-			g.camX, g.camY = g.player.CameraTarget()
+			g.camX, g.camY = g.player.X, g.player.Y
 		}
 	}
 	// [ / ] cycle through anim slots.  \ disables the override
@@ -218,7 +235,8 @@ func (g *Game) stepMovement(hx, hy, speed float64) {
 		if g.hasDest && !wasdActive && vx == 0 && vy == 0 && !g.mover.Moving() {
 			g.hasDest = false
 		}
-		g.camX, g.camY = g.player.CameraTarget()
+		// Follow the world position, independent of the hero's sprite bounds.
+		g.camX, g.camY = g.player.X, g.player.Y
 		if g.checkExitScene(oldX, oldY) {
 			return
 		}
@@ -325,7 +343,7 @@ func (g *Game) tryInteract(wx, wy float64) bool {
 		g.pickupRoute = nil
 		g.player.X, g.player.Y = float64(dest.X), float64(dest.Y)
 		g.mover = mover.New(g.walkGrid, playerMask, g.player.X, g.player.Y, heroWalkSpeed)
-		g.camX, g.camY = g.player.CameraTarget()
+		g.camX, g.camY = g.player.X, g.player.Y
 
 		return true
 	}

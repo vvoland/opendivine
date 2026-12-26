@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
 	"io"
 	"maps"
 	"os"
@@ -25,7 +26,8 @@ type saveGame struct {
 	Region, Direction int
 	X, Y              float64
 	Items             []int
-	Worn              map[string]int `json:",omitempty"`
+	ItemPositions     map[int]image.Point `json:",omitempty"`
+	Worn              map[string]int      `json:",omitempty"`
 	Taken, Doors      []placement
 	Dialogue          dialogue.Progress
 	Greetings         []string // pending region names in older saves
@@ -77,7 +79,8 @@ func (g *Game) save(path string) error {
 		HeroName: g.cfg.HeroName, Portrait: g.cfg.Portrait,
 		Difficulty: g.cfg.Difficulty,
 		X:          g.player.X, Y: g.player.Y, Items: g.bag.items, Worn: g.bag.worn,
-		Taken: slices.Collect(maps.Keys(g.bag.taken)), Doors: slices.Collect(maps.Keys(g.changedDoors)),
+		ItemPositions: g.bag.positions,
+		Taken:         slices.Collect(maps.Keys(g.bag.taken)), Doors: slices.Collect(maps.Keys(g.changedDoors)),
 		Dialogue: g.talk.Progress(), ActiveGoals: slices.Sorted(maps.Keys(g.talk.entries.active)),
 		Quests: g.journal.entries, Status: g.journal.status,
 	}
@@ -213,6 +216,13 @@ func (g *Game) restoreWorld(s *saveGame) error {
 	}
 
 	g.bag.items = s.Items
+	for class, pt := range s.ItemPositions {
+		if !pt.In(bagArea) || !slices.Contains(s.Items, class) {
+			return errors.New("invalid saved item position")
+		}
+	}
+
+	g.bag.positions = s.ItemPositions
 	for slot, index := range s.Worn {
 		if !g.equip(slot, index) {
 			return errors.New("invalid saved equipment")

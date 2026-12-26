@@ -9,6 +9,7 @@ import (
 	"log"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/hajimehoshi/ebiten/v2"
@@ -46,9 +47,6 @@ var closeButtons = [...]image.Point{
 // anchored to the bottom center and equipment near the top left.
 func (g *Game) platePosition(id plate) (x, y, scale float64) {
 	size := g.bag.art.background[id].Bounds().Size()
-	if id == bagPlate && len(g.bag.visible) > 0 {
-		size.Y = 368 // item details below the bag
-	}
 
 	scale = min(1, float64(g.winW)/float64(size.X), float64(g.winH)/float64(size.Y))
 	x, y = 100, 100
@@ -81,9 +79,13 @@ func (g *Game) plateUnderCursor() (plate, image.Point) {
 	return 0, image.Pt(-1, -1)
 }
 
-func itemSlot(i int) image.Rectangle {
-	x, y := 16+56*(i%columns), 55+50*(i/columns)
-	return image.Rect(x, y, x+56, y+50)
+func (g *Game) itemTab(class int) int {
+	category := int(g.catalog.Entries[class].Class)
+	if category < 1 || category > 4 {
+		return 5
+	}
+
+	return category
 }
 
 func tabBox(i int) image.Rectangle {
@@ -97,15 +99,12 @@ func (g *Game) showTab(tab int) {
 
 	b.visible = b.visible[:0]
 	for _, stack := range b.stacks {
-		category := int(g.catalog.Entries[stack.class].Class)
-		if category < 1 || category > 4 {
-			category = 5
-		}
-
-		if tab == category {
+		if tab == g.itemTab(stack.class) {
 			b.visible = append(b.visible, stack)
 		}
 	}
+
+	b.checkLayout()
 }
 
 func (g *Game) togglePlate(p plate) {
@@ -123,27 +122,29 @@ func (g *Game) togglePlate(p plate) {
 	b.plates = append(b.plates, p)
 }
 
+func (g *Game) openOrClosePlate(id plate) {
+	b := &g.bag
+	if b.art == nil {
+		art := new(sheetArt)
+		if err := art.load(g.gameDir); err != nil {
+			log.Printf("inventory artwork: %v", err)
+			return
+		}
+
+		b.art = art
+		b.panel = ebiten.NewImage(art.background[bagPlate].Bounds().Dx(), 368)
+	}
+
+	g.togglePlate(id)
+}
+
 func (g *Game) updateInventory() bool {
 	b := &g.bag
 	for _, key := range plateKeys {
-		if !g.controls.pressed(key.action) {
-			continue
+		if g.controls.pressed(key.action) {
+			g.openOrClosePlate(key.plate)
+			return true
 		}
-
-		if b.art == nil {
-			art := new(sheetArt)
-			if err := art.load(g.gameDir); err != nil {
-				log.Printf("inventory artwork: %v", err)
-				return true
-			}
-
-			b.art = art
-			b.panel = ebiten.NewImage(art.background[bagPlate].Bounds().Dx(), 368)
-		}
-
-		g.togglePlate(key.plate)
-
-		return true
 	}
 
 	if len(b.plates) == 0 {
@@ -156,12 +157,17 @@ func (g *Game) updateInventory() bool {
 	}
 
 	_, wheel := ebiten.Wheel()
+
+	previous := b.selected
 	switch {
 	case inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft):
+		b.keyboard = false
+
 		g.clickSheet(g.plateUnderCursor())
 	case !slices.Contains(b.plates, bagPlate):
 		return true
 	case inpututil.IsKeyJustPressed(ebiten.KeyEnter) && len(b.visible) > 0:
+		b.keyboard = true
 		g.toggleEquipment(b.visible[b.selected].class)
 	case inpututil.IsKeyJustPressed(ebiten.KeyRight):
 		b.selected++
@@ -175,6 +181,10 @@ func (g *Game) updateInventory() bool {
 		b.selected += pageSize
 	case wheel > 0 || inpututil.IsKeyJustPressed(ebiten.KeyPageUp):
 		b.selected -= pageSize
+	}
+
+	if previous != b.selected && !inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
+		b.keyboard = true
 	}
 
 	b.selected = max(0, min(b.selected, len(b.visible)-1))
@@ -194,13 +204,11 @@ func (g *Game) clickSheet(id plate, cursor image.Point) {
 		return
 	}
 
-	if id == gearPlate {
-		for i, slot := range equipSlots {
-			if _, ok := b.worn[slot]; ok && cursor.In(wornBoxes[i]) {
-				g.unequip(slot)
-				return
-			}
-		}
+	if d := b.pickItem(id, cursor); d != nil {
+		d.start = image.Pt(ebiten.CursorPosition())
+		b.drag = d
+
+		return
 	}
 
 	if id != bagPlate {
@@ -222,17 +230,6 @@ func (g *Game) clickSheet(id plate, cursor image.Point) {
 			b.selected += pageSize
 		}
 
-		return
-	}
-
-	first := b.selected / pageSize * pageSize
-	for i := range min(pageSize, len(b.visible)-first) {
-		if cursor.In(itemSlot(i)) {
-			b.selected = first + i
-			g.toggleEquipment(b.visible[b.selected].class)
-
-			return
-		}
 	}
 }
 
@@ -240,6 +237,12 @@ func (g *Game) drawInventory(screen *ebiten.Image) {
 	b := &g.bag
 	a, p := b.art, b.panel
 	hover, pt := g.plateUnderCursor()
+
+	var inspect itemStack
+
+	mx, my := ebiten.CursorPosition()
+	anchor := image.Pt(mx, my)
+	dragging := b.drag != nil && b.drag.moving
 
 	for _, id := range b.plates {
 		cursor := image.Pt(-1, -1)
@@ -255,12 +258,18 @@ func (g *Game) drawInventory(screen *ebiten.Image) {
 			g.drawStatus()
 		case gearPlate:
 			for i, slot := range equipSlots {
-				if idx, ok := b.worn[slot]; ok {
+				if idx, ok := b.worn[slot]; ok && (!dragging || b.drag.slot != slot) {
 					g.drawItem(wornBoxes[i], b.items[idx])
+
+					if cursor.In(wornBoxes[i]) {
+						inspect = itemStack{class: b.items[idx], count: 1}
+					}
 				}
 			}
 		case bagPlate:
-			g.drawBag(cursor)
+			if stack := g.drawBag(cursor); stack.count > 0 {
+				inspect = stack
+			}
 		}
 
 		g.sheetButton(197, closeButtons[id], cursor, false)
@@ -270,6 +279,25 @@ func (g *Game) drawInventory(screen *ebiten.Image) {
 		op.GeoM.Scale(k, k)
 		op.GeoM.Translate(x, y)
 		screen.DrawImage(p, op)
+	}
+
+	if dragging {
+		if im := g.itemIcon(b.drag.class); im != nil {
+			_, _, scale := g.platePosition(bagPlate)
+			pos := b.drag.offset.Sub(im.Bounds().Size().Div(2))
+			op := &ebiten.DrawImageOptions{}
+			op.GeoM.Translate(float64(pos.X), float64(pos.Y))
+			op.GeoM.Scale(scale, scale)
+			op.GeoM.Translate(float64(mx), float64(my))
+			op.ColorScale.ScaleAlpha(0.65)
+			screen.DrawImage(im, op)
+		}
+	} else if inspect.count > 0 {
+		g.drawItemInfo(screen, anchor, inspect)
+	} else if b.keyboard && len(b.visible) > 0 && slices.Contains(b.plates, bagPlate) {
+		x, y, k := g.platePosition(bagPlate)
+		pos := b.itemBox(b.selected).Min
+		g.drawItemInfo(screen, image.Pt(int(x+float64(pos.X)*k), int(y+float64(pos.Y)*k)), b.visible[b.selected])
 	}
 }
 
@@ -288,7 +316,7 @@ func (g *Game) sheetButton(id int, pos, cursor image.Point, selected bool) {
 	blit(g.bag.panel, a.images[id], pos.X, pos.Y)
 }
 
-func (g *Game) drawBag(cursor image.Point) {
+func (g *Game) drawBag(cursor image.Point) itemStack {
 	b := &g.bag
 	a, p := b.art, b.panel
 
@@ -303,32 +331,39 @@ func (g *Game) drawBag(cursor image.Point) {
 	pages := max(1, (len(b.visible)+pageSize-1)/pageSize)
 	blit(p, a.images[291], 297, 82+page*132/max(1, pages-1))
 
-	if len(b.visible) > 0 {
-		first := page * pageSize
+	var inspect itemStack
 
-		inspect := b.selected
-		for i, stack := range b.visible[first:min(len(b.visible), first+pageSize)] {
-			box := itemSlot(i)
-			if cursor.In(box) {
-				inspect = first + i
-			}
-
-			if first+i == b.selected || cursor.In(box) {
-				vector.StrokeRect(p, float32(box.Min.X+2), float32(box.Min.Y+1), 52, 48, 1, color.NRGBA{208, 173, 104, 220}, false)
-			}
-
-			g.drawItem(box, stack.class)
-
-			if stack.count > 1 {
-				a.normal.center(p, box.Max.X-10, box.Max.Y-16, fmt.Sprint(stack.count))
-			}
+	first := page * pageSize
+	for i, stack := range b.visible[first:min(len(b.visible), first+pageSize)] {
+		if b.drag != nil && b.drag.moving && b.drag.class == stack.class {
+			continue
 		}
 
-		g.drawItemInfo(b.visible[inspect])
+		box := b.itemBox(first + i)
+		if cursor.In(box) {
+			inspect = stack
+		}
+
+		if b.keyboard && first+i == b.selected {
+			vector.StrokeRect(p, float32(box.Min.X), float32(box.Min.Y), 48, 44, 1, color.NRGBA{208, 173, 104, 220}, false)
+		}
+
+		g.drawItem(box, stack.class)
+
+		if b.wornSlot(stack.class) != "" {
+			vector.FillRect(p, float32(box.Min.X), float32(box.Max.Y-15), 48, 15, color.NRGBA{0, 0, 0, 190}, false)
+			a.title.center(p, box.Min.X+24, box.Max.Y-14, "Worn")
+		}
+
+		if stack.count > 1 {
+			a.normal.center(p, box.Max.X-10, box.Max.Y-16, strconv.Itoa(stack.count))
+		}
 	}
+
+	return inspect
 }
 
-func (g *Game) drawItem(box image.Rectangle, class int) {
+func (g *Game) itemIcon(class int) *ebiten.Image {
 	a := g.bag.art
 
 	im, cached := a.icons[class]
@@ -349,6 +384,11 @@ func (g *Game) drawItem(box image.Rectangle, class int) {
 		a.icons[class] = im
 	}
 
+	return im
+}
+
+func (g *Game) drawItem(box image.Rectangle, class int) {
+	im := g.itemIcon(class)
 	if im == nil {
 		return
 	}
@@ -406,8 +446,7 @@ func (g *Game) drawStatus() {
 
 		stat(15, 231, s.Experience)
 		// Status plate threshold for L+1 (re_docs/progression.md).
-		next := int64(s.Level) + 1
-		stat(20, 232, 1000*(next*next-1)*next/3)
+		stat(20, 232, levelXP(s.Level+1))
 		stat(12, 226, s.HP, s.MaxHP)
 		stat(13, 227, s.Mana, s.MaxMana)
 		stat(0, 222, s.Strength)
@@ -443,24 +482,20 @@ func (g *Game) drawStatus() {
 	}
 }
 
-func (g *Game) drawItemInfo(stack itemStack) {
+func (g *Game) drawItemInfo(dst *ebiten.Image, cursor image.Point, stack itemStack) {
 	b := &g.bag
-	a, p := b.art, b.panel
+	a := b.art
 	obj := g.catalog.Entries[stack.class]
-
-	const x = 166
-
-	vector.FillRect(p, 3, 312, 326, 54, color.NRGBA{4, 10, 10, 234}, false)
-	vector.StrokeRect(p, 3, 312, 326, 54, 1, color.NRGBA{152, 125, 72, 255}, false)
 
 	title := obj.Name
 	if slot := b.wornSlot(stack.class); slot != "" {
 		title += "  (worn)"
 	}
 
-	a.gold.center(p, x, 315, title)
-
 	detail := fmt.Sprintf("Weight %d", uint64(stack.count)*uint64(obj.Weight))
+	requirements := ""
+	font := &a.small
+
 	if eq, ok := b.gear[stack.class]; ok {
 		if eq.Hands > 0 {
 			detail += fmt.Sprintf("    Damage %dd%d%+d", eq.Dice, eq.Sides, eq.Add)
@@ -468,13 +503,28 @@ func (g *Game) drawItemInfo(stack itemStack) {
 			detail += fmt.Sprintf("    Armor %d", eq.ArmorClass)
 		}
 
-		font := &a.normal
 		if !g.meetsRequirements(eq) {
 			font = &a.red
 		}
 
-		font.center(p, x, 347, fmt.Sprintf("Requires %s %d, %s %d", a.labels[218], eq.Strength, a.labels[219], eq.Dexterity))
+		requirements = fmt.Sprintf("Requires %s %d, %s %d", a.labels[218], eq.Strength, a.labels[219], eq.Dexterity)
 	}
 
-	a.normal.center(p, x, 331, detail)
+	w := max(a.normal.width(title), a.small.width(detail), font.width(requirements)) + 12
+
+	h := 28
+	if requirements != "" {
+		h += 15
+	}
+
+	left := max(0, min(cursor.X+20, g.winW-w))
+	y := max(0, min(cursor.Y-h, g.winH-h))
+	vector.FillRect(dst, float32(left), float32(y), float32(w), float32(h), color.NRGBA{0, 0, 0, 185}, false)
+	x := left + w/2
+	a.normal.center(dst, x, y, title)
+	a.small.center(dst, x, y+14, detail)
+
+	if requirements != "" {
+		font.center(dst, x, y+26, requirements)
+	}
 }

@@ -60,19 +60,10 @@ type Character struct {
 
 	// CompMaxHeight: per-class .key "Max size" height, full vertical
 	// extent of the composite-frame bbox.
-	// Used by CameraTarget to place the screen centre on the character's
-	// mid-body, not on layer A's hotspot (which sits ~60% of the way down the
-	// figure).
 	CompMaxHeight int
 }
 
-// CameraTarget returns the world position the camera should centre on to keep
-// the whole character visible.
-// The character extends from world Y − ClassAnchorY (top of the composite bbox)
-// down to world Y + (CompMaxHeight − ClassAnchorY) (bottom).
-//
-// Centring on the bbox midpoint instead of on layer A's hotspot avoids clipping
-// the head at high zooms.
+// CameraTarget centers scripted cutaways on the NPC's sprite.
 func (c *Character) CameraTarget() (float64, float64) {
 	bias := float64(c.ClassAnchorY) - float64(c.CompMaxHeight)/2
 	return c.X, c.Y - bias

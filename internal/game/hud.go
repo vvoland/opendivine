@@ -1,0 +1,315 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+package game
+
+import (
+	"errors"
+	"fmt"
+	"image"
+	"image/color"
+	"math"
+	"os"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/inpututil"
+	"github.com/hajimehoshi/ebiten/v2/vector"
+	"grono.dev/opendivine/pkg/assets/cpacked"
+	"grono.dev/opendivine/pkg/assets/gametext"
+	"grono.dev/opendivine/pkg/assets/soundcmp"
+)
+
+type hudButton struct {
+	pos                        image.Point
+	area                       image.Rectangle
+	normal, highlight, pressed *ebiten.Image
+	tip                        string
+}
+
+type hud struct {
+	back, panel *ebiten.Image
+	buttons     [12]hudButton
+	bars        [4]*ebiten.Image
+	positions   [4]image.Point
+	font        plateFont
+	paused      bool
+}
+
+// The custom IDs belong to the full-size form, not the order of the
+// clipbutton declarations. Inventory is the equipment button in this BMG.
+var hudControls = [...]string{"Inventory", "Chest", "Statistics", "Weapons", "Spells", "Potions", "Automap", "Options", "Pause", "Skills", "Diary", "Fight"}
+
+func loadHUD(dir string) (*hud, error) {
+	f, err := os.Open(dir + "/dat/flat.cmp")
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+
+	archive, err := soundcmp.Open(f)
+	if err != nil {
+		return nil, err
+	}
+
+	data, err := archive.Read("bmg/energyplate.bmg")
+	if err != nil {
+		return nil, err
+	}
+
+	text, err := os.ReadFile(dir + "/localizations/english/text.cmp")
+	if err != nil {
+		return nil, err
+	}
+
+	labels, err := gametext.UI(text)
+	if err != nil {
+		return nil, err
+	}
+
+	h := new(hud)
+	if err = h.font.load(dir + "/fonts/fontn3.fnt"); err != nil {
+		return nil, err
+	}
+
+	lists := map[int]*cpacked.Reader{}
+	for _, n := range []int{8, 3} {
+		lists[n], err = openImagelist(dir, n)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	decode := func(list, id int) (*ebiten.Image, error) {
+		if lists[list] == nil {
+			return nil, fmt.Errorf("invalid HUD image list %d", list)
+		}
+
+		cell, err := lists[list].DecodeCell(id)
+		if err != nil {
+			return nil, err
+		}
+
+		return ebitenImageFromObject(cell), nil
+	}
+	_, form, _ := strings.Cut(string(data), `name "Energy Slot Plate Slot Form"`)
+	form, _, _ = strings.Cut(form, "end form")
+	num := func(s string) int { v, _ := strconv.Atoi(s); return v }
+
+	back := regexp.MustCompile(`normal image list (\d+) index (\d+)`).FindStringSubmatch(form)
+	if back == nil {
+		return nil, errors.New("missing HUD backdrop")
+	}
+
+	h.back, err = decode(num(back[1]), num(back[2]))
+	if err != nil {
+		return nil, err
+	}
+
+	h.panel = ebiten.NewImageWithOptions(h.back.Bounds(), nil)
+
+	pos := map[int]image.Point{}
+	for _, m := range regexp.MustCompile(`custom id (\d+) end custom position \((\d+),\s*(\d+)\)`).FindAllStringSubmatch(form, -1) {
+		pos[num(m[1])] = image.Pt(num(m[2]), num(m[3]))
+	}
+
+	states := regexp.MustCompile(`(normal|pressed|highlight)\s+list (\d+)\s+index (\d+)`)
+	tip := regexp.MustCompile(`tooltip\s+(\d+)`)
+	area := regexp.MustCompile(`area\s*\((\d+),\s*(\d+)\)\s*-\s*\((\d+),\s*(\d+)\)`)
+
+	for id, name := range hudControls {
+		_, block, _ := strings.Cut(string(data), `name "Energy Slot Plate `+name+` Button"`)
+		block, _, _ = strings.Cut(block, "end clipbutton")
+		a, t := area.FindStringSubmatch(block), tip.FindStringSubmatch(block)
+
+		p, ok := pos[id]
+		if !ok || a == nil || t == nil {
+			return nil, fmt.Errorf("missing HUD control %s", name)
+		}
+
+		b := &h.buttons[id]
+		b.pos, b.tip = p, labels[uint32(num(t[1]))]
+
+		// The form locates the visible clip, not the top of the icon.
+		clip := image.Rect(num(a[1]), num(a[2]), num(a[3]), num(a[4]))
+		b.pos = p.Sub(clip.Min)
+		b.area = clip.Add(b.pos)
+
+		for _, m := range states.FindAllStringSubmatch(block, -1) {
+			list, cell := num(m[2]), num(m[3])
+
+			im, err := decode(list, cell)
+			if err != nil {
+				return nil, err
+			}
+
+			switch m[1] {
+			case "normal":
+				b.normal = im
+			case "pressed":
+				b.pressed = im
+			case "highlight":
+				b.highlight = im
+			}
+		}
+
+		if b.normal == nil || b.pressed == nil || b.highlight == nil {
+			return nil, fmt.Errorf("missing HUD artwork for %s", name)
+		}
+	}
+	// Energy bar fills are not part of the button declarations.
+	for i, id := range []int{137, 138, 182, 184} {
+		var ok bool
+
+		h.positions[i], ok = pos[[]int{12, 13, 14, 16}[i]]
+		if !ok {
+			return nil, fmt.Errorf("missing HUD bar %d", i)
+		}
+
+		h.bars[i], err = decode(8, id)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	return h, nil
+}
+
+func (g *Game) hudPosition() (x, y, k float64, cursor image.Point) {
+	size := g.hud.back.Bounds().Size()
+	k = min(1, float64(g.winW)/float64(size.X), float64(g.winH)/float64(size.Y))
+	x = math.Floor((float64(g.winW) - float64(size.X)*k) / 2)
+	y = math.Floor(float64(g.winH) - float64(size.Y)*k)
+	mx, my := ebiten.CursorPosition()
+
+	return x, y, k, image.Pt(int(math.Floor((float64(mx)-x)/k)), int(math.Floor((float64(my)-y)/k)))
+}
+
+func (g *Game) updateHUD() bool {
+	h := g.hud
+	if g.controls.pressed(pauseKey) {
+		h.paused = !h.paused
+		return true
+	}
+
+	if !inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
+		return false
+	}
+
+	_, _, _, pt := g.hudPosition()
+	if !pt.In(h.back.Bounds()) {
+		return false
+	}
+
+	if _, p := g.plateUnderCursor(); p.X >= 0 {
+		return false
+	}
+
+	for i, b := range h.buttons {
+		if !pt.In(b.area) {
+			continue
+		}
+
+		switch hudControls[i] {
+		case "Chest", "Statistics", "Inventory":
+			g.journal.open = false
+			g.openOrClosePlate([...]plate{gearPlate, bagPlate, statusPlate}[i])
+		case "Diary":
+			g.bag.plates = nil
+			g.journal.open = !g.journal.open
+			g.journal.unread = false
+		case "Pause":
+			h.paused = !h.paused
+		default:
+			g.saveNotice = b.tip + ": not implemented"
+			g.noticeTicks = 2 * engineTPS
+		}
+
+		return true
+	}
+
+	return true
+}
+
+func levelXP(level int) int64 {
+	l := int64(level)
+	return 1000 * (l*l - 1) * l / 3
+}
+
+func (g *Game) drawHUD(dst *ebiten.Image) {
+	h := g.hud
+
+	x, y, k, pt := g.hudPosition()
+	if _, p := g.plateUnderCursor(); p.X >= 0 {
+		pt = image.Pt(-1, -1)
+	}
+
+	h.panel.Clear()
+	blit(h.panel, h.back, 0, 0)
+
+	var tip string
+
+	for i, b := range h.buttons {
+		im := b.normal
+		if pt.In(b.area) {
+			tip = b.tip
+
+			im = b.highlight
+			if ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft) {
+				im = b.pressed
+			}
+		} else if hudControls[i] == "Pause" && h.paused {
+			im = b.pressed
+		}
+
+		op := &ebiten.DrawImageOptions{}
+		op.GeoM.Translate(float64(b.pos.X), float64(b.pos.Y))
+		h.panel.SubImage(b.area).(*ebiten.Image).DrawImage(im, op)
+	}
+
+	if s := g.player.Startup; s != nil {
+		base := levelXP(s.Level)
+
+		values := [4][2]int64{
+			{int64(s.HP), int64(s.MaxHP)},
+			{int64(s.Mana), int64(s.MaxMana)},
+			{int64(s.Experience) - base, levelXP(s.Level+1) - base},
+			{int64(s.Stamina), int64(s.MaxStamina)},
+		}
+		for i, v := range values {
+			bar, p := h.bars[i], h.positions[i]
+
+			r := bar.Bounds()
+			if pt.In(r.Add(p)) {
+				tip = fmt.Sprintf("%d / %d", v[0], v[1])
+			}
+
+			if v[0] <= 0 || v[1] <= 0 {
+				continue
+			}
+
+			r.Max.X = int(int64(r.Dx()) * min(v[0], v[1]) / v[1])
+			if !r.Empty() {
+				blit(h.panel, bar.SubImage(r).(*ebiten.Image), p.X, p.Y)
+			}
+		}
+	}
+
+	op := &ebiten.DrawImageOptions{}
+	op.GeoM.Scale(k, k)
+	op.GeoM.Translate(x, y)
+	dst.DrawImage(h.panel, op)
+
+	if h.paused {
+		h.font.center(dst, g.winW-60, 5, "Game paused")
+	}
+
+	if tip != "" {
+		mx, my := ebiten.CursorPosition()
+		w := h.font.width(tip) + 12
+		left := max(0, min(mx-w/2, g.winW-w))
+		vector.FillRect(dst, float32(left), float32(my-25), float32(w), 20, color.NRGBA{0, 0, 0, 225}, false)
+		h.font.left(dst, left+6, my-23, tip)
+	}
+}

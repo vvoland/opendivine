@@ -77,6 +77,8 @@ type Game struct {
 	talk               conversation
 	journal            journal
 	bag                inventory
+	hud                *hud
+	showDebug          bool
 	npcs               map[int][]npc // placed actors by world
 	heroSight          int
 	scenes             []exitScene

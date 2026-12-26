@@ -392,59 +392,70 @@ func (g *Game) Draw(screen *ebiten.Image) {
 		vector.StrokeLine(screen, float32(dx), float32(dy-size), float32(dx), float32(dy+size), 1, c, false)
 	}
 
-	msg := bytes.NewBufferString("")
-	follow := "follow"
-	if !g.cameraFollow {
-		follow = "free"
-	}
-	fmt.Fprintf(msg, "region %d  cam (%.0f, %.0f)  player (%.0f, %.0f) %s[F9]  zoom %.2fx  %.1f fps",
-		g.region, g.camX, g.camY, g.player.X, g.player.Y, follow, g.zoom, ebiten.ActualFPS())
-	fmt.Fprintf(msg, "  fog[F6]:%t", !g.hideShroud)
+	if g.showDebug || g.showRegions || g.showColliders {
+		msg := bytes.NewBufferString("")
 
-	if g.showColliders {
-		fmt.Fprintf(msg, "  colliders[F10]")
-	}
-
-	fmt.Fprint(msg, "  regions[F11]")
-
-	// Hover info: world (X,Y), cell (CX,CY), and the topmost object instance
-	// whose rendered sprite contains the cursor.
-	mx, my := ebiten.CursorPosition()
-	hoverWX := (float64(mx)-float64(g.winW)/2.0)/g.zoom + g.camX
-	hoverWY := (float64(my)-float64(g.winH)/2.0)/g.zoom + g.camY
-	hoverCX := int(hoverWX) / cellPx
-	hoverCY := int(hoverWY) / cellPx
-	fmt.Fprintf(msg, "\nhover  world (%.0f, %.0f)  cell (%d, %d)",
-		hoverWX, hoverWY, hoverCX, hoverCY)
-
-	closest := g.hoverObjectAt(hoverWX, hoverWY)
-	if closest >= 0 {
-		in := g.insts[closest]
-		name := ""
-		sb := uint32(0)
-		if g.catalog != nil && in.ObjID >= 0 && in.ObjID < len(g.catalog.Entries) {
-			e := g.catalog.Entries[in.ObjID]
-			name = e.Name
-			sb = e.SBFlags
+		follow := "follow"
+		if !g.cameraFollow {
+			follow = "free"
 		}
-		fmt.Fprintf(msg, "\n  obj id=%d %q  layer=%d  sb=0x%05x", in.ObjID, name, in.Layer, sb)
 
-		if in.pickup {
-			fmt.Fprint(msg, "  [pick up / I: inventory]")
-		} else if in.Interactive {
-			state := "closed"
-			if in.Open {
-				state = "open"
+		fmt.Fprintf(msg, "region %d  cam (%.0f, %.0f)  player (%.0f, %.0f) %s[F9]  zoom %.2fx  %.1f fps",
+			g.region, g.camX, g.camY, g.player.X, g.player.Y, follow, g.zoom, ebiten.ActualFPS())
+		fmt.Fprintf(msg, "  fog[F6]:%t", !g.hideShroud)
+
+		if g.showColliders {
+			fmt.Fprintf(msg, "  colliders[F10]")
+		}
+
+		fmt.Fprint(msg, "  regions[F11]")
+
+		// Hover info: world (X,Y), cell (CX,CY), and the topmost object instance
+		// whose rendered sprite contains the cursor.
+		mx, my := ebiten.CursorPosition()
+		hoverWX := (float64(mx)-float64(g.winW)/2.0)/g.zoom + g.camX
+		hoverWY := (float64(my)-float64(g.winH)/2.0)/g.zoom + g.camY
+		hoverCX := int(hoverWX) / cellPx
+		hoverCY := int(hoverWY) / cellPx
+		fmt.Fprintf(msg, "\nhover  world (%.0f, %.0f)  cell (%d, %d)",
+			hoverWX, hoverWY, hoverCX, hoverCY)
+
+		closest := g.hoverObjectAt(hoverWX, hoverWY)
+		if closest >= 0 {
+			in := g.insts[closest]
+			name := ""
+			sb := uint32(0)
+
+			if g.catalog != nil && in.ObjID >= 0 && in.ObjID < len(g.catalog.Entries) {
+				e := g.catalog.Entries[in.ObjID]
+				name = e.Name
+				sb = e.SBFlags
 			}
-			fmt.Fprintf(msg, "  [interactive: %s]", state)
+
+			fmt.Fprintf(msg, "\n  obj id=%d %q  layer=%d  sb=0x%05x", in.ObjID, name, in.Layer, sb)
+
+			if in.pickup {
+				fmt.Fprint(msg, "  [pick up / I: inventory]")
+			} else if in.Interactive {
+				state := "closed"
+				if in.Open {
+					state = "open"
+				}
+
+				fmt.Fprintf(msg, "  [interactive: %s]", state)
+			}
 		}
+
+		if g.showRegions {
+			fmt.Fprint(msg, g.drawNamedRegions(screen, worldToScreen))
+		}
+
+		ebitenutil.DebugPrint(screen, msg.String())
 	}
 
-	if g.showRegions {
-		fmt.Fprint(msg, g.drawNamedRegions(screen, worldToScreen))
+	if g.hud != nil {
+		g.drawHUD(screen)
 	}
-
-	ebitenutil.DebugPrint(screen, msg.String())
 
 	if g.cutaway != nil && g.cutaway.playing != nil {
 		g.drawSpeech(screen)
