@@ -19,12 +19,17 @@ var regionKeys = []ebiten.Key{
 }
 
 func (g *Game) Update() error {
-	if ebiten.IsKeyPressed(ebiten.KeyEscape) {
+	if g.talk.Active() {
+		g.updateGreeting()
+		return nil
+	}
+
+	if inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
 		return ebiten.Termination
 	}
 	g.advanceObjectAnimations()
 	for n, k := range regionKeys {
-		if ebiten.IsKeyPressed(k) && g.region != n {
+		if inpututil.IsKeyJustPressed(k) && g.region != n {
 			if err := g.loadRegion(n); err != nil {
 				log.Printf("region %d: %v", n, err)
 			}
@@ -106,18 +111,49 @@ func (g *Game) Update() error {
 
 	mx, my := ebiten.CursorPosition()
 	running := g.mouseMove(mx, my, inpututil.MouseButtonPressDuration(ebiten.MouseButtonLeft))
-
-	wasdActive := hx != 0 || hy != 0
-	if wasdActive {
-		g.hasDest = false
-		g.steering = false
+	if g.talk.Active() {
+		return nil
 	}
 
 	speed := heroWalkSpeed
 	if ebiten.IsKeyPressed(ebiten.KeyShift) {
 		speed *= 4 // debug fast-walk
-	} else if g.cameraFollow && !wasdActive && running {
+	} else if g.cameraFollow && hx == 0 && hy == 0 && running {
 		speed *= 2
+	}
+
+	g.stepMovement(hx, hy, speed)
+
+	if _, scrollY := ebiten.Wheel(); scrollY != 0 {
+		g.zoom *= 1.0 + 0.1*scrollY
+		if g.zoom < 1.0/64.0 {
+			g.zoom = 1.0 / 64.0
+		}
+
+		if g.zoom > 4.0 {
+			g.zoom = 4.0
+		}
+	}
+
+	g.updateShroud()
+	g.updateRegionMusic()
+
+	return nil
+}
+
+func (g *Game) clickWorld(wx, wy float64) {
+	g.steering = !g.clickNPC(wx, wy) && !g.tryInteract(wx, wy)
+	if g.steering {
+		g.destX, g.destY = wx, wy
+		g.hasDest = true
+	}
+}
+
+func (g *Game) stepMovement(hx, hy, speed float64) {
+	wasdActive := hx != 0 || hy != 0
+	if wasdActive {
+		g.hasDest = false
+		g.steering = false
 	}
 
 	if g.cameraFollow {
@@ -148,25 +184,12 @@ func (g *Game) Update() error {
 			g.hasDest = false
 		}
 		g.camX, g.camY = g.player.CameraTarget()
+		g.checkGreeting()
 	} else {
 		// Free pan, slower at higher zoom for fine framing.
 		g.camX = clamp(g.camX+hx*speed/g.zoom, 0, worldXPx)
 		g.camY = clamp(g.camY+hy*speed/g.zoom, 0, worldYPx)
 	}
-	if _, scrollY := ebiten.Wheel(); scrollY != 0 {
-		g.zoom *= 1.0 + 0.1*scrollY
-		if g.zoom < 1.0/64.0 {
-			g.zoom = 1.0 / 64.0
-		}
-		if g.zoom > 4.0 {
-			g.zoom = 4.0
-		}
-	}
-
-	g.updateShroud()
-	g.updateRegionMusic()
-
-	return nil
 }
 
 func (g *Game) updateShroud() {
@@ -201,15 +224,15 @@ func (g *Game) mouseMove(mx, my, heldTicks int) bool {
 	wy := (float64(my)-float64(g.winH)/2)/g.zoom + g.camY
 
 	if heldTicks == 1 {
-		g.steering = !g.tryInteract(wx, wy)
+		g.clickWorld(wx, wy)
+	} else if g.steering {
+		g.destX, g.destY = wx, wy
+		g.hasDest = true
 	}
 
 	if !g.steering {
 		return false
 	}
-
-	g.destX, g.destY = wx, wy
-	g.hasDest = true
 
 	// 0x4a6360 measures screen pixels from the viewport center, not the hero.
 	dx, dy := mx-g.winW/2, my-g.winH/2

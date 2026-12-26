@@ -440,6 +440,10 @@ func (g *Game) Draw(screen *ebiten.Image) {
 
 	ebitenutil.DebugPrint(screen, msg.String())
 
+	if g.talk.Active() {
+		g.drawGreeting(screen)
+	}
+
 	if g.wantShot {
 		g.wantShot = false
 		path := fmt.Sprintf("screenshots/divine-%s.png", time.Now().Format("20060102-150405"))

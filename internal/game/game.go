@@ -66,6 +66,7 @@ type Game struct {
 	namedRegions       [8]*region.File
 	namedRegionsLoaded bool
 	music              *audio.RegionMusic
+	talk               conversation
 	npcs               map[int][]npc // placed actors by world
 }
 

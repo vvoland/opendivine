@@ -177,6 +177,12 @@ func New(cfg Config) (*Game, error) {
 		log.Printf("NPCs: %v", err)
 	}
 
+	if g.talk, err = loadConversation(cfg.GamedataDir); err != nil {
+		log.Printf("dialogue: %v", err)
+	} else if err := g.loadNamedRegion(0); err != nil {
+		log.Printf("greeting regions: %v", err)
+	}
+
 	// The shell can draw the world before its first update.
 	g.updateShroud()
 
