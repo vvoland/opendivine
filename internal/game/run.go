@@ -101,10 +101,21 @@ func Run(cfg Config) error {
 
 		g.startRegionMusic(music)
 
-		return ebiten.RunGame(&shell{current: gameScreen{g: g}, music: music})
+		return ebiten.RunGame(&shell{current: gameScreen{g: g, music: music}, music: music})
 	}
 
 	menu := mainmenu.New(false /* no live game yet */)
+
+	if path, err := quicksavePath(); err == nil {
+		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+			for i, b := range menu.Buttons {
+				if b.Action == mainmenu.ActionLoadGame {
+					menu.Buttons[i].Disabled = false
+				}
+			}
+		}
+	}
+
 	if back, err := loadMenuBackdrop(cfg.GamedataDir, cfg.WindowW); err != nil {
 		log.Printf("menu backdrop: %v (using gradient fallback)", err)
 	} else {
@@ -161,7 +172,9 @@ func (s *menuScreen) Update() (Screen, error) {
 	if err := s.menu.Update(); err != nil {
 		return nil, err
 	}
-	switch s.menu.TakeAction() {
+
+	action := s.menu.TakeAction()
+	switch action {
 	case mainmenu.ActionQuit:
 		return ScreenQuit, nil
 	case mainmenu.ActionNewGame:
@@ -172,8 +185,23 @@ func (s *menuScreen) Update() (Screen, error) {
 		}
 
 		return c, nil
+	case mainmenu.ActionLoadGame:
+		path, err := quicksavePath()
+		if err != nil {
+			log.Printf("quicksave: %v", err)
+			return nil, nil
+		}
+
+		g, err := loadGame(s.cfg, path)
+		if err != nil {
+			log.Printf("start game: %v", err)
+			return nil, nil
+		}
+
+		g.startRegionMusic(s.music)
+
+		return gameScreen{g: g, music: s.music}, nil
 	case mainmenu.ActionResume,
-		mainmenu.ActionLoadGame,
 		mainmenu.ActionSaveGame,
 		mainmenu.ActionOptions,
 		mainmenu.ActionViewIntro,

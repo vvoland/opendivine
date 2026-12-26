@@ -51,12 +51,17 @@ func selectedOrigin(cfg Config) (*agentclass.Origin, error) {
 }
 
 func New(cfg Config) (*Game, error) {
+	return newGame(cfg, nil)
+}
+
+func newGame(cfg Config, saved *saveGame) (*Game, error) {
 	origin, err := selectedOrigin(cfg)
 	if err != nil {
 		return nil, err
 	}
 
 	g := &Game{
+		cfg:          cfg,
 		controls:     loadControls(cfg.GamedataDir),
 		gameDir:      cfg.GamedataDir,
 		region:       cfg.Region,
@@ -174,6 +179,12 @@ func New(cfg Config) (*Game, error) {
 		log.Printf("dialogue: %v", err)
 	}
 
+	if saved != nil {
+		if err := g.restoreWorld(saved); err != nil {
+			return nil, err
+		}
+	}
+
 	if err := g.loadRegion(cfg.Region); err != nil {
 		return nil, err
 	}
@@ -192,6 +203,12 @@ func New(cfg Config) (*Game, error) {
 		}
 
 		g.bindInventory()
+	}
+
+	if saved != nil {
+		if err := g.restoreJournal(saved); err != nil {
+			return nil, err
+		}
 	}
 
 	// The shell can draw the world before its first update.

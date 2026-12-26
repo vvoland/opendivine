@@ -55,7 +55,7 @@ func New(hasLiveGame bool) *Menu {
 	m.Buttons = []Button{
 		{"Resume", ActionResume, !hasLiveGame},
 		{"New Game", ActionNewGame, false},
-		{"Load Game", ActionLoadGame, true}, // not yet implemented
+		{"Load Game", ActionLoadGame, true}, // enabled when a quicksave exists
 		{"Save Game", ActionSaveGame, !hasLiveGame},
 		{"Options", ActionOptions, true},
 		{"View Intro", ActionViewIntro, true},

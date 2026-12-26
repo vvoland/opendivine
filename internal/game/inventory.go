@@ -17,7 +17,7 @@ import (
 // Track removed placements separately from carried items. Handing an item
 // over must not put it back in the world on the next region load.
 type placement struct {
-	region, ordinal int
+	Region, Ordinal int
 }
 
 type inventory struct {

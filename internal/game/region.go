@@ -92,6 +92,10 @@ func (g *Game) loadRegion(n int) error {
 				inst.AnimationIndex = cat.AnimationIndex
 				classifyInteraction(&inst, cat)
 
+				if inst.ToggleCollider && g.changedDoors[placement{n, ordinal}] {
+					inst.Open = !inst.Open
+				}
+
 				questItem := g.talk.bindings != nil && len(g.talk.bindings.Carry[uint32(catID)]) > 0
 				if cat.HasS(objects.SMove) && (questItem || cat.HasS(objects.SItemClass)) {
 					inst.pickup, inst.Interactive = true, true

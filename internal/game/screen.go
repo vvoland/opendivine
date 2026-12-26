@@ -3,6 +3,7 @@
 package game
 
 import (
+	"log"
 	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
@@ -32,14 +33,50 @@ func (quitSentinel) Update() (Screen, error)    { return nil, nil }
 func (quitSentinel) Draw(*ebiten.Image)         {}
 func (quitSentinel) Layout(w, h int) (int, int) { return w, h }
 
-// gameScreen wraps an in-world *Game (which already implements
-// ebiten.Game's Update/Draw/Layout) to satisfy Screen. The world
-// screen never voluntarily yields control, so Update always returns
-// (nil, err).
-type gameScreen struct{ g *Game }
+type gameScreen struct {
+	g     *Game
+	music *audio.MusicManager
+}
 
 func (s gameScreen) Update() (Screen, error) {
-	return nil, s.g.Update()
+	g := s.g
+	if g.noticeTicks > 0 {
+		g.noticeTicks--
+	}
+
+	save := g.controls.pressed(quickSaveKey)
+	if !save && !g.controls.pressed(quickLoadKey) {
+		return nil, g.Update()
+	}
+
+	path, err := quicksavePath()
+	if err == nil && save {
+		err = g.save(path)
+		g.saveNotice = "Game saved"
+	} else if err == nil {
+		var loaded *Game
+
+		loaded, err = loadGame(g.cfg, path)
+		if err == nil {
+			loaded.startRegionMusic(s.music)
+			loaded.saveNotice, loaded.noticeTicks = "Game loaded", 3*engineTPS
+
+			return gameScreen{g: loaded, music: s.music}, nil
+		}
+	}
+
+	if err != nil {
+		log.Printf("quicksave: %v", err)
+
+		g.saveNotice = "Cannot load game"
+		if save {
+			g.saveNotice = "Cannot save: " + err.Error()
+		}
+	}
+
+	g.noticeTicks = 3 * engineTPS
+
+	return nil, nil
 }
 func (s gameScreen) Draw(dst *ebiten.Image)     { s.g.Draw(dst) }
 func (s gameScreen) Layout(w, h int) (int, int) { return s.g.Layout(w, h) }

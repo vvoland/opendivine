@@ -5,6 +5,7 @@
 package game
 
 import (
+	"path/filepath"
 	"testing"
 
 	"gotest.tools/v3/assert"
@@ -205,6 +206,16 @@ func TestPlayHerbDelivery(t *testing.T) {
 	assert.Equal(t, len(g.bag.items), 1)
 	g.syncCarried(g.bag.items[0])
 	assert.Assert(t, !g.hasDest)
+	path := filepath.Join(t.TempDir(), "quicksave.json")
+	assert.NilError(t, g.save(path))
+	x, y := g.player.X, g.player.Y
+	g, err = loadGame(g.cfg, path)
+	assert.NilError(t, err)
+	p.game = g
+	assert.Equal(t, g.player.X, x)
+	assert.Equal(t, g.player.Y, y)
+	assert.Equal(t, g.journal.status[9], uint32(1))
+	assert.Assert(t, g.insts[g.objectAtWorld(7606, 5710, true)].Open)
 	g.clickWorld(7980, 5683)
 	assert.Equal(t, len(g.bag.items), 1)
 
@@ -217,6 +228,17 @@ func TestPlayHerbDelivery(t *testing.T) {
 	assert.Equal(t, g.talk.Reply(0).Index, uint32(2482))
 	g.talk.Choose(0)
 	assert.Equal(t, g.talk.Answer().Index, uint32(2483))
+	assert.Equal(t, len(g.bag.items), 0)
+	assert.Equal(t, g.journal.status[9], uint32(3))
+	assert.Assert(t, g.save(path) != nil)
+	previous, err := loadGame(g.cfg, path)
+	assert.NilError(t, err)
+	assert.Equal(t, len(previous.bag.items), 1)
+	assert.Equal(t, previous.journal.status[9], uint32(1))
+	g.talk.Close()
+	assert.NilError(t, g.save(path))
+	g, err = loadGame(g.cfg, path)
+	assert.NilError(t, err)
 	assert.Equal(t, len(g.bag.items), 0)
 	assert.Equal(t, g.journal.status[9], uint32(3))
 

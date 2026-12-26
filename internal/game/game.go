@@ -17,10 +17,14 @@ import (
 )
 
 type Game struct {
-	controls   controls
-	gameDir    string
-	region     int
-	difficulty int
+	cfg          Config
+	changedDoors map[placement]bool
+	saveNotice   string
+	noticeTicks  int
+	controls     controls
+	gameDir      string
+	region       int
+	difficulty   int
 
 	floorTiles  map[int16]*ebiten.Image // lazily decoded floor tiles
 	floorReader *cpacked.Reader

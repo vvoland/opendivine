@@ -455,6 +455,10 @@ func (g *Game) Draw(screen *ebiten.Image) {
 		g.journal.draw(screen, g.winW, g.winH)
 	}
 
+	if g.noticeTicks > 0 {
+		ebitenutil.DebugPrintAt(screen, g.saveNotice, 16, 96)
+	}
+
 	if g.wantShot {
 		g.wantShot = false
 		path := fmt.Sprintf("screenshots/divine-%s.png", time.Now().Format("20060102-150405"))

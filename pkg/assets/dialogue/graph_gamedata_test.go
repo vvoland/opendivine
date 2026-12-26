@@ -58,6 +58,15 @@ func TestInstalledDialogue(t *testing.T) {
 	s.Choose(0)
 	check(7208, 7186, 7189)
 	assert.Assert(t, s.flags[126])
+	s.Close()
+	progress := s.Progress()
+	s, err = Decode(graph, state, lines)
+	assert.NilError(t, err)
+	s.EventChanged = func(uint32, bool) { t.Fatal("load replayed a dialogue action") }
+	assert.NilError(t, s.RestoreProgress(progress))
+	assert.Assert(t, s.flags[126])
+	assert.Assert(t, s.Start(159))
+	check(7195, 7186, 7189)
 
 	_, err = Decode(graph[:len(graph)-1], state, lines)
 	assert.Assert(t, err != nil)

@@ -388,6 +388,19 @@ func (g *Game) useObject(in *objectInst) {
 		return
 	}
 	in.Open = !in.Open
+	if in.ToggleCollider && in.ordinal != 0 {
+		if g.changedDoors == nil {
+			g.changedDoors = make(map[placement]bool)
+		}
+
+		key := placement{g.region, in.ordinal}
+		if g.changedDoors[key] {
+			delete(g.changedDoors, key)
+		} else {
+			g.changedDoors[key] = true
+		}
+	}
+
 	if in.ToggleCollider && in.ColliderIdx >= 0 {
 		c := &g.colliders[in.ColliderIdx]
 		g.walkGrid.Unstamp(c.cube)

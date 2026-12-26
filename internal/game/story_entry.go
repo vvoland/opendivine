@@ -14,6 +14,7 @@ import (
 // Only direct rules in independent startup goals are active here. A goal with
 // parents must wait for dependency processing, even if its event matches.
 type entryRules struct {
+	legacy         bool
 	network        *osiris.Network
 	entered, ended osiris.Handle
 	actors         map[string]osiris.Value
