@@ -35,7 +35,7 @@ func (g *Game) Update() error {
 		return nil
 	}
 
-	if (!g.journal.open && g.bag.update()) || g.journal.update() {
+	if (!g.journal.open && g.updateInventory()) || g.journal.update() {
 		return nil
 	}
 
@@ -158,6 +158,8 @@ func (g *Game) Update() error {
 }
 
 func (g *Game) clickWorld(wx, wy float64) {
+	g.pickupRoute = nil
+
 	g.steering = !g.clickNPC(wx, wy) && !g.tryInteract(wx, wy)
 	if g.steering {
 		g.destX, g.destY = wx, wy
@@ -177,6 +179,7 @@ func (g *Game) stepMovement(hx, hy, speed float64) {
 	if wasdActive {
 		g.hasDest = false
 		g.steering = false
+		g.pickupRoute = nil
 	}
 
 	if g.cameraFollow {
@@ -200,7 +203,14 @@ func (g *Game) stepMovement(hx, hy, speed float64) {
 		}
 
 		oldX, oldY := g.player.X, g.player.Y
-		vx, vy := g.mover.Update(goalX, goalY, active)
+
+		var vx, vy float64
+		if g.hasDest && g.pickupRoute != nil {
+			vx, vy = g.approachPickup()
+		} else {
+			vx, vy = g.mover.Update(goalX, goalY, active)
+		}
+
 		g.player.X = g.mover.X
 		g.player.Y = g.mover.Y
 		g.player.Step(vx, vy)
@@ -295,9 +305,13 @@ func (g *Game) tryInteract(wx, wy float64) bool {
 		return false
 	}
 	in := &g.insts[best]
-	// Too far to reach: let the click fall through to walk toward it; the
-	// player can click again once adjacent. (Auto-use-on-arrival is TBD.)
+	// Distant doors still require a second click. Carry a pickup request
+	// through the approach only when a walkable route reaches the item.
 	if g.interactionDistance(in) > useReach {
+		if in.pickup && !in.Locked && g.routeToPickup(in) {
+			return true
+		}
+
 		return false
 	}
 
@@ -308,6 +322,7 @@ func (g *Game) tryInteract(wx, wy float64) bool {
 
 		// Discard the current walking leg as well as the click target.
 		g.hasDest = false
+		g.pickupRoute = nil
 		g.player.X, g.player.Y = float64(dest.X), float64(dest.Y)
 		g.mover = mover.New(g.walkGrid, playerMask, g.player.X, g.player.Y, heroWalkSpeed)
 		g.camX, g.camY = g.player.CameraTarget()
@@ -325,8 +340,12 @@ func (g *Game) tryInteract(wx, wy float64) bool {
 }
 
 func (g *Game) interactionDistance(in *objectInst) float64 {
+	return g.interactionDistanceAt(in, g.player.X, g.player.Y)
+}
+
+func (g *Game) interactionDistanceAt(in *objectInst, x, y float64) float64 {
 	if in.ColliderIdx >= 0 && in.ColliderIdx < len(g.colliders) {
-		return pointAABBDistance(g.player.X, g.player.Y, g.colliders[in.ColliderIdx].box)
+		return pointAABBDistance(x, y, g.colliders[in.ColliderIdx].box)
 	}
 
 	w, h := in.SpriteW, in.SpriteH
@@ -337,7 +356,7 @@ func (g *Game) interactionDistance(in *objectInst) float64 {
 		}
 	}
 	if w > 0 && h > 0 {
-		return pointAABBDistance(g.player.X, g.player.Y, aabb{
+		return pointAABBDistance(x, y, aabb{
 			X: in.X,
 			Y: in.Y - in.Elev,
 			W: w,
@@ -345,7 +364,7 @@ func (g *Game) interactionDistance(in *objectInst) float64 {
 		})
 	}
 
-	return math.Hypot(float64(in.X)-g.player.X, float64(in.Y)-g.player.Y)
+	return math.Hypot(float64(in.X)-x, float64(in.Y)-y)
 }
 
 func pointAABBDistance(px, py float64, box aabb) float64 {

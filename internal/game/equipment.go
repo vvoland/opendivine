@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+package game
+
+import (
+	"slices"
+
+	"grono.dev/opendivine/internal/game/character"
+	"grono.dev/opendivine/pkg/assets/objects"
+)
+
+// Original slot order, including two interchangeable Ring slots.
+var equipSlots = [...]string{"Helmet", "Necklace", "Armor", "Weapon", "Shield", "Ring", "Ring 2", "Leg", "Belt", "Boots", "Gloves"}
+
+func (g *Game) meetsRequirements(eq objects.Equipment) bool {
+	s := g.player.Startup
+	return s != nil && s.Strength >= eq.Strength && s.Dexterity >= eq.Dexterity
+}
+
+func (g *Game) equip(slot string, index int) bool {
+	b := &g.bag
+	if index < 0 || index >= len(b.items) || !slices.Contains(equipSlots[:], slot) {
+		return false
+	}
+
+	eq := b.gear[b.items[index]]
+
+	secondRing := slot == "Ring 2" && eq.Slot == "Ring"
+	if eq.Slot != slot && !secondRing {
+		return false
+	}
+
+	if !g.meetsRequirements(eq) {
+		return false
+	}
+
+	for _, worn := range b.worn {
+		if worn == index {
+			return false
+		}
+	}
+
+	if b.worn == nil {
+		b.worn = make(map[string]int)
+	}
+
+	b.worn[slot] = index
+
+	g.refreshAppearance()
+
+	return true
+}
+
+func (g *Game) unequip(slot string) {
+	delete(g.bag.worn, slot)
+	g.refreshAppearance()
+}
+
+func (b *inventory) wornSlot(class int) string {
+	for _, slot := range equipSlots {
+		if idx, ok := b.worn[slot]; ok && b.items[idx] == class {
+			return slot
+		}
+	}
+
+	return ""
+}
+
+func (g *Game) toggleEquipment(class int) {
+	b := &g.bag
+	if slot := b.wornSlot(class); slot != "" {
+		g.unequip(slot)
+		return
+	}
+
+	slot := b.gear[class].Slot
+	if slot == "Ring" {
+		_, left := b.worn["Ring"]
+
+		_, right := b.worn["Ring 2"]
+		if left && !right {
+			slot = "Ring 2"
+		}
+	}
+
+	g.equip(slot, slices.Index(b.items, class))
+}
+
+func (g *Game) refreshAppearance() {
+	b := &g.bag
+
+	var eq character.CharacterEquipment
+
+	for slot, idx := range b.worn {
+		class := b.items[idx]
+
+		code := g.catalog.Entries[class].ClothingCode
+		if code == "" || code == "none" {
+			continue
+		}
+
+		switch slot {
+		case "Helmet":
+			eq.Helmet = code[0]
+		case "Armor":
+			eq.Torso = code[0]
+		case "Leg":
+			eq.Legs = code[0]
+		case "Shield":
+			eq.Shield = code[0]
+		case "Weapon":
+			if len(code) >= 3 {
+				eq.Weapon, eq.WeaponSub, eq.WeaponCls = code[0], code[1], code[2]
+				eq.WeaponHand = b.gear[class].Hands
+			}
+		}
+	}
+	// A two-handed weapon hides the shield without removing it (clothing.md).
+	if eq.WeaponHand == 2 {
+		eq.Shield = 0
+	}
+
+	g.player.Equip = eq
+	if !g.player.Moving && !g.player.PinAnim && g.player.ForceSlot < 0 {
+		g.player.Step(0, 0)
+	}
+}

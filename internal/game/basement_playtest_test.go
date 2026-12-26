@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"gotest.tools/v3/assert"
+	"grono.dev/opendivine/pkg/skill"
 )
 
 func TestPlayStartupNPCs(t *testing.T) {
@@ -111,6 +112,37 @@ func TestPlayNPCWalk(t *testing.T) {
 	t.Fatal("missing Lanilor")
 }
 
+func TestPlayBedsidePotion(t *testing.T) {
+	t.Parallel()
+	const dir = "../../gamedata"
+	spawn, err := ReadSpawn(dir)
+	assert.NilError(t, err)
+	g, err := New(Config{GamedataDir: dir, Region: spawn.Region, PosX: spawn.X, PosY: spawn.Y,
+		Class: "warm", Zoom: 1, Dir: -1, WalkFrame: -1, Slot: -1})
+	assert.NilError(t, err)
+	p := playtest{t: t, game: g}
+	// The potion is across the bed, outside interaction range at spawn.
+	const x, y = 10489, 58360
+	i := g.objectAtWorld(x, y, false)
+	assert.Assert(t, i >= 0)
+	in := &g.insts[i]
+	obj := g.catalog.Entries[in.ObjID]
+	assert.Equal(t, obj.Name, "Minor Health")
+	assert.Assert(t, g.interactionDistance(in) > useReach)
+	g.clickWorld(x, y)
+	p.step(0, 0)
+	assert.Equal(t, len(g.bag.items), 0)
+	p.step(-1, 0)
+	for range 160 {
+		p.step(0, 0)
+	}
+	assert.Assert(t, !in.taken)
+	p.click(x, y)
+	assert.DeepEqual(t, g.bag.items, []int{in.ObjID})
+	assert.Assert(t, in.taken)
+	assert.Assert(t, g.interactionDistance(in) <= useReach)
+}
+
 // TestPlayBasementExit needs the installed world, not a synthetic corridor.
 // A camera change alone must not pass: walk away from the landing upstairs.
 func TestPlayBasementExit(t *testing.T) {
@@ -129,6 +161,13 @@ func TestPlayBasementExit(t *testing.T) {
 
 	p := playtest{t: t, game: g}
 	t.Cleanup(p.logFailure)
+
+	stats := g.player.Startup
+	assert.Assert(t, stats != nil)
+	assert.Equal(t, stats.HP, 60)
+	assert.Equal(t, stats.Mana, 30)
+	assert.Equal(t, stats.Strength, 15)
+	assert.Equal(t, stats.Level, 1)
 
 	// Walk around the end of the stone wall, then up to the ladder.
 	p.click(10080, 58512)
@@ -319,6 +358,62 @@ func TestPlayJournal(t *testing.T) {
 	assert.Equal(t, len(g.journal.entries), 2)
 	assert.Equal(t, g.journal.entries[0], id)
 	assert.Equal(t, g.journal.quests[g.journal.entries[1]].Title, "Collect herbs for George.")
+}
+
+func TestPlayCreatedHero(t *testing.T) {
+	t.Parallel()
+	cfg := Config{GamedataDir: "../../gamedata", Class: "wizm", HeroName: "Mira", Portrait: 1057, Difficulty: 2, PosX: 7160, PosY: 5820, Zoom: 1, Dir: -1, WalkFrame: -1, Slot: -1}
+	g, err := New(cfg)
+	assert.NilError(t, err)
+	path := filepath.Join(t.TempDir(), "quicksave.json")
+	assert.NilError(t, g.save(path))
+	// F6 may be pressed from another character, not just after F5.
+	cfg.Class, cfg.HeroName, cfg.Portrait = "warm", "Kai", 1051
+	cfg.Difficulty = 0
+	loaded, err := loadGame(cfg, path)
+	assert.NilError(t, err)
+	assert.Equal(t, loaded.cfg.Class, "wizm")
+	assert.Equal(t, loaded.cfg.Portrait, 1057)
+	assert.Equal(t, loaded.cfg.Difficulty, 2)
+	s := loaded.player.Startup
+	assert.Equal(t, s.Name, "Mira")
+	assert.Equal(t, s.HP, 40)
+	assert.Equal(t, s.Mana, 90)
+	assert.Equal(t, s.Intelligence, 15)
+	assert.Equal(t, loaded.player.StartingSkills, [2]skill.ID{skill.SummonRats, skill.Meteorstrike})
+}
+
+func TestPlayEquipment(t *testing.T) {
+	t.Parallel()
+
+	g, err := New(Config{GamedataDir: "../../gamedata", PosX: 7160, PosY: 5820,
+		Class: "warm", Zoom: 1, Dir: -1, WalkFrame: -1, Slot: -1})
+	assert.NilError(t, err)
+	// The two swords overlap on the table.
+	g.clickWorld(7147, 5755)
+	g.clickWorld(7147, 5755)
+	g.clickWorld(7164, 5731)
+	assert.Equal(t, len(g.bag.items), 3)
+	giant, sword, shield := g.bag.items[0], g.bag.items[1], g.bag.items[2]
+	assert.Equal(t, g.catalog.Entries[giant].Name, "Giant Sword")
+	assert.Equal(t, g.catalog.Entries[sword].Name, "Short Sword")
+	assert.Equal(t, g.catalog.Entries[shield].Name, "Metal Shield")
+	g.toggleEquipment(sword)
+	g.toggleEquipment(giant)
+	g.toggleEquipment(shield) // needs 25 strength
+	assert.Equal(t, len(g.bag.worn), 1)
+	assert.Equal(t, g.bag.wornSlot(sword), "Weapon")
+	assert.Equal(t, g.player.Equip.WeaponCls, byte('D'))
+	path := filepath.Join(t.TempDir(), "quicksave.json")
+	assert.NilError(t, g.save(path))
+	loaded, err := loadGame(g.cfg, path)
+	assert.NilError(t, err)
+	assert.Equal(t, loaded.player.Equip, g.player.Equip)
+	assert.DeepEqual(t, loaded.bag.items, g.bag.items)
+	assert.Equal(t, loaded.bag.wornSlot(sword), "Weapon")
+	loaded.toggleEquipment(sword)
+	assert.Equal(t, loaded.player.Equip.Weapon, byte(0))
+	assert.DeepEqual(t, loaded.bag.items, g.bag.items)
 }
 
 func TestPlayHerbDelivery(t *testing.T) {

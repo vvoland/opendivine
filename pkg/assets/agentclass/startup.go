@@ -10,6 +10,53 @@ import (
 	"io"
 )
 
+const agentsMarker = "AgentsV0.935 25-02-2002"
+
+func heroStats(data []byte) *HeroStats {
+	start := bytes.Index(data, []byte(agentsMarker))
+	if start < 4 {
+		return nil
+	}
+
+	r := startupReader{data: data[start-4:]}
+	if r.text() != agentsMarker {
+		return nil
+	}
+
+	r.word() // global ID
+	count := r.word()
+	r.word() // flags
+	// The hero occupies agent slot zero. Don't substitute another actor.
+	if count == 0 || r.text() != "new npc" || r.word() != 3 {
+		return nil
+	}
+
+	body := r.take(0x620 - 4)
+	if body == nil || binary.LittleEndian.Uint32(body[0x28-4:]) != 0 {
+		return nil // short stats have no player attributes
+	}
+
+	b := r.stats(false)
+	r.text() // alignment
+
+	name := r.text()
+	if r.err != nil {
+		return nil
+	}
+
+	// Serialized CStats omits the vtable (re_docs/stats.md).
+	field := func(off int) int { return int(int32(binary.LittleEndian.Uint32(b[off-4:]))) }
+
+	return &HeroStats{
+		Name: name, Level: field(0x1c), Experience: field(0x94),
+		HP: field(4), Mana: field(8), MaxHP: field(12), MaxMana: field(16),
+		Offense: field(0x14), Defense: field(0x18),
+		LightningResistance: field(0x28), PoisonResistance: field(0x2c),
+		FireResistance: field(0x30), SpiritResistance: field(0x34),
+		Strength: field(0x80), Dexterity: field(0x84), Intelligence: field(0x88), MaxStamina: field(0x90),
+	}
+}
+
 // NPC is a placed, visible agent with a standing animation in apackedi.0.
 // Name identifies the instance, not necessarily its animation class.
 type NPC struct {
@@ -53,7 +100,7 @@ func ReadAgents(data []byte, heroSight *int) ([]NPC, error) {
 		}
 	}
 
-	if r.text() != "AgentsV0.935 25-02-2002" {
+	if r.text() != agentsMarker {
 		return nil, errors.New("agentclass: missing Agents block")
 	}
 
@@ -167,18 +214,18 @@ func (r *startupReader) text() string {
 	return stripNul(string(r.take(uint64(r.word()))))
 }
 
-func (r *startupReader) stats(small bool) int {
+func (r *startupReader) stats(small bool) []byte {
 	size := uint64(0x118)
 	if small {
 		size = 0x88
 	}
 
-	if b := r.take(size); b != nil {
+	b := r.take(size)
+	if b != nil {
 		r.take(20 * uint64(binary.LittleEndian.Uint32(b[0x78:])))
-		return int(binary.LittleEndian.Uint32(b[0x20:]))
 	}
 
-	return 0
+	return b
 }
 
 func (r *startupReader) readClass() [2][]int {
@@ -223,11 +270,14 @@ func (r *startupReader) readAgent(tag uint32) (NPC, uint32, bool) {
 	}
 
 	field := func(off int) uint32 { return binary.LittleEndian.Uint32(body[off-4:]) }
-	sight := r.stats(field(0x28) != 0)
+	stats := r.stats(field(0x28) != 0)
 	r.text() // alignment
 	npc := NPC{Name: r.text(), X: int(field(4)), Y: int(field(8)), Region: int(field(0x284))}
 	npc.ID = int(uint16(field(0x214)))
-	npc.Sight = sight
+	if stats != nil {
+		npc.Sight = int(binary.LittleEndian.Uint32(stats[0x20:]))
+	}
+
 	npc.WalkSpeed = int(body[0x217-4])
 
 	class := r.word()

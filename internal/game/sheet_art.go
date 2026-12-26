@@ -1,0 +1,128 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+package game
+
+import (
+	"encoding/binary"
+	"errors"
+	"image"
+	"os"
+	"regexp"
+	"strconv"
+
+	"github.com/hajimehoshi/ebiten/v2"
+
+	"grono.dev/opendivine/pkg/assets/cpacked"
+	"grono.dev/opendivine/pkg/assets/gametext"
+	"grono.dev/opendivine/pkg/assets/soundcmp"
+)
+
+func (f *plateFont) center(dst *ebiten.Image, x, y int, text string) {
+	f.left(dst, x-f.width(text)/2, y, text)
+}
+
+type sheetArt struct {
+	gold, normal, red                 plateFont
+	small, title, gray, health, magic plateFont
+	images                            map[int]*ebiten.Image
+	stats                             [30]image.Point
+	labels                            map[uint32]string
+	background                        [3]*ebiten.Image
+	tabs                              [5]int
+	icons                             map[int]*ebiten.Image
+	iconList                          *cpacked.Reader
+}
+
+// Read the player form only. The remainder of inventpl.bmg describes containers.
+func (a *sheetArt) load(dir string) error {
+	flat, err := os.Open(dir + "/dat/flat.cmp")
+	if err != nil {
+		return err
+	}
+	defer flat.Close()
+
+	archive, err := soundcmp.Open(flat)
+	if err != nil {
+		return err
+	}
+
+	layout, err := archive.Read("bmg/inventpl.bmg")
+	if err != nil {
+		return err
+	}
+
+	buttons := regexp.MustCompile(`normal\s+image list 8 index (\d+)`).FindAllSubmatch(layout, 6)
+	if len(buttons) != 6 {
+		return errors.New("missing inventory controls")
+	}
+
+	inventory, _ := strconv.Atoi(string(buttons[0][1]))
+	for i := range a.tabs {
+		a.tabs[i], _ = strconv.Atoi(string(buttons[i+1][1]))
+	}
+
+	text, err := os.ReadFile(dir + "/localizations/english/text.cmp")
+	if err != nil {
+		return err
+	}
+
+	a.labels, err = gametext.UI(text)
+	if err != nil {
+		return err
+	}
+
+	positions, err := os.ReadFile(dir + "/dat/statuspl.cmp")
+	if err != nil {
+		return err
+	}
+
+	if len(positions) != 12*len(a.stats) {
+		return errors.New("invalid status plate positions")
+	}
+
+	for i := range a.stats {
+		row := positions[i*12:]
+		a.stats[i] = image.Pt(int(binary.LittleEndian.Uint32(row)), int(binary.LittleEndian.Uint32(row[4:])))
+	}
+
+	for font, name := range map[*plateFont]string{
+		&a.gold: "fontgo2", &a.normal: "fontn2", &a.red: "fontred2",
+		&a.small: "fontn3", &a.title: "fontgo3", &a.gray: "fontgra3",
+		&a.health: "fontred3", &a.magic: "fontb3",
+	} {
+		if err := font.load(dir + "/fonts/" + name + ".fnt"); err != nil {
+			return err
+		}
+	}
+
+	r, err := openImagelist(dir, 8)
+	if err != nil {
+		return err
+	}
+
+	a.images = make(map[int]*ebiten.Image)
+
+	ids := []int{2, 186, 291, inventory}
+	for _, id := range append(a.tabs[:], 197, 209, 213) {
+		ids = append(ids, id, id+1, id+2)
+	}
+
+	for _, id := range ids {
+		cell, err := r.DecodeCell(id)
+		if err != nil {
+			return err
+		}
+
+		a.images[id] = ebitenImageFromObject(cell)
+	}
+
+	a.background = [3]*ebiten.Image{statusPlate: a.images[186], gearPlate: a.images[2], bagPlate: a.images[inventory]}
+	a.icons = make(map[int]*ebiten.Image)
+
+	a.iconList, err = openImagelist(dir, 3)
+	if err != nil {
+		return err
+	}
+
+	return nil
+}

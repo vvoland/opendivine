@@ -7,12 +7,13 @@ import (
 	"grono.dev/opendivine/pkg/skill"
 )
 
-// HeroStats holds the starting attributes and derived values for a new hero.
+// HeroStats holds attributes and derived values for a new or saved hero.
 type HeroStats struct {
-	Name                                                   string
-	Level, HP, MaxHP, Mana, MaxMana                        int
-	Strength, Dexterity, Intelligence, Stamina, MaxStamina int
-	Offense, Defense                                       int
+	Name                                                                    string
+	Level, HP, MaxHP, Mana, MaxMana                                         int
+	Strength, Dexterity, Intelligence, Stamina, MaxStamina                  int
+	Experience, Offense, Defense                                            int
+	LightningResistance, PoisonResistance, FireResistance, SpiritResistance int
 }
 
 // Origin is a choice on the new game screen.

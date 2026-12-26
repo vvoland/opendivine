@@ -30,6 +30,9 @@ func (g *Game) loadRegion(n int) error {
 		return fmt.Errorf("read world.x%d: %w", n, err)
 	}
 	g.region = n
+	g.hasDest = false
+	g.steering = false
+	g.pickupRoute = nil
 	g.cells = g.cells[:0]
 	g.insts = g.insts[:0]
 	g.colliders = g.colliders[:0]
@@ -97,7 +100,9 @@ func (g *Game) loadRegion(n int) error {
 				}
 
 				questItem := g.talk.bindings != nil && len(g.talk.bindings.Carry[uint32(catID)]) > 0
-				if cat.HasS(objects.SMove) && (questItem || cat.HasS(objects.SItemClass)) {
+				// Potions have inventory art but no equipment record.
+				potion := cat.Class == 4 && cat.HasSB(objects.SBMakeFloating)
+				if cat.HasS(objects.SMove) && (questItem || cat.HasS(objects.SItemClass) || potion) {
 					inst.pickup, inst.Interactive = true, true
 				}
 			}

@@ -121,6 +121,7 @@ func Load(gameDir, class string, variants ...string) (*Character, error) {
 	if dataF, err := os.Open(gameDir + "/main/startup/data.000"); err == nil {
 		if hero, err := agentclass.ReadHero(dataF); err == nil {
 			c.dirCounts = hero.DirCounts
+			c.Startup = hero.Startup
 		}
 		dataF.Close()
 	}

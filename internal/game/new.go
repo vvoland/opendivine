@@ -113,6 +113,16 @@ func newGame(cfg Config, saved *saveGame) (*Game, error) {
 		return nil, fmt.Errorf("decode objects.000: %w", err)
 	}
 
+	global, err := os.Open(cfg.GamedataDir + "/dat/global.cmp")
+	if err == nil {
+		g.bag.gear, err = g.catalog.ReadEquipment(global)
+		global.Close()
+	}
+
+	if err != nil {
+		log.Printf("equipment unavailable: %v", err)
+	}
+
 	// Collide.0, per-sprite cube records aligned with imagelist 0.
 	// Used for player-wall collision; non-blocking on failure (player
 	// just walks through walls if the file is missing).

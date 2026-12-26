@@ -3,15 +3,10 @@
 package game
 
 import (
-	"fmt"
-	"image/color"
 	"slices"
-	"strings"
 
 	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/ebitenutil"
-	"github.com/hajimehoshi/ebiten/v2/inpututil"
-	"github.com/hajimehoshi/ebiten/v2/vector"
+	"grono.dev/opendivine/pkg/assets/objects"
 )
 
 // Track removed placements separately from carried items. Handing an item
@@ -21,9 +16,17 @@ type placement struct {
 }
 
 type inventory struct {
-	taken map[placement]bool
-	items []int
-	open  bool
+	taken    map[placement]bool
+	items    []int
+	gear     map[int]objects.Equipment
+	worn     map[string]int // slot -> index in items, not a second copy
+	plates   []plate        // back to front
+	selected int
+	stacks   []itemStack
+	panel    *ebiten.Image
+	art      *sheetArt
+	tab      int
+	visible  []itemStack
 }
 
 func (g *Game) collect(in *objectInst) {
@@ -91,48 +94,40 @@ func (g *Game) handOver(event uint32) {
 	}
 
 	class := g.bag.items[i]
+	for slot, idx := range g.bag.worn {
+		switch {
+		case idx == i:
+			delete(g.bag.worn, slot)
+		case idx > i:
+			g.bag.worn[slot]--
+		}
+	}
+
 	g.bag.items = slices.Delete(g.bag.items, i, i+1)
+	g.refreshAppearance()
 	g.syncCarried(class)
 }
 
-func (b *inventory) update() bool {
-	if inpututil.IsKeyJustPressed(ebiten.KeyI) {
-		b.open = !b.open
-		return true
-	}
-
-	if b.open && inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
-		b.open = false
-		return true
-	}
-
-	return b.open
+type itemStack struct {
+	class, count int
 }
 
-func (g *Game) drawInventory(screen *ebiten.Image) {
-	var text strings.Builder
-	fmt.Fprintf(&text, "INVENTORY    /    Items: %d    /    I or Esc to close\n\n", len(g.bag.items))
+// Stack only for display. Two classes with the same label need not
+// share a sprite, weight or quest condition.
+func (b *inventory) groupItems() {
+	b.stacks = b.stacks[:0]
 
-	counts := make(map[string]int)
-
-	var names []string
-
-	for _, class := range g.bag.items {
-		name := g.catalog.Entries[class].Name
-		if counts[name] == 0 {
-			names = append(names, name)
+	index := make(map[int]int)
+	for _, class := range b.items {
+		i, ok := index[class]
+		if !ok {
+			i = len(b.stacks)
+			index[class] = i
+			b.stacks = append(b.stacks, itemStack{class: class})
 		}
 
-		counts[name]++
+		b.stacks[i].count++
 	}
 
-	for _, name := range names {
-		fmt.Fprintf(&text, "%3d  %s\n", counts[name], name)
-	}
-
-	w, h := min(400, g.winW-16), 80+16*len(names)
-	x, y := (g.winW-w)/2, (g.winH-h)/2
-	vector.FillRect(screen, float32(x), float32(y), float32(w), float32(h), color.NRGBA{183, 142, 78, 255}, false)
-	vector.FillRect(screen, float32(x+2), float32(y+2), float32(w-4), float32(h-4), color.NRGBA{13, 30, 30, 255}, false)
-	ebitenutil.DebugPrintAt(screen, text.String(), x+16, y+16)
+	b.selected = max(0, min(b.selected, len(b.stacks)-1))
 }

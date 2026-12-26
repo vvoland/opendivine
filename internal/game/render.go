@@ -450,7 +450,7 @@ func (g *Game) Draw(screen *ebiten.Image) {
 		g.drawSpeech(screen)
 	} else if g.talk.Active() {
 		g.drawGreeting(screen)
-	} else if g.bag.open {
+	} else if len(g.bag.plates) != 0 {
 		g.drawInventory(screen)
 	} else {
 		g.journal.draw(screen, g.winW, g.winH)

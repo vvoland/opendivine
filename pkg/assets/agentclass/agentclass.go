@@ -48,6 +48,7 @@ const numAnimSlots = 19
 type Class struct {
 	Name      string              // null-stripped class name (e.g. "Hero")
 	DirCounts [numAnimSlots]uint8 // per-anim-slot direction count (≤ 20)
+	Startup   *HeroStats          // nil for a class-only file
 }
 
 // ReadHero parses just the class-0 entry of the AgentClasses section - the
@@ -86,6 +87,8 @@ func ReadHero(r io.Reader) (*Class, error) {
 		return nil, fmt.Errorf("agentclass: class 0 name: %w", err)
 	}
 	c.Name = stripNul(name)
+	c.Startup = heroStats(data[pos:])
+
 	return &c, nil
 }
 
