@@ -86,6 +86,9 @@ func (s *Session) Answer() Line { return s.current.line }
 
 func (s *Session) ReplyCount() int { return len(s.visible) }
 
+// Event reports a dialogue condition, including values restored from a save.
+func (s *Session) Event(id uint32) bool { return s.flags[id] }
+
 func (s *Session) Reply(i int) Line { return s.visible[i].line }
 
 // Choose advances through a player reply and its eligible NPC answer.

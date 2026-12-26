@@ -116,8 +116,7 @@ func (g *Game) Draw(screen *ebiten.Image) {
 		c := actor.actor
 		// Cull before appending: the fallback pass draws every character
 		// that was not emitted by the visible-object sort.
-		if c.X+float64(c.ClassAnchorX+1) < viewMinX || c.X-float64(c.ClassAnchorX) > viewMaxX ||
-			c.Y+float64(c.CompMaxHeight-c.ClassAnchorY) < viewMinY || c.Y-float64(c.ClassAnchorY) > viewMaxY {
+		if !actor.inView(viewMinX, viewMinY, viewMaxX, viewMaxY) {
 			continue
 		}
 
@@ -447,7 +446,9 @@ func (g *Game) Draw(screen *ebiten.Image) {
 
 	ebitenutil.DebugPrint(screen, msg.String())
 
-	if g.talk.Active() {
+	if g.cutaway != nil && g.cutaway.playing != nil {
+		g.drawSpeech(screen)
+	} else if g.talk.Active() {
 		g.drawGreeting(screen)
 	} else if g.bag.open {
 		g.drawInventory(screen)

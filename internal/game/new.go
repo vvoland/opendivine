@@ -189,14 +189,21 @@ func newGame(cfg Config, saved *saveGame) (*Game, error) {
 		return nil, err
 	}
 
-	if g.npcs, err = loadNPCs(cfg.GamedataDir); err != nil {
+	if g.npcs, err = loadNPCs(cfg.GamedataDir, &g.heroSight); err != nil {
 		log.Printf("NPCs: %v", err)
+	}
+
+	if g.locations, err = readLocations(cfg.GamedataDir); err != nil {
+		log.Printf("NPC locations: %v", err)
 	}
 
 	if g.talk.Session != nil {
 		if err := g.loadNamedRegion(0); err != nil {
 			log.Printf("greeting regions: %v", err)
 		}
+
+		g.bindScenes()
+		g.loadSpeech()
 
 		if err := g.loadJournal(cfg.GamedataDir); err != nil {
 			log.Printf("journal: %v", err)
@@ -206,6 +213,10 @@ func newGame(cfg Config, saved *saveGame) (*Game, error) {
 	}
 
 	if saved != nil {
+		if err := g.restoreScenes(saved); err != nil {
+			return nil, err
+		}
+
 		if err := g.restoreJournal(saved); err != nil {
 			return nil, err
 		}

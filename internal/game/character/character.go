@@ -33,8 +33,10 @@ type Character struct {
 	Equip    CharacterEquipment // currently-equipped items
 	Layers   []heroLayer
 
-	// StandingSprite is a single NPC frame, already composed in the image bank.
+	// StandingSprite is the current precomposed NPC frame.
 	StandingSprite *ebiten.Image
+	Frozen         bool
+	Mirrored       bool
 
 	// dirCounts: per-anim-slot direction count loaded from
 	// data.000's AgentClasses section ("Hero" class)
@@ -423,8 +425,18 @@ func (c *Character) Draw(screen *ebiten.Image, zoom float64, worldToScreen func(
 	if c.StandingSprite != nil {
 		x, y := worldToScreen(c.X-float64(c.ClassAnchorX), c.Y-float64(c.ClassAnchorY))
 		op := &ebiten.DrawImageOptions{}
+		if c.Mirrored {
+			op.GeoM.Scale(-1, 1)
+			op.GeoM.Translate(float64(c.StandingSprite.Bounds().Dx()), 0)
+		}
+
 		op.GeoM.Scale(zoom, zoom)
 		op.GeoM.Translate(x, y)
+
+		if c.Frozen {
+			op.ColorScale.Scale(0.35, 0.8, 1, 1)
+		}
+
 		screen.DrawImage(c.StandingSprite, op)
 
 		return true

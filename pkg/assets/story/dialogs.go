@@ -11,6 +11,8 @@ import (
 type DialogBindings struct {
 	Defaults        map[string]uint32 // NPC name to conversation group
 	Story           *Story
+	Scenes          []ExitScene
+	Speech          SpeechRules
 	Quests          []QuestRule
 	Carry           map[uint32][]uint32
 	TransferOnClear bool
@@ -122,6 +124,8 @@ func DefaultDialogs(data []byte) (*DialogBindings, error) {
 	}
 
 	b.TransferOnClear = s.transfersQuestItems()
+	b.Scenes = s.exitScenes()
+	b.Speech = s.speechRules(b.Scenes)
 
 	return b, nil
 }

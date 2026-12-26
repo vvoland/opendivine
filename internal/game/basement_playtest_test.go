@@ -6,6 +6,7 @@ package game
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"gotest.tools/v3/assert"
@@ -14,7 +15,7 @@ import (
 func TestPlayStartupNPCs(t *testing.T) {
 	t.Parallel()
 
-	worlds, err := loadNPCs("../../gamedata")
+	worlds, err := loadNPCs("../../gamedata", nil)
 	assert.NilError(t, err)
 
 	for region, actors := range worlds {
@@ -43,6 +44,71 @@ func TestPlayStartupNPCs(t *testing.T) {
 		assert.Equal(t, seen[name].actor.X, spawn.X)
 		assert.Equal(t, seen[name].actor.Y, spawn.Y)
 	}
+
+	// Sir Richard looks at the hero. East uses the same bank as west,
+	// reflected. Seth has a multi-frame idle; Joram has just one pose.
+	g := &Game{npcs: worlds, player: seen["Joram"].actor}
+	player := *g.player
+	g.player = &player
+	richard := seen["Sir Richard"].actor
+	player.X, player.Y = richard.X-64, richard.Y
+	g.advanceNPCs()
+	west := richard.StandingSprite
+	assert.Assert(t, !richard.Mirrored)
+	player.X += 128
+	g.advanceNPCs()
+	assert.Assert(t, richard.Mirrored && richard.StandingSprite == west)
+
+	seth, joram := seen["Seth"].actor, seen["Joram"].actor
+	first, still := seth.StandingSprite, joram.StandingSprite
+	for range objectAnimationTicksPerFrame {
+		g.advanceNPCs()
+	}
+	assert.Assert(t, seth.StandingSprite != first && joram.StandingSprite == still)
+	assert.Equal(t, joram.X, 8000.0)
+	assert.Equal(t, joram.Y, 3728.0)
+}
+
+func TestPlayNPCWalk(t *testing.T) {
+	t.Parallel()
+
+	const dir = "../../gamedata"
+
+	g, err := New(Config{GamedataDir: dir, PosX: 6100, PosY: 4896,
+		Class: "warm", Zoom: 1, Dir: -1, WalkFrame: -1, Slot: -1})
+	assert.NilError(t, err)
+	assert.NilError(t, g.startNPCFrame(44))
+	goal, err := readSpawn(dir, "stps_lanMAR")
+	assert.NilError(t, err)
+
+	for _, n := range g.npcs[0] {
+		if n.name != "Lanilor" {
+			continue
+		}
+		c := n.actor
+		startX, startY := c.X, c.Y
+		idle := c.StandingSprite
+		var walked, animated bool
+		for tick := range 120 {
+			x, y, image := c.X, c.Y, c.StandingSprite
+			g.advanceNPCs()
+			assert.Assert(t, c.X >= x-4 && c.X <= x+4 && c.Y >= y-4 && c.Y <= y+4)
+			if c.Moving {
+				animated = animated || (walked && image != c.StandingSprite)
+				walked = true
+				assert.Assert(t, c.StandingSprite != idle)
+			}
+			if tick%20 == 19 {
+				t.Logf("tick %d: (%g,%g) walking=%t", tick+1, c.X, c.Y, c.Moving)
+			}
+		}
+		assert.Assert(t, walked && animated && !c.Moving)
+		assert.Assert(t, startX != c.X && startY != c.Y)
+		assert.Equal(t, c.X, goal.X)
+		assert.Equal(t, c.Y, goal.Y)
+		return
+	}
+	t.Fatal("missing Lanilor")
 }
 
 // TestPlayBasementExit needs the installed world, not a synthetic corridor.
@@ -118,7 +184,78 @@ func TestPlayBasementExit(t *testing.T) {
 	assert.Assert(t, door.ToggleCollider && !door.Open)
 	p.click(7670, 3936)
 	assert.Assert(t, door.Open)
-	p.click(7552, 3920)
+	// The entrance is not enough: only crossing the threshold should
+	// start the cutaway. The original street click should then finish.
+	assert.Equal(t, len(g.scenes), 1)
+	scene := &g.scenes[0]
+	assert.Assert(t, !scene.done && g.cutaway == nil)
+	assert.Equal(t, scene.target.name, "Lanilor")
+	g.clickWorld(7552, 3920)
+	for range 60 {
+		p.step(0, 0)
+		if g.camX < 6100 {
+			break
+		}
+	}
+	assert.Assert(t, g.camX < 6100 && g.player.X > 7500)
+	for range 80 {
+		p.step(0, 0)
+	}
+	assert.Assert(t, scene.playing != nil)
+	assert.Equal(t, len(scene.playing.lines), 4)
+	assert.Equal(t, scene.target.actor.X, 5888.0)
+	assert.Equal(t, scene.target.actor.Y, 4944.0)
+	for range 4 {
+		scene.playing.remaining = 0
+		p.step(0, 0)
+	}
+	assert.Assert(t, g.cutaway != nil)
+	for range 175 {
+		p.step(0, 0)
+	}
+	assert.Assert(t, g.cutaway != nil)
+	for range 45 {
+		p.step(0, 0)
+	}
+	assert.Assert(t, scene.done && !g.hasDest && !scene.second)
+	x, y = g.player.CameraTarget()
+	assert.Equal(t, g.camX, x)
+	assert.Equal(t, g.camY, y)
+	path := filepath.Join(t.TempDir(), "street.json")
+	assert.NilError(t, g.save(path))
+	loaded, err := loadGame(g.cfg, path)
+	assert.NilError(t, err)
+	assert.Assert(t, loaded.scenes[0].done)
+	assert.Equal(t, loaded.scenes[0].target.actor.X, scene.target.actor.X)
+	assert.Equal(t, loaded.scenes[0].target.actor.Y, scene.target.actor.Y)
+	assert.Equal(t, loaded.sceneActor("Mardaneus").actor.X, g.sceneActor("Mardaneus").actor.X)
+	assert.Equal(t, loaded.sceneActor("Mardaneus").actor.Y, g.sceneActor("Mardaneus").actor.Y)
+	loaded.winW, loaded.winH = 8000, 6000
+	assert.Assert(t, !loaded.checkSightScene())
+	// The hero can see the healers now. A cured Mardaneus must not cast.
+	loaded.player.X, loaded.player.Y = scene.target.actor.X, scene.target.actor.Y
+	loaded.talk.SetEvent(33, true)
+	assert.Assert(t, !loaded.checkSightScene())
+	loaded.talk.SetEvent(33, false)
+	assert.Assert(t, loaded.checkSightScene())
+	s := loaded.cutaway
+	assert.Equal(t, len(s.playing.lines), 7)
+	for range 6 {
+		assert.Assert(t, !s.target.actor.Frozen)
+		s.playing.remaining = 0
+		loaded.stepMovement(0, 0, heroWalkSpeed)
+	}
+	assert.Assert(t, s.target.actor.Frozen && loaded.talk.Event(37))
+	s.playing.remaining = 0
+	loaded.stepMovement(0, 0, heroWalkSpeed)
+	assert.Assert(t, loaded.cutaway == nil && !loaded.checkSightScene())
+	assert.NilError(t, loaded.save(path))
+	resumed, err := loadGame(g.cfg, path)
+	assert.NilError(t, err)
+	assert.Assert(t, resumed.scenes[0].target.actor.Frozen && resumed.talk.Event(37))
+	assert.Assert(t, resumed.talkTo("Lanilor"))
+	assert.Assert(t, strings.Contains(resumed.talk.Answer().Text, "icy"))
+	t.Logf("after freeze: %s", resumed.talk.Answer().Text)
 
 	// A click on a distant NPC still sets a walk target. Test a nearby
 	// click separately, without claiming a walk from the street to the shop.
@@ -134,14 +271,22 @@ func TestPlayBasementExit(t *testing.T) {
 	g.talk.Close()
 	g.player.X, g.player.Y = x, y
 
-	for _, r := range g.namedRegions[0].Records {
-		if r.Name == "house_joram" {
-			assert.Assert(t, !r.Contains(g.player.X, g.player.Y))
-			return
+	assert.Assert(t, !scene.from.Contains(g.player.X, g.player.Y))
+	g.winW, g.winH = 1024, 768
+	for _, pt := range [][2]float64{{7148, 4214}, {6744, 4496}, {6340, 4772}, {5924, 4746}, {5650, 4980}, {5664, 5280}, {5472, 5392}, {5248, 5488}} {
+		g.clickWorld(pt[0], pt[1])
+		for range 160 {
+			p.step(0, 0)
+			if scene.second || !g.hasDest {
+				break
+			}
+		}
+		t.Logf("street: hero %g,%g; Lanilor %g,%g; Mardaneus %g,%g", g.player.X, g.player.Y, scene.target.actor.X, scene.target.actor.Y, g.sceneActor("Mardaneus").actor.X, g.sceneActor("Mardaneus").actor.Y)
+		if scene.second {
+			break
 		}
 	}
-
-	t.Fatal("missing house_joram boundary")
+	assert.Assert(t, scene.second && scene.playing != nil)
 }
 
 func TestPlayJournal(t *testing.T) {

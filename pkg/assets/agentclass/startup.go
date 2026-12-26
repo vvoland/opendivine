@@ -13,13 +13,23 @@ import (
 // NPC is a placed, visible agent with a standing animation in apackedi.0.
 // Name identifies the instance, not necessarily its animation class.
 type NPC struct {
-	Name               string
-	X, Y, Region, Idle int
+	Name          string
+	X, Y, Region  int
+	ID, WalkSpeed int
+	Sight         int
+	Idle, Walk    []int // north through west to south; mirror for east
+	Program       []uint16
+	PC, Loop      int
 }
 
 // ReadNPCs follows the class references in the startup Agents block.
 // Both blocks have variable-size records (re_docs/formats/savegame.md).
 func ReadNPCs(data []byte) ([]NPC, error) {
+	return ReadAgents(data, nil)
+}
+
+// ReadAgents also reports the hero's base sight in grid cells.
+func ReadAgents(data []byte, heroSight *int) ([]NPC, error) {
 	start := bytes.Index(data, []byte(agentClassesMarker))
 	if start < 4 {
 		return nil, fmt.Errorf("agentclass: missing %s", agentClassesMarker)
@@ -35,9 +45,9 @@ func ReadNPCs(data []byte) ([]NPC, error) {
 		return nil, fmt.Errorf("agentclass: invalid class count %d", count)
 	}
 
-	idle := make([]int, count)
-	for i := range idle {
-		idle[i] = r.readClass()
+	classes := make([][2][]int, count)
+	for i := range classes {
+		classes[i] = r.readClass()
 		if r.err != nil {
 			return nil, fmt.Errorf("agentclass: class %d: %w", i, r.err)
 		}
@@ -72,11 +82,15 @@ func ReadNPCs(data []byte) ([]NPC, error) {
 			return nil, fmt.Errorf("agentclass: agent %d: %w", i, r.err)
 		}
 
-		if tag == 3 || hidden || class >= uint32(len(idle)) || idle[class] < 0 {
+		if tag == 3 && npc.Name == "Hero" && heroSight != nil {
+			*heroSight = npc.Sight
+		}
+
+		if tag == 3 || hidden || class >= uint32(len(classes)) || len(classes[class][0]) == 0 {
 			continue
 		}
 
-		npc.Idle = idle[class]
+		npc.Idle, npc.Walk = classes[class][0], classes[class][1]
 		npcs = append(npcs, npc)
 	}
 
@@ -90,6 +104,43 @@ func ReadNPCs(data []byte) ([]NPC, error) {
 type startupReader struct {
 	data []byte
 	err  error
+}
+
+// ScriptFrames resolves story action names to numeric program markers.
+func ScriptFrames(data []byte) (map[string]int, error) {
+	return nameTable(data, "NpcScriptFrames")
+}
+
+func nameTable(data []byte, marker string) (map[string]int, error) {
+	start := bytes.Index(data, []byte(marker+"\x00"))
+	if start < 8 {
+		return nil, fmt.Errorf("agentclass: missing %s", marker)
+	}
+
+	r := startupReader{data: data[start-8:]}
+
+	count := r.word()
+	if r.text() != marker || count > uint32(len(r.data)/16) {
+		return nil, fmt.Errorf("agentclass: invalid %s", marker)
+	}
+
+	r.take(4 * uint64(count)) // serialized pointer array
+
+	frames := make(map[string]int)
+
+	for i := range count {
+		name := r.text()
+		id := r.word()
+		r.take(4) // global string ID
+
+		if r.err != nil || id != i {
+			return nil, fmt.Errorf("agentclass: invalid %s entry %d", marker, i)
+		}
+
+		frames[name] = int(id)
+	}
+
+	return frames, nil
 }
 
 func (r *startupReader) take(n uint64) []byte {
@@ -116,7 +167,7 @@ func (r *startupReader) text() string {
 	return stripNul(string(r.take(uint64(r.word()))))
 }
 
-func (r *startupReader) stats(small bool) {
+func (r *startupReader) stats(small bool) int {
 	size := uint64(0x118)
 	if small {
 		size = 0x88
@@ -124,13 +175,18 @@ func (r *startupReader) stats(small bool) {
 
 	if b := r.take(size); b != nil {
 		r.take(20 * uint64(binary.LittleEndian.Uint32(b[0x78:])))
+		return int(binary.LittleEndian.Uint32(b[0x20:]))
 	}
+
+	return 0
 }
 
-func (r *startupReader) readClass() int {
+func (r *startupReader) readClass() [2][]int {
+	var animations [2][]int
+
 	fixed := r.take(classRecordBytes)
 	if fixed == nil {
-		return -1
+		return animations
 	}
 
 	u32 := binary.LittleEndian.Uint32
@@ -140,21 +196,20 @@ func (r *startupReader) readClass() int {
 	r.text() // alignment
 	r.text() // animation set
 
-	idle := -1
-
 	for slot := range numAnimSlots {
 		if u32(fixed[4*slot:]) == 0 {
 			continue
 		}
 
 		ids := r.take(4 * uint64(fixed[dirCountOffset+slot]))
-		if slot == 0 && len(ids) != 0 {
-			// Use the last standing direction until facing is simulated.
-			idle = int(int32(u32(ids[len(ids)-4:])))
+		if slot < len(animations) {
+			for i := 0; i < len(ids); i += 4 {
+				animations[slot] = append(animations[slot], int(int32(u32(ids[i:]))))
+			}
 		}
 	}
 
-	return idle
+	return animations
 }
 
 func (r *startupReader) readAgent(tag uint32) (NPC, uint32, bool) {
@@ -168,9 +223,12 @@ func (r *startupReader) readAgent(tag uint32) (NPC, uint32, bool) {
 	}
 
 	field := func(off int) uint32 { return binary.LittleEndian.Uint32(body[off-4:]) }
-	r.stats(field(0x28) != 0)
+	sight := r.stats(field(0x28) != 0)
 	r.text() // alignment
 	npc := NPC{Name: r.text(), X: int(field(4)), Y: int(field(8)), Region: int(field(0x284))}
+	npc.ID = int(uint16(field(0x214)))
+	npc.Sight = sight
+	npc.WalkSpeed = int(body[0x217-4])
 
 	class := r.word()
 	if field(0x25c) != 0 {
@@ -178,7 +236,14 @@ func (r *startupReader) readAgent(tag uint32) (NPC, uint32, bool) {
 	}
 
 	if field(0x2b4) != 0 {
-		r.take(2 * uint64(uint16(field(0x2b8)))) // script tokens
+		// The saved script cursor and loop point count words, not bytes.
+		npc.PC = int(field(0x2b8) >> 16)
+		npc.Loop = int(uint16(field(0x2bc)))
+
+		program := r.take(2 * uint64(uint16(field(0x2b8))))
+		for i := 0; i < len(program); i += 2 {
+			npc.Program = append(npc.Program, binary.LittleEndian.Uint16(program[i:]))
+		}
 	}
 
 	if field(0x2b0) != 0 {

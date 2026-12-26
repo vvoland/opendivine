@@ -149,6 +149,26 @@ func (m *Mover) Update(goalX, goalY float64, active bool) (dx, dy float64) {
 	if m.remain == 0 || best != m.dir || m.Speed != m.legSpeed {
 		m.commit(best)
 	}
+
+	return m.step()
+}
+
+// Walk advances a scripted actor one tick, finishing a checked leg before
+// re-aiming. This keeps the actor on the cell lattice at decision points.
+func (m *Mover) Walk(goalX, goalY float64) (dx, dy float64) {
+	if !m.Moving() {
+		best := m.bestDir(goalX, goalY)
+		if best < 0 {
+			return 0, 0
+		}
+
+		m.commit(best)
+	}
+
+	return m.step()
+}
+
+func (m *Mover) step() (dx, dy float64) {
 	m.X += m.vx
 	m.Y += m.vy
 	m.remain--

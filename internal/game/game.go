@@ -9,9 +9,11 @@ import (
 	"grono.dev/opendivine/internal/game/character"
 	"grono.dev/opendivine/internal/game/collision"
 	"grono.dev/opendivine/internal/game/mover"
+	"grono.dev/opendivine/pkg/assets/agentclass"
 	"grono.dev/opendivine/pkg/assets/apacked"
 	"grono.dev/opendivine/pkg/assets/collide"
 	"grono.dev/opendivine/pkg/assets/cpacked"
+	"grono.dev/opendivine/pkg/assets/location"
 	"grono.dev/opendivine/pkg/assets/objects"
 	"grono.dev/opendivine/pkg/assets/region"
 )
@@ -75,6 +77,11 @@ type Game struct {
 	journal            journal
 	bag                inventory
 	npcs               map[int][]npc // placed actors by world
+	heroSight          int
+	scenes             []exitScene
+	cutaway            *exitScene
+	speeches           map[string][]agentclass.Speech
+	locations          *location.File // script operands index the story table
 }
 
 func (g *Game) Layout(outsideWidth, outsideHeight int) (int, int) {

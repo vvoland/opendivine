@@ -28,6 +28,26 @@ type saveGame struct {
 	ActiveGoals       []uint32
 	Quests            []uint32
 	Status            map[uint32]uint32
+	Scenes            []savedScene `json:",omitempty"`
+}
+
+type savedScene struct {
+	ID     uint32
+	Second bool
+	savedActor
+	Others []savedActor `json:",omitempty"`
+}
+
+type savedActor struct {
+	Name       string
+	X, Y       float64
+	PC, Facing int
+	Frozen     bool
+	Wait       int
+}
+
+func snapshotActor(n *npc) savedActor {
+	return savedActor{Name: n.name, X: n.actor.X, Y: n.actor.Y, PC: n.data.PC, Facing: n.facing, Frozen: n.actor.Frozen, Wait: n.wait}
 }
 
 func quicksavePath() (string, error) {
@@ -44,7 +64,7 @@ func (g *Game) save(path string) error {
 		return errors.New("game data unavailable")
 	}
 
-	if g.talk.Active() || g.mover.Moving() || g.hasDest {
+	if g.talk.Active() || g.mover.Moving() || g.hasDest || g.cutaway != nil {
 		return errors.New("finish moving or talking first")
 	}
 
@@ -64,6 +84,17 @@ func (g *Game) save(path string) error {
 		saved.Greetings = slices.Sorted(maps.Keys(g.talk.entries.regions))
 		if saved.Greetings == nil {
 			saved.Greetings = []string{}
+		}
+	}
+
+	for _, s := range g.scenes {
+		if s.done {
+			state := savedScene{ID: s.id, Second: s.second, savedActor: snapshotActor(s.target)}
+			for _, other := range s.others {
+				state.Others = append(state.Others, snapshotActor(other))
+			}
+
+			saved.Scenes = append(saved.Scenes, state)
 		}
 	}
 
@@ -192,6 +223,52 @@ func (g *Game) restoreWorld(s *saveGame) error {
 			}
 		}
 	}
+
+	return nil
+}
+
+func (g *Game) restoreScenes(s *saveGame) error {
+	for _, state := range s.Scenes {
+		i := slices.IndexFunc(g.scenes, func(scene exitScene) bool { return scene.id == state.ID })
+		if i < 0 || g.scenes[i].done {
+			return errors.New("invalid saved scene")
+		}
+
+		scene := &g.scenes[i]
+
+		scene.done, scene.second = true, state.Second
+		if err := g.restoreActor(scene, scene.target, state.savedActor); err != nil {
+			return err
+		}
+
+		for _, other := range state.Others {
+			actors := g.npcs[scene.target.data.Region]
+
+			idx := slices.IndexFunc(actors, func(n npc) bool { return n.name == other.Name })
+			if idx < 0 || &actors[idx] == scene.target || slices.Contains(scene.others, &actors[idx]) {
+				return errors.New("invalid scene actor")
+			}
+
+			if err := g.restoreActor(scene, &actors[idx], other); err != nil {
+				return err
+			}
+
+			scene.others = append(scene.others, &actors[idx])
+		}
+	}
+
+	return nil
+}
+
+func (g *Game) restoreActor(s *exitScene, n *npc, state savedActor) error {
+	if state.X < 0 || state.X >= worldXPx || state.Y < 0 || state.Y >= worldYPx || state.Facing < 0 || state.Facing >= 16 || state.Wait < 0 || state.Wait > 65535 || !g.validScenePC(s, n, state.PC) {
+		return errors.New("invalid saved scene actor state")
+	}
+
+	n.actor.Frozen, n.wait = state.Frozen, state.Wait
+	n.actor.X, n.actor.Y = state.X, state.Y
+	n.data.PC, n.facing = state.PC, state.Facing
+	n.setFrame()
 
 	return nil
 }

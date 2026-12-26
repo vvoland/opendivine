@@ -19,6 +19,17 @@ var regionKeys = []ebiten.Key{
 }
 
 func (g *Game) Update() error {
+	if g.cutaway != nil {
+		if line := g.cutaway.playing; line != nil && (inpututil.IsKeyJustPressed(ebiten.KeySpace) || inpututil.IsKeyJustPressed(ebiten.KeyEnter)) {
+			line.remaining = 0
+		}
+
+		g.advanceObjectAnimations()
+		g.stepMovement(0, 0, heroWalkSpeed)
+
+		return nil
+	}
+
 	if g.talk.Active() {
 		g.updateGreeting()
 		return nil
@@ -32,6 +43,7 @@ func (g *Game) Update() error {
 		return ebiten.Termination
 	}
 	g.advanceObjectAnimations()
+
 	for n, k := range regionKeys {
 		if inpututil.IsKeyJustPressed(k) && g.region != n {
 			if err := g.loadRegion(n); err != nil {
@@ -154,6 +166,13 @@ func (g *Game) clickWorld(wx, wy float64) {
 }
 
 func (g *Game) stepMovement(hx, hy, speed float64) {
+	g.advanceNPCs()
+
+	if g.cutaway != nil {
+		g.stepScene()
+		return
+	}
+
 	wasdActive := hx != 0 || hy != 0
 	if wasdActive {
 		g.hasDest = false
@@ -179,6 +198,8 @@ func (g *Game) stepMovement(hx, hy, speed float64) {
 			goalX, goalY = g.destX, g.destY
 			active = true
 		}
+
+		oldX, oldY := g.player.X, g.player.Y
 		vx, vy := g.mover.Update(goalX, goalY, active)
 		g.player.X = g.mover.X
 		g.player.Y = g.mover.Y
@@ -188,6 +209,14 @@ func (g *Game) stepMovement(hx, hy, speed float64) {
 			g.hasDest = false
 		}
 		g.camX, g.camY = g.player.CameraTarget()
+		if g.checkExitScene(oldX, oldY) {
+			return
+		}
+
+		if g.checkSightScene() {
+			return
+		}
+
 		g.checkGreeting()
 	} else {
 		// Free pan, slower at higher zoom for fine framing.
@@ -197,7 +226,10 @@ func (g *Game) stepMovement(hx, hy, speed float64) {
 }
 
 func (g *Game) updateShroud() {
-	const heroSight = 14 // until the hero has effective sight stats
+	heroSight := g.heroSight
+	if heroSight == 0 {
+		heroSight = 14 // fallback if startup data is unavailable
+	}
 
 	s := g.shrouds[g.region]
 	step := byte(1)

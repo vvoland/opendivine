@@ -26,14 +26,18 @@ func ReadSpawn(gamedataDir string) (Spawn, error) {
 	return s, nil
 }
 
-func readSpawn(gamedataDir, name string) (Spawn, error) {
+func readLocations(gamedataDir string) (*location.File, error) {
 	f, err := os.Open(gamedataDir + "/global/location.000")
 	if err != nil {
-		return Spawn{}, err
+		return nil, err
 	}
 	defer f.Close()
 
-	loc, err := location.Decode(f)
+	return location.Decode(f)
+}
+
+func readSpawn(gamedataDir, name string) (Spawn, error) {
+	loc, err := readLocations(gamedataDir)
 	if err != nil {
 		return Spawn{}, err
 	}
