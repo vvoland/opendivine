@@ -162,7 +162,21 @@ func decodeFunctions(rd *reader) ([]Function, error) {
 	functions := make([]Function, count)
 	for i := range functions {
 		function := &functions[i]
+		// The type byte follows the ID, between the two groups of four words.
 		for j := range function.Prefix {
+			if j == 4 {
+				kind, err := rd.u8()
+				if err != nil {
+					return nil, fmt.Errorf("story: function %d type: %w", i, err)
+				}
+
+				if kind < byte(FunctionEvent) || kind > byte(FunctionSysCall) {
+					return nil, fmt.Errorf("%w %d: type %d", ErrBadFunction, i, kind)
+				}
+
+				function.Type = FunctionType(kind)
+			}
+
 			value, err := rd.u32()
 			if err != nil {
 				return nil, fmt.Errorf("story: function %d prefix %d: %w", i, j, err)
@@ -170,15 +184,6 @@ func decodeFunctions(rd *reader) ([]Function, error) {
 			function.Prefix[j] = value
 		}
 		function.ID = function.Prefix[3]
-
-		kind, err := rd.u8()
-		if err != nil {
-			return nil, fmt.Errorf("story: function %d type: %w", i, err)
-		}
-		if kind < byte(FunctionEvent) || kind > byte(FunctionSysCall) {
-			return nil, fmt.Errorf("%w %d: type %d", ErrBadFunction, i, kind)
-		}
-		function.Type = FunctionType(kind)
 
 		function.Name, err = rd.string()
 		if err != nil {

@@ -47,20 +47,24 @@ func TestRealTables(t *testing.T) {
 	assert.Equal(t, tables.BytesRead, int64(682095))
 
 	distribution := map[FunctionType]int{}
-	foundObjectUsed := false
+	objectUsed := make(map[FunctionType][]uint32)
+
 	for _, function := range tables.Functions {
 		distribution[function.Type]++
 		if function.Name == "ObjectUsed" {
-			foundObjectUsed = true
-			assert.Equal(t, function.Type, FunctionEvent)
+			objectUsed[function.Type] = function.Signature.ParameterTypes
 		}
 	}
-	assert.Assert(t, foundObjectUsed)
+	// The event and the stored fact share a name but not a signature.
+	assert.DeepEqual(t, objectUsed, map[FunctionType][]uint32{
+		FunctionDatabase: {uint32(SymbolObject)},
+		FunctionEvent:    {uint32(SymbolObject), uint32(SymbolNPC)},
+	})
 	assert.Assert(t, cmp.DeepEqual(distribution, map[FunctionType]int{
-		FunctionEvent:    77,
+		FunctionEvent:    76,
 		FunctionQuery:    58,
 		FunctionCall:     187,
-		FunctionDatabase: 446,
+		FunctionDatabase: 447,
 		FunctionProc:     392,
 		FunctionSysQuery: 10,
 		FunctionSysCall:  5,
@@ -80,6 +84,7 @@ func TestDecodeTables(t *testing.T) {
 	}))
 	assert.Equal(t, len(tables.Functions), 1)
 	function := tables.Functions[0]
+	assert.Equal(t, function.Prefix, [8]uint32{11, 22, 33, 6679, 55, 66, 77, 88})
 	assert.Equal(t, function.ID, uint32(6679))
 	assert.Equal(t, function.Type, FunctionQuery)
 	assert.Equal(t, function.Name, "RealDivide")
@@ -121,9 +126,9 @@ func storyTablesFixture() []byte {
 	buf.Write(make([]byte, 8))
 
 	_ = binary.Write(&buf, binary.LittleEndian, uint32(1))
-	prefix := [8]uint32{11, 22, 33, 6679, 55, 66, 77, 88}
-	_ = binary.Write(&buf, binary.LittleEndian, prefix)
+	_ = binary.Write(&buf, binary.LittleEndian, [4]uint32{11, 22, 33, 6679})
 	buf.WriteByte(byte(FunctionQuery))
+	_ = binary.Write(&buf, binary.LittleEndian, [4]uint32{55, 66, 77, 88})
 	writeStoryString(&buf, "RealDivide")
 	_ = binary.Write(&buf, binary.LittleEndian, uint32(1))
 	buf.WriteByte(0x10)
