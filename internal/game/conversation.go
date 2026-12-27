@@ -84,6 +84,8 @@ func (g *Game) talkTo(name string) bool {
 
 	c.speaker = name
 	c.plate.scroll = 0
+	c.plate.history = nil
+	c.plate.readingHistory = false
 	c.entries.group, c.entries.speaker = group, name
 	g.hasDest = false
 	g.steering = false

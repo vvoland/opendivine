@@ -100,9 +100,10 @@ against the ladder.
 `dat\npc_thumb_idx.txt` (plaintext in [`global.cmp`](formats/cmp.md)) is the
 **name → portrait-thumbnail index** map: **278** lines of
 `<NPCName> <index>` (`Anastasia 0` … `vampBossghoul 277`), covering NPCs and
-creatures. It resolves a speaker/creature name to its thumbnail slot for the
-conversation portrait and the bestiary panel (cf. the `monologues\Scrying\`
-portraits in [`monologues.md`](monologues.md)).
+creatures.
+The monster log loads this index at `div.exe:0x480270` for the framed thumbnails in `CPacked.10`.
+Dialogue instead reads a signed 16-bit cell number at `agent+0x80` (`0x51c4d6`) and selects `CPacked.3` (`0x51c5b2`).
+For example, Joram's thumbnail is 37, but his dialogue portrait is 146.
 
 ## Status
 

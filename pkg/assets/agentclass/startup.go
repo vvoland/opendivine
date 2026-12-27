@@ -63,6 +63,7 @@ type NPC struct {
 	Name          string
 	X, Y, Region  int
 	ID, WalkSpeed int
+	Portrait      int // CPacked.3 cell
 	Sight         int
 	Idle, Walk    []int // north through west to south; mirror for east
 	Program       []uint16
@@ -273,6 +274,9 @@ func (r *startupReader) readAgent(tag uint32) (NPC, uint32, bool) {
 	stats := r.stats(field(0x28) != 0)
 	r.text() // alignment
 	npc := NPC{Name: r.text(), X: int(field(4)), Y: int(field(8)), Region: int(field(0x284))}
+
+	// The dialogue plate reads a signed word at agent+0x80 (div.exe 0x51c4d6).
+	npc.Portrait = int(int16(field(0x80)))
 
 	npc.ID = int(uint16(field(0x214)))
 	if stats != nil {

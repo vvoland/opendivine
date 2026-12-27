@@ -10,23 +10,54 @@ import (
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
+	"grono.dev/opendivine/pkg/assets/assetid"
+	"grono.dev/opendivine/pkg/assets/cpacked"
 )
 
 // DualDialog and Monologue share the frame and scroll track in dialogpl.bmg.
 type dialogPlate struct {
-	images        map[int]*ebiten.Image
-	panel         *ebiten.Image
-	white, yellow plateFont
-	scroll        int
+	images         map[int]*ebiten.Image
+	portraitBank   *cpacked.Reader
+	portraits      map[int]*ebiten.Image
+	panel          *ebiten.Image
+	white, yellow  plateFont
+	scroll         int
+	history        []string
+	readingHistory bool
+}
+
+func (g *Game) dialogPortrait(speaker string) *ebiten.Image {
+	p := &g.talk.plate
+
+	n := g.sceneActor(speaker)
+	if n == nil || p.portraitBank == nil {
+		return nil
+	}
+
+	id := n.data.Portrait
+	if portrait, ok := p.portraits[id]; ok {
+		return portrait
+	}
+
+	var portrait *ebiten.Image
+	if cell, err := p.portraitBank.DecodeCell(id); err == nil {
+		portrait = ebitenImageFromObject(cell)
+	}
+
+	p.portraits[id] = portrait
+
+	return portrait
 }
 
 func (p *dialogPlate) load(dir string) error {
-	images, err := creatorImages(dir, 8, 3, 241, 242, 243, 248, 252, 253, 254, 255, 256, 285, 286, 287, 297, 298, 299)
+	images, err := creatorImages(dir, 8, 3, 241, 242, 243, 245, 246, 247, 252, 253, 254, 255, 256, 285, 286, 287, 297, 298, 299)
 	if err != nil {
 		return err
 	}
 
 	p.images = images
+	p.portraitBank, _ = openImagelist(dir, assetid.PortraitsAndSkills)
+	p.portraits = make(map[int]*ebiten.Image)
 
 	p.panel = ebiten.NewImageWithOptions(images[3].Bounds(), nil)
 	if err := p.white.load(dir + "/fonts/dialog_white.fnt"); err != nil {
@@ -137,6 +168,16 @@ func (g *Game) dialogText() (string, []dialogRow) {
 		return p.speaker, rows
 	}
 
+	if c.plate.readingHistory {
+		for _, line := range c.plate.history {
+			add(line, 0)
+		}
+
+		add(c.speaker+": "+c.Answer().Text, 0)
+
+		return c.speaker, rows
+	}
+
 	add(c.Answer().Text, 0)
 
 	rows = append(rows, dialogRow{})
@@ -166,6 +207,7 @@ func (p *dialogPlate) replyAt(rows []dialogRow, mouse image.Point) int {
 }
 
 var dialogAction = image.Rect(17, 179, 77, 212)
+var dialogHistory = image.Rect(17, 136, 77, 169)
 var dialogUp = image.Rect(547, 16, 566, 42)
 var dialogDown = image.Rect(547, 188, 566, 214)
 
@@ -194,7 +236,19 @@ func (g *Game) updateDialog() {
 		return
 	}
 
-	if action || inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
+	leave := action || inpututil.IsKeyJustPressed(ebiten.KeyEscape)
+	if (click && mouse.In(dialogHistory)) || (leave && p.readingHistory) {
+		p.readingHistory = !p.readingHistory
+		p.scroll = 0
+
+		return
+	}
+
+	if p.readingHistory {
+		return
+	}
+
+	if leave {
 		g.talk.Close()
 		return
 	}
@@ -206,12 +260,18 @@ func (g *Game) updateDialog() {
 			if g.talk.ReplyCount() == 0 {
 				g.talk.Close()
 			} else {
-				g.talk.Choose(i)
+				g.chooseReply(i)
 			}
 
 			return
 		}
 	}
+}
+
+func (g *Game) chooseReply(i int) {
+	c := &g.talk
+	c.plate.history = append(c.plate.history, c.speaker+": "+c.Answer().Text, "You: "+c.Reply(i).Text, "")
+	c.Choose(i)
 }
 
 func (g *Game) drawDialog(screen *ebiten.Image) {
@@ -238,18 +298,25 @@ func (g *Game) drawDialog(screen *ebiten.Image) {
 		blit(dst, p.images[253], 7, 80)
 		button(254, dialogAction)
 	} else {
-		// Disabled trade and history controls until their actions are available.
 		blit(dst, p.images[252], 17, 93)
-		blit(dst, p.images[248], 17, 136)
+
+		if p.readingHistory {
+			blit(dst, p.images[246], dialogHistory.Min.X, dialogHistory.Min.Y)
+		} else {
+			button(245, dialogHistory)
+		}
+
 		button(241, dialogAction)
 	}
 
 	speaker, rows := g.dialogText()
-	if n := g.sceneActor(speaker); n != nil && n.actor.StandingSprite != nil {
-		sprite := n.actor.StandingSprite
-		w := sprite.Bounds().Dx()
-		face := sprite.Bounds().Intersect(image.Rect(w/2-28, 0, w/2+28, 56))
-		blit(dst, sprite.SubImage(face).(*ebiten.Image), 46-face.Dx()/2, 19)
+	if portrait := g.dialogPortrait(speaker); portrait != nil {
+		// Face the text and center both 57×57 and 59×59 portraits.
+		size := portrait.Bounds().Size()
+		op := &ebiten.DrawImageOptions{}
+		op.GeoM.Scale(-1, 1)
+		op.GeoM.Translate(float64(17+(59-size.X)/2+size.X), float64(17+(59-size.Y)/2))
+		dst.DrawImage(portrait, op)
 	}
 
 	p.yellow.left(dst, 95, 24, speaker)

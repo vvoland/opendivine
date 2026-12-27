@@ -35,6 +35,7 @@ type saveGame struct {
 	Greetings         []string // pending region names in older saves
 	ActiveGoals       []uint32
 	Quests            []uint32
+	LatestQuest       int `json:",omitempty"` // one-based; zero for older saves
 	Status            map[uint32]uint32
 	Scenes            []savedScene `json:",omitempty"`
 }
@@ -86,6 +87,7 @@ func (g *Game) save(path string) error {
 		Taken:         slices.Collect(maps.Keys(g.bag.taken)), Doors: slices.Collect(maps.Keys(g.changedDoors)),
 		Dialogue: g.talk.Progress(), ActiveGoals: slices.Sorted(maps.Keys(g.talk.entries.active)),
 		Quests: g.journal.entries, Status: g.journal.status,
+		LatestQuest: min(g.journal.latest+1, len(g.journal.entries)),
 	}
 	// An empty list means no remaining goals or greetings, unlike null.
 	if saved.ActiveGoals == nil {
@@ -333,6 +335,11 @@ func (g *Game) restoreJournal(s *saveGame) error {
 
 	g.journal.entries = s.Quests
 	g.journal.page = max(0, len(s.Quests)-1)
+	if s.LatestQuest > 0 && s.LatestQuest <= len(s.Quests) {
+		g.journal.page = s.LatestQuest - 1
+	}
+
+	g.journal.latest = g.journal.page
 
 	return nil
 }

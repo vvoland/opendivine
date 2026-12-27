@@ -407,6 +407,16 @@ func TestPlayBasementExit(t *testing.T) {
 	assert.Assert(t, scene.second && scene.playing != nil)
 }
 
+func TestJournalJumpRevealsHiddenCompletion(t *testing.T) {
+	t.Parallel()
+	j := journal{entries: []uint32{7, 9}, status: map[uint32]uint32{7: 3, 9: 3}, hideCompleted: true}
+	j.selectPage(0)
+	assert.Equal(t, j.page, -1)
+	j.jumpLatest()
+	assert.Assert(t, !j.hideCompleted)
+	assert.Equal(t, j.entries[j.page], uint32(7))
+}
+
 func TestPlayJournal(t *testing.T) {
 	t.Parallel()
 
@@ -416,9 +426,25 @@ func TestPlayJournal(t *testing.T) {
 	assert.NilError(t, err)
 
 	g := Game{talk: c}
+	g.npcs, err = loadNPCs(dir, nil)
+	assert.NilError(t, err)
 	assert.NilError(t, g.loadJournal(dir))
 	assert.Assert(t, g.talkTo("Joram"))
-	g.talk.Choose(1) // What is this place?
+	assert.Equal(t, g.sceneActor(g.talk.speaker).data.Portrait, 146)
+	portrait := g.dialogPortrait(g.talk.speaker)
+	assert.Assert(t, portrait != nil)
+	assert.Equal(t, portrait.Bounds().Size(), image.Pt(59, 59))
+	chosen := g.talk.Reply(1).Text
+	g.chooseReply(1) // What is this place?
+	g.talk.plate.readingHistory = true
+	_, rows := g.dialogText()
+	var log strings.Builder
+	for _, row := range rows {
+		assert.Equal(t, row.reply, 0)
+		log.WriteString(row.text + " ")
+	}
+	assert.Assert(t, strings.Contains(log.String(), chosen))
+	g.talk.plate.readingHistory = false
 	assert.Equal(t, len(g.journal.entries), 0)
 	assert.Equal(t, g.talk.Reply(1).Index, uint32(7209))
 	g.talk.Choose(1)

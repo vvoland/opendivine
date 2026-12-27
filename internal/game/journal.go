@@ -24,6 +24,8 @@ type journal struct {
 	status               map[uint32]uint32
 	entries              []uint32
 	page                 int
+	latest               int
+	hideCompleted        bool
 	open, unread         bool
 	panel, paper         *ebiten.Image
 	buttons              map[int]*ebiten.Image
@@ -63,7 +65,7 @@ func (g *Game) loadJournal(dir string) error {
 
 	j.paper = pages[2]
 
-	j.buttons, err = creatorImages(dir, 8, 352, 353, 354)
+	j.buttons, err = creatorImages(dir, 8, 352, 353, 354, 635, 636, 637, 643, 644, 645)
 	if err != nil {
 		return err
 	}
@@ -163,11 +165,52 @@ func (j *journal) record(id, status uint32) {
 
 	j.status[id] = status
 	j.page = slices.Index(j.entries, id)
+
+	j.latest = j.page
+	if j.hideCompleted && status == 3 {
+		j.selectPage(0)
+	}
+
 	j.scroll = 0
 	j.unread = true
 }
 
 var journalClose = image.Rect(559, 431, 620, 461)
+var journalFilter = image.Rect(320, 422, 367, 469)
+var journalJump = image.Rect(375, 422, 422, 469)
+
+// Keep page and latest in the unfiltered list so filtering never changes
+// quest order or the identity of the last updated quest.
+func (j *journal) selectPage(step int) {
+	start := j.page + step
+	if step == 0 {
+		start = 0
+		step = 1
+		j.page = -1
+	}
+
+	for i := start; i >= 0 && i < len(j.entries); i += step {
+		if !j.hideCompleted || j.status[j.entries[i]] != 3 {
+			j.page = i
+			j.scroll = 0
+
+			return
+		}
+	}
+}
+
+func (j *journal) jumpLatest() {
+	if len(j.entries) == 0 {
+		return
+	}
+
+	j.page = j.latest
+	if j.status[j.entries[j.page]] == 3 {
+		j.hideCompleted = false
+	}
+
+	j.scroll = 0
+}
 
 func (j *journal) update(w, h int) bool {
 	if j.panel == nil {
@@ -186,17 +229,21 @@ func (j *journal) update(w, h int) bool {
 	}
 
 	mouse := plateCursor(platePlacement(w, h, j.panel, false))
+	click := inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft)
 
 	_, wheel := ebiten.Wheel()
 	switch {
-	case inpututil.IsKeyJustPressed(ebiten.KeyEscape), inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) && mouse.In(journalClose):
+	case inpututil.IsKeyJustPressed(ebiten.KeyEscape), click && mouse.In(journalClose):
 		j.open = false
-	case inpututil.IsKeyJustPressed(ebiten.KeyLeft) && j.page > 0:
-		j.page--
-		j.scroll = 0
-	case inpututil.IsKeyJustPressed(ebiten.KeyRight) && j.page+1 < len(j.entries):
-		j.page++
-		j.scroll = 0
+	case click && mouse.In(journalFilter):
+		j.hideCompleted = !j.hideCompleted
+		j.selectPage(0)
+	case click && mouse.In(journalJump):
+		j.jumpLatest()
+	case inpututil.IsKeyJustPressed(ebiten.KeyLeft):
+		j.selectPage(-1)
+	case inpututil.IsKeyJustPressed(ebiten.KeyRight):
+		j.selectPage(1)
 	case wheel > 0, inpututil.IsKeyJustPressed(ebiten.KeyUp):
 		j.scroll = max(0, j.scroll-1)
 	case wheel < 0, inpututil.IsKeyJustPressed(ebiten.KeyDown):
@@ -224,24 +271,41 @@ func (j *journal) draw(screen *ebiten.Image, w, h int) {
 	dst.Clear()
 	blit(dst, j.paper, 0, 0)
 
-	id := 352
-	if plateCursor(m).In(journalClose) {
-		id++
-		if ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft) {
+	mouse := plateCursor(m)
+	button := func(id int, box image.Rectangle, pressed bool) {
+		if pressed || (mouse.In(box) && ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft)) {
+			id += 2
+		} else if mouse.In(box) {
 			id++
+		}
+
+		blit(dst, j.buttons[id], box.Min.X, box.Min.Y)
+	}
+	button(352, journalClose, false)
+	button(635, journalFilter, j.hideCompleted)
+	button(643, journalJump, false)
+	j.heading.center(dst, 310, 40, "JOURNAL")
+
+	page, total := 0, 0
+
+	for i, key := range j.entries {
+		if j.hideCompleted && j.status[key] == 3 {
+			continue
+		}
+
+		total++
+		if i == j.page {
+			page = total
 		}
 	}
 
-	blit(dst, j.buttons[id], journalClose.Min.X, journalClose.Min.Y)
-	j.heading.center(dst, 310, 40, "JOURNAL")
-
-	if len(j.entries) == 0 {
+	if total == 0 {
 		j.ink.center(dst, 310, 180, "No quests recorded.")
 	} else {
 		key := j.entries[j.page]
 		q := j.quests[key]
 		status := [...]string{"", "Active", "Failed", "Completed"}[j.status[key]]
-		j.ink.center(dst, 310, 76, fmt.Sprintf("%d / %d    %s", j.page+1, len(j.entries), status))
+		j.ink.center(dst, 310, 76, fmt.Sprintf("%d / %d    %s", page, total, status))
 		lines := j.ink.wrap(q.Title+"\n\n"+q.Description, 470)
 
 		const visible = 13
@@ -251,7 +315,7 @@ func (j *journal) draw(screen *ebiten.Image, w, h int) {
 			j.ink.left(dst, 76, 114+i*18, line)
 		}
 
-		if len(j.entries) > 1 {
+		if total > 1 {
 			j.ink.center(dst, 310, 368, "Left / Right to browse")
 		}
 	}
