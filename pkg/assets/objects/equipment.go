@@ -13,11 +13,15 @@ import (
 
 // Equipment describes a base item, before any generated modifiers.
 type Equipment struct {
-	Slot                string
-	Strength, Dexterity int
-	Hands               byte
-	ArmorClass          int
-	Dice, Sides, Add    int
+	Slot                      string
+	Handle                    uint16 // localized name in text.cmp group 14
+	Durability, MaxDurability int
+	WeaponType                string
+	Image                     uint16 // framed equipment art in imagelist 5
+	Strength, Dexterity       int
+	Hands                     byte
+	ArmorClass                int
+	Dice, Sides, Add          int
 }
 
 // ReadEquipment resolves catalogue indices through the item registry in global.cmp.
@@ -96,6 +100,10 @@ func (c *Catalog) ReadEquipment(r io.ReaderAt) (map[int]Equipment, error) {
 			return nil, fmt.Errorf("equipment class %d: missing handle %d", i, handle)
 		}
 
+		// The cell follows the item handle in both layouts. It belongs to
+		// the object variant, not the shared stat definition.
+		eq.Handle = handle
+		eq.Image = binary.LittleEndian.Uint16(obj.SubValues[off+2:])
 		items[i] = eq
 	}
 
@@ -112,6 +120,7 @@ func parseEquipment(text string) (map[string]Equipment, error) {
 	)
 
 	fields := map[string]any{
+		"maxshape": &eq.MaxDurability, "currentshape": &eq.Durability,
 		"slot": &eq.Slot, "minstrength": &eq.Strength, "mindexterity": &eq.Dexterity,
 		"armorclass": &eq.ArmorClass, "numdice": &eq.Dice, "dicetype": &eq.Sides, "diceadd": &eq.Add,
 	}
@@ -143,6 +152,12 @@ func parseEquipment(text string) (map[string]Equipment, error) {
 				}
 			case "onehanded":
 				eq.Hands = 1
+			case "charm":
+				kind := strings.Trim(raw, `"`)
+				switch kind {
+				case "Dagger", "Sword", "Mace", "Axe", "Bow", "Crossbow", "Spear", "Hammer", "Staff":
+					eq.WeaponType = kind
+				}
 			case "twohanded":
 				eq.Hands = 2
 			default:

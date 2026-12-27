@@ -34,9 +34,15 @@ func TestEquipmentRegistry(t *testing.T) {
 		assert.Equal(t, found, obj.HasS(SItemClass), "class %d (%s)", i, obj.Name)
 	}
 
-	assert.Equal(t, gear[279], Equipment{Slot: "Weapon", Hands: 1, Strength: 10, Dexterity: 10, Dice: 1, Sides: 9, Add: 5})
+	assert.Equal(t, gear[279], Equipment{Slot: "Weapon", Handle: 5, WeaponType: "Sword", Durability: 9, MaxDurability: 9, Image: 5, Hands: 1, Strength: 10, Dexterity: 10, Dice: 1, Sides: 9, Add: 5})
 	assert.Equal(t, gear[250].Slot, "Armor")
 	// The catalogue label is Metal Shield, but handle 114 links to Round Shield.
-	assert.Equal(t, gear[274], Equipment{Slot: "Shield", Strength: 25, ArmorClass: 100})
+	shield := gear[274]
+	assert.Equal(t, shield.Handle, uint16(114))
+	assert.Equal(t, shield.Slot, "Shield")
+	assert.Equal(t, shield.Image, uint16(46))
+	assert.Equal(t, shield.Strength, 25)
+	assert.Equal(t, shield.ArmorClass, 100)
+	assert.Equal(t, gear[6852].Image, uint16(168))
 	t.Logf("%d equipment classes", len(gear))
 }

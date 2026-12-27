@@ -178,6 +178,14 @@ func newGame(cfg Config, saved *saveGame) (*Game, error) {
 	}
 
 	g.player = player
+	// World item tooltips use the inventory fonts before any plate opens.
+	art := new(sheetArt)
+	if err := art.load(g.gameDir); err != nil {
+		log.Printf("inventory artwork: %v", err)
+	} else {
+		g.bag.art = art
+	}
+
 	if g.hud, err = loadHUD(cfg.GamedataDir); err != nil {
 		log.Printf("HUD unavailable: %v", err)
 	}

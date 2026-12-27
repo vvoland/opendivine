@@ -50,6 +50,8 @@ func (g *Game) loadRegion(n int) error {
 	}
 
 	ordinal := 0
+	index, _ := os.ReadFile(g.gameDir + "/main/startup/inv.i1")
+	slots, _ := os.ReadFile(g.gameDir + "/main/startup/inv.b1")
 
 	if err := world.Walk(worldBytes, func(cellX, cellY int, c world.Cell) {
 		hasFloor := c.FloorTileID != tileVoid
@@ -94,6 +96,12 @@ func (g *Game) loadRegion(n int) error {
 				cat = &g.catalog.Entries[catID]
 				inst.AnimationIndex = cat.AnimationIndex
 				classifyInteraction(&inst, cat)
+
+				if cat.HasS(objects.SChest) {
+					if state, ok := objects.Placement(heap, o.Handle, wx, wy, o.CatalogueID); ok {
+						inst.contents = g.catalog.Container(state, index, slots)
+					}
+				}
 
 				if inst.ToggleCollider && g.changedDoors[placement{n, ordinal}] {
 					inst.Open = !inst.Open

@@ -27,10 +27,11 @@ type sheetArt struct {
 	images                            map[int]*ebiten.Image
 	stats                             [30]image.Point
 	labels                            map[uint32]string
+	objectNames, equipmentNames       map[uint32]string
 	background                        [3]*ebiten.Image
 	tabs                              [5]int
 	icons                             map[int]*ebiten.Image
-	iconList                          *cpacked.Reader
+	equipmentList                     *cpacked.Reader
 }
 
 // Read the player form only. The remainder of inventpl.bmg describes containers.
@@ -70,6 +71,9 @@ func (a *sheetArt) load(dir string) error {
 	if err != nil {
 		return err
 	}
+
+	a.objectNames, _ = gametext.ObjectNames(text)
+	a.equipmentNames, _ = gametext.EquipmentNames(text)
 
 	positions, err := os.ReadFile(dir + "/dat/statuspl.cmp")
 	if err != nil {
@@ -119,10 +123,7 @@ func (a *sheetArt) load(dir string) error {
 	a.background = [3]*ebiten.Image{statusPlate: a.images[186], gearPlate: a.images[2], bagPlate: a.images[inventory]}
 	a.icons = make(map[int]*ebiten.Image)
 
-	a.iconList, err = openImagelist(dir, 3)
-	if err != nil {
-		return err
-	}
+	a.equipmentList, _ = openImagelist(dir, 5)
 
 	return nil
 }

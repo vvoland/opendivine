@@ -4,31 +4,57 @@ package objects
 
 import "encoding/binary"
 
-// LeverTrap returns a placed object's trap number from objects.x<n>.
+// Placement reads the live state in objects.x<n>.
 // Match the placement too: not every world entry owns a live record.
-func LeverTrap(heap []byte, handle uint32, x, y int, kind uint16) (uint32, bool) {
+func Placement(heap []byte, handle uint32, x, y int, kind uint16) (State, bool) {
 	const stride = 28
 	if handle >= uint32(len(heap)/stride) {
-		return 0, false
+		return State{}, false
 	}
 
 	r := heap[handle*stride:]
 	short := binary.LittleEndian.Uint16
 
-	flags := binary.LittleEndian.Uint32(r)
-	if flags&SLever == 0 || flags&SLocked != 0 || short(r[26:]) != kind || int(short(r[20:])) != x || int(short(r[22:])) != y {
-		return 0, false
+	if short(r[26:]) != kind || int(short(r[20:])) != x || int(short(r[22:])) != y {
+		return State{}, false
 	}
 
-	// Unlike the record header, packed values are MSB-first.
-	// Skip the enabled fields before sb_lever (formats/osi-static.md).
-	off := 4
+	return State{Flags: binary.LittleEndian.Uint32(r), values: r[4:20]}, true
+}
 
-	for bit, width := range [...]int{2, 1, 1, 2, 2, 2} {
-		if flags&(1<<bit) != 0 {
-			off += width
+type State struct {
+	Flags  uint32
+	values []byte
+}
+
+// Unlike the header, packed values are MSB-first (div.exe 0x5918b0).
+func (s State) word(flag uint32) (int, bool) {
+	widths := [...]int{2, 1, 1, 2, 2, 2, 2, 0, 2, 0, 2, 1, 2, 0, 0, 0, 2, 1, 0, 2, 2, 0, 0, 2, 0, 0, 2, 2, 0, 0, 2, 2}
+	off := 0
+
+	for bit, width := range widths {
+		mask := uint32(1) << bit
+		if s.Flags&mask == 0 {
+			continue
 		}
+
+		if mask == flag {
+			if width != 2 || off+2 > len(s.values) {
+				break
+			}
+
+			return int(binary.BigEndian.Uint16(s.values[off:])), true
+		}
+
+		off += width
 	}
 
-	return uint32(binary.BigEndian.Uint16(r[off:])), true
+	return 0, false
+}
+
+func LeverTrap(heap []byte, handle uint32, x, y int, kind uint16) (uint32, bool) {
+	s, _ := Placement(heap, handle, x, y, kind)
+	trap, ok := s.word(SLever)
+
+	return uint32(trap), ok && s.Flags&SLocked == 0
 }

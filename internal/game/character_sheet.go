@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"image"
 	"image/color"
-	"log"
 	"math"
 	"slices"
 	"strconv"
@@ -125,14 +124,11 @@ func (g *Game) togglePlate(p plate) {
 func (g *Game) openOrClosePlate(id plate) {
 	b := &g.bag
 	if b.art == nil {
-		art := new(sheetArt)
-		if err := art.load(g.gameDir); err != nil {
-			log.Printf("inventory artwork: %v", err)
-			return
-		}
+		return
+	}
 
-		b.art = art
-		b.panel = ebiten.NewImage(art.background[bagPlate].Bounds().Dx(), 368)
+	if b.panel == nil {
+		b.panel = ebiten.NewImage(b.art.background[bagPlate].Bounds().Dx(), 368)
 	}
 
 	g.togglePlate(id)
@@ -258,7 +254,7 @@ func (g *Game) drawInventory(screen *ebiten.Image) {
 		case gearPlate:
 			for i, slot := range equipSlots {
 				if idx, ok := b.worn[slot]; ok && (!dragging || b.drag.slot != slot) {
-					g.drawItem(wornBoxes[i], b.items[idx])
+					g.drawItem(wornBoxes[i], g.equipmentIcon(b.items[idx]))
 
 					if cursor.In(wornBoxes[i]) {
 						inspect = itemStack{class: b.items[idx], count: 1}
@@ -281,7 +277,7 @@ func (g *Game) drawInventory(screen *ebiten.Image) {
 	}
 
 	if dragging {
-		if im := g.itemIcon(b.drag.class); im != nil {
+		if im := g.bagIcon(b.drag.class); im != nil {
 			_, _, scale := g.platePosition(bagPlate)
 			pos := b.drag.offset.Sub(im.Bounds().Size().Div(2))
 			op := &ebiten.DrawImageOptions{}
@@ -292,11 +288,12 @@ func (g *Game) drawInventory(screen *ebiten.Image) {
 			screen.DrawImage(im, op)
 		}
 	} else if inspect.count > 0 {
-		g.drawItemInfo(screen, anchor, inspect)
+		g.drawItemInfo(screen, anchor, inspect, b.wornSlot(inspect.class) != "")
 	} else if b.keyboard && len(b.visible) > 0 && slices.Contains(b.plates, bagPlate) {
 		x, y, k := g.platePosition(bagPlate)
 		pos := b.itemBox(b.selected).Min
-		g.drawItemInfo(screen, image.Pt(int(x+float64(pos.X)*k), int(y+float64(pos.Y)*k)), b.visible[b.selected])
+		stack := b.visible[b.selected]
+		g.drawItemInfo(screen, image.Pt(int(x+float64(pos.X)*k), int(y+float64(pos.Y)*k)), stack, b.wornSlot(stack.class) != "")
 	}
 }
 
@@ -347,7 +344,7 @@ func (g *Game) drawBag(cursor image.Point) itemStack {
 			vector.StrokeRect(p, float32(box.Min.X), float32(box.Min.Y), 48, 44, 1, color.NRGBA{208, 173, 104, 220}, false)
 		}
 
-		g.drawItem(box, stack.class)
+		g.drawItem(box, g.bagIcon(stack.class))
 
 		if b.wornSlot(stack.class) != "" {
 			vector.FillRect(p, float32(box.Min.X), float32(box.Max.Y-15), 48, 15, color.NRGBA{0, 0, 0, 190}, false)
@@ -362,32 +359,40 @@ func (g *Game) drawBag(cursor image.Point) itemStack {
 	return inspect
 }
 
-func (g *Game) itemIcon(class int) *ebiten.Image {
+// The bag uses loose world sprites, not the HUD's framed floating icons.
+func (g *Game) bagIcon(class int) *ebiten.Image {
+	if spr := g.objectSprite(class); spr != nil {
+		return spr.img
+	}
+
+	return nil
+}
+
+func (g *Game) equipmentIcon(class int) *ebiten.Image {
 	a := g.bag.art
 
-	im, cached := a.icons[class]
-	if !cached {
-		obj := g.catalog.Entries[class]
-		if obj.FloatingListIndex == 3 {
-			if cell, err := a.iconList.DecodeCell(int(obj.FloatingImageIndex)); err == nil {
-				im = ebitenImageFromObject(cell)
-			}
-		}
-
-		if im == nil {
-			if spr := g.objectSprite(class); spr != nil {
-				im = spr.img
-			}
-		}
-
-		a.icons[class] = im
+	eq, ok := g.bag.gear[class]
+	if !ok || a.equipmentList == nil {
+		return g.bagIcon(class)
 	}
+
+	id := int(eq.Image)
+	if im, cached := a.icons[id]; cached {
+		return im
+	}
+
+	cell, err := a.equipmentList.DecodeCell(id)
+	if err != nil {
+		return g.bagIcon(class)
+	}
+
+	im := ebitenImageFromObject(cell)
+	a.icons[id] = im
 
 	return im
 }
 
-func (g *Game) drawItem(box image.Rectangle, class int) {
-	im := g.itemIcon(class)
+func (g *Game) drawItem(box image.Rectangle, im *ebiten.Image) {
 	if im == nil {
 		return
 	}
@@ -481,13 +486,13 @@ func (g *Game) drawStatus() {
 	}
 }
 
-func (g *Game) drawItemInfo(dst *ebiten.Image, cursor image.Point, stack itemStack) {
+func (g *Game) drawItemInfo(dst *ebiten.Image, cursor image.Point, stack itemStack, worn bool) {
 	b := &g.bag
 	a := b.art
 	obj := g.catalog.Entries[stack.class]
 
 	title := obj.Name
-	if slot := b.wornSlot(stack.class); slot != "" {
+	if worn {
 		title += "  (worn)"
 	}
 

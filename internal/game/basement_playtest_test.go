@@ -130,6 +130,37 @@ func TestPlayNPCWalk(t *testing.T) {
 	t.Fatal("missing Lanilor")
 }
 
+func TestPlayBasementTooltips(t *testing.T) {
+	t.Parallel()
+	const dir = "../../gamedata"
+	spawn, err := ReadSpawn(dir)
+	assert.NilError(t, err)
+	g, err := New(Config{GamedataDir: dir, Region: spawn.Region, PosX: spawn.X, PosY: spawn.Y,
+		Class: "warm", Zoom: 1, Dir: -1, WalkFrame: -1, Slot: -1})
+	assert.NilError(t, err)
+
+	// text.cmp groups 10 and 14, with the startup inventories in inv.i1.
+	want := map[image.Point][]string{
+		{9859, 58172}:  {"Ladder"},
+		{10483, 58390}: {"Minor healing", "Weight 1"},
+		{9545, 58415}:  {"Barrel", "Contains nothing", "Weight 500"},
+		{9564, 58444}:  {"Barrel", "Contains nothing", "Weight 500"},
+		{9476, 58446}:  {"Broken barrel", "Contains nothing", "Weight 300"},
+		{9951, 58562}:  {"Chest", "Contains 1 item", "Weight 400"},
+		{10329, 58432}: {"Sandals", "Durability 6/6", "Weight 3", "Armor : 20", "5 percent chance of absorbing damage"},
+		{9583, 58508}:  {"Knife", "Durability 8/8", "Weight 20", "Damage : 4-12", "Recuperation time 5", "Type: Dagger"},
+	}
+	for i := range g.insts {
+		in := &g.insts[i]
+		pos := image.Pt(in.X, in.Y)
+		if lines, ok := want[pos]; ok && in.Interactive {
+			assert.DeepEqual(t, g.objectTip(in), lines)
+			delete(want, pos)
+		}
+	}
+	assert.Equal(t, len(want), 0, "missing objects: %v", want)
+}
+
 func TestPlayBedsidePotion(t *testing.T) {
 	t.Parallel()
 
@@ -151,6 +182,8 @@ func TestPlayBedsidePotion(t *testing.T) {
 	obj := g.catalog.Entries[in.ObjID]
 	assert.Equal(t, obj.Name, "Minor Health")
 	assert.Assert(t, g.interactionDistance(in) > useReach)
+	g.Layout(1024, 768)
+	assert.Equal(t, g.worldTargetAt(762, 329), i)
 	g.clickWorld(x, y)
 	p.step(0, 0)
 	assert.Equal(t, len(g.bag.items), 0)
@@ -164,6 +197,7 @@ func TestPlayBedsidePotion(t *testing.T) {
 	p.click(x, y)
 	assert.DeepEqual(t, g.bag.items, []int{in.ObjID})
 	assert.Assert(t, in.taken)
+	assert.Check(t, g.worldTargetAt(512+int(x-g.camX), 384+int(y-g.camY)) != i)
 	assert.Assert(t, g.interactionDistance(in) <= useReach)
 }
 
@@ -445,6 +479,14 @@ func TestPlayEquipment(t *testing.T) {
 	assert.Equal(t, g.catalog.Entries[giant].Name, "Giant Sword")
 	assert.Equal(t, g.catalog.Entries[sword].Name, "Short Sword")
 	assert.Equal(t, g.catalog.Entries[shield].Name, "Metal Shield")
+
+	g.openOrClosePlate(bagPlate)
+	assert.Assert(t, g.bag.art != nil)
+	const sandals = 6852
+	assert.Equal(t, g.equipmentIcon(sandals).Bounds().Size(), image.Pt(58, 66))
+	assert.Equal(t, g.bagIcon(sword).Bounds().Size(), image.Pt(45, 11))
+	assert.Equal(t, g.equipmentIcon(sword).Bounds().Size(), image.Pt(58, 175))
+
 	g.bag.groupItems()
 	g.showTab(2)
 	drag := g.bag.pickItem(bagPlate, image.Pt(96, 83))

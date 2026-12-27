@@ -38,6 +38,50 @@ func (g *Game) hoverObjectAt(wx, wy float64) int {
 	return g.objectAtWorld(wx, wy, false)
 }
 
+func (g *Game) worldTargetAt(mx, my int) int {
+	if !g.showObjects || g.cutaway != nil || g.talk.Active() || g.journal.open || len(g.bag.plates) != 0 {
+		return -1
+	}
+
+	if g.hud != nil {
+		_, _, _, pt := g.hudPosition(mx, my)
+		if pt.In(g.hud.back.Bounds()) {
+			return -1
+		}
+	}
+
+	wx, wy := g.screenToWorld(mx, my)
+	if s := g.visibleShroud(); s != nil && s.opaqueAt(wx, wy) {
+		return -1
+	}
+
+	return g.objectAtWorld(wx, wy, true)
+}
+
+func (g *Game) drawObjectTip(dst *ebiten.Image, cursor image.Point, lines []string) {
+	if len(lines) == 0 {
+		return
+	}
+
+	a := g.bag.art
+
+	w := a.normal.width(lines[0])
+	for _, line := range lines[1:] {
+		w = max(w, a.small.width(line))
+	}
+
+	w += 12
+	h := 20 + 13*(len(lines)-1)
+	x := max(0, min(cursor.X+20, g.winW-w))
+	y := max(0, min(cursor.Y-h, g.winH-h))
+	vector.FillRect(dst, float32(x), float32(y), float32(w), float32(h), color.NRGBA{0, 0, 0, 185}, false)
+	a.normal.center(dst, x+w/2, y+2, lines[0])
+
+	for i, line := range lines[1:] {
+		a.small.center(dst, x+w/2, y+17+i*13, line)
+	}
+}
+
 func (g *Game) Draw(screen *ebiten.Image) {
 	// Visible world rectangle in native pixels.
 	halfW := float64(g.winW) / 2.0 / g.zoom
@@ -123,6 +167,8 @@ func (g *Game) Draw(screen *ebiten.Image) {
 		chars = append(chars, charDraw{c: c})
 	}
 
+	mx, my := ebiten.CursorPosition()
+	target := g.worldTargetAt(mx, my)
 	objDrawn := 0
 
 	// drawInst emits a single objectInst (only if the sprite decoded), shared
@@ -145,6 +191,7 @@ func (g *Game) Draw(screen *ebiten.Image) {
 		op := &ebiten.DrawImageOptions{}
 		op.GeoM.Scale(g.zoom, g.zoom)
 		op.GeoM.Translate(sx, sy)
+
 		if in.Open {
 			// Placeholder for the engine's open-frame swap: fade an opened
 			// door/chest so its state is visible until the open animation
@@ -319,6 +366,7 @@ func (g *Game) Draw(screen *ebiten.Image) {
 				}
 				return
 			}
+
 			drawInst(g.insts[v.inst])
 		}
 		for k := range visible {
@@ -413,9 +461,7 @@ func (g *Game) Draw(screen *ebiten.Image) {
 
 		// Hover info: world (X,Y), cell (CX,CY), and the topmost object instance
 		// whose rendered sprite contains the cursor.
-		mx, my := ebiten.CursorPosition()
-		hoverWX := (float64(mx)-float64(g.winW)/2.0)/g.zoom + g.camX
-		hoverWY := (float64(my)-float64(g.winH)/2.0)/g.zoom + g.camY
+		hoverWX, hoverWY := g.screenToWorld(mx, my)
 		hoverCX := int(hoverWX) / cellPx
 		hoverCY := int(hoverWY) / cellPx
 		fmt.Fprintf(msg, "\nhover  world (%.0f, %.0f)  cell (%d, %d)",
@@ -465,6 +511,10 @@ func (g *Game) Draw(screen *ebiten.Image) {
 		g.drawInventory(screen)
 	} else {
 		g.journal.draw(screen, g.winW, g.winH)
+
+		if target >= 0 && g.bag.art != nil {
+			g.drawObjectTip(screen, image.Pt(mx, my), g.objectTip(&g.insts[target]))
+		}
 	}
 
 	if g.noticeTicks > 0 {

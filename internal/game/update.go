@@ -278,6 +278,11 @@ func (g *Game) updateShroud() {
 	s.reveal(cx, cy, heroSight, step)
 }
 
+func (g *Game) screenToWorld(mx, my int) (float64, float64) {
+	return (float64(mx)-float64(g.winW)/2)/g.zoom + g.camX,
+		(float64(my)-float64(g.winH)/2)/g.zoom + g.camY
+}
+
 // mouseMove steers while the button is down and reports whether to run.
 // Releasing leaves a fixed click-to-walk destination.
 func (g *Game) mouseMove(mx, my, heldTicks int) bool {
@@ -286,8 +291,7 @@ func (g *Game) mouseMove(mx, my, heldTicks int) bool {
 		return false
 	}
 
-	wx := (float64(mx)-float64(g.winW)/2)/g.zoom + g.camX
-	wy := (float64(my)-float64(g.winH)/2)/g.zoom + g.camY
+	wx, wy := g.screenToWorld(mx, my)
 
 	if heldTicks == 1 {
 		g.clickWorld(wx, wy)

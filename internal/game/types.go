@@ -8,6 +8,7 @@ import (
 	"github.com/hajimehoshi/ebiten/v2"
 
 	"grono.dev/opendivine/internal/game/collision"
+	"grono.dev/opendivine/pkg/assets/objects"
 )
 
 const (
@@ -58,6 +59,7 @@ type objectInst struct {
 	ToggleCollider bool
 	Open           bool
 	Locked         bool
+	contents       *objects.Contents
 	ColliderIdx    int
 	landing        *image.Point // same-map teleport bound to this placement, not the sprite
 }

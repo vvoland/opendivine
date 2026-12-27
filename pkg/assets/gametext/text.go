@@ -5,7 +5,6 @@ package gametext
 
 import (
 	"encoding/binary"
-	"errors"
 	"fmt"
 	"io"
 )
@@ -14,8 +13,18 @@ import (
 // Only the primary text is displayed; consume the description to reach the next ID.
 // Nonempty strings end in a NUL outside the byte count; empty ones omit it.
 func UI(data []byte) (map[uint32]string, error) {
-	const interfaceGroup = 10000
+	return groupText(data, 10000)
+}
 
+func ObjectNames(data []byte) (map[uint32]string, error) {
+	return groupText(data, 10)
+}
+
+func EquipmentNames(data []byte) (map[uint32]string, error) {
+	return groupText(data, 14)
+}
+
+func groupText(data []byte, target uint32) (map[uint32]string, error) {
 	if len(data) < 4 {
 		return nil, io.ErrUnexpectedEOF
 	}
@@ -61,7 +70,7 @@ func UI(data []byte) (map[uint32]string, error) {
 					return nil, fmt.Errorf("unterminated text in group %d entry %d", group, id)
 				}
 
-				if group == interfaceGroup && part == 0 {
+				if group == target && part == 0 {
 					labels[id] = string(data[:n])
 				}
 
@@ -69,10 +78,10 @@ func UI(data []byte) (map[uint32]string, error) {
 			}
 		}
 
-		if group == interfaceGroup {
+		if group == target {
 			return labels, nil
 		}
 	}
 
-	return nil, errors.New("missing interface text group")
+	return nil, fmt.Errorf("missing text group %d", target)
 }

@@ -114,4 +114,9 @@ func TestShroudHover(t *testing.T) {
 
 	assert.Equal(t, g.hoverObjectAt(32, 32), 0)
 	assert.Equal(t, g.hoverObjectAt(0, 32), -1)
+	g.zoom, g.showObjects, g.insts[0].Interactive = 1, true, true
+	assert.Equal(t, g.worldTargetAt(0, 32), -1)
+	assert.Equal(t, g.worldTargetAt(32, 32), 0)
+	g.journal.open = true
+	assert.Equal(t, g.worldTargetAt(32, 32), -1)
 }

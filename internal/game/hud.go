@@ -176,12 +176,11 @@ func loadHUD(dir string) (*hud, error) {
 	return h, nil
 }
 
-func (g *Game) hudPosition() (x, y, k float64, cursor image.Point) {
+func (g *Game) hudPosition(mx, my int) (x, y, k float64, cursor image.Point) {
 	size := g.hud.back.Bounds().Size()
 	k = min(1, float64(g.winW)/float64(size.X), float64(g.winH)/float64(size.Y))
 	x = math.Floor((float64(g.winW) - float64(size.X)*k) / 2)
 	y = math.Floor(float64(g.winH) - float64(size.Y)*k)
-	mx, my := ebiten.CursorPosition()
 
 	return x, y, k, image.Pt(int(math.Floor((float64(mx)-x)/k)), int(math.Floor((float64(my)-y)/k)))
 }
@@ -197,7 +196,7 @@ func (g *Game) updateHUD() bool {
 		return false
 	}
 
-	_, _, _, pt := g.hudPosition()
+	_, _, _, pt := g.hudPosition(ebiten.CursorPosition())
 	if !pt.In(h.back.Bounds()) {
 		return false
 	}
@@ -244,7 +243,7 @@ func levelXP(level int) int64 {
 func (g *Game) drawHUD(dst *ebiten.Image) {
 	h := g.hud
 
-	x, y, k, pt := g.hudPosition()
+	x, y, k, pt := g.hudPosition(ebiten.CursorPosition())
 	if _, p := g.plateUnderCursor(); p.X >= 0 {
 		pt = image.Pt(-1, -1)
 	}
