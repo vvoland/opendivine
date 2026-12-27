@@ -148,13 +148,19 @@ func (g *Game) Update() error {
 		return nil
 	}
 
+	if g.controls.pressed(runKey) {
+		g.alwaysRun = !g.alwaysRun
+	}
+
 	speed := heroWalkSpeed
 
 	shift := ebiten.IsKeyPressed(ebiten.KeyShift)
-	if !g.cameraFollow && shift {
+	if g.cameraFollow {
+		if shift || g.alwaysRun || (hx == 0 && hy == 0 && running) {
+			speed *= 2
+		}
+	} else if shift {
 		speed *= 4
-	} else if shift || (g.cameraFollow && hx == 0 && hy == 0 && running) {
-		speed *= 2
 	}
 
 	g.stepMovement(hx, hy, speed)
@@ -206,6 +212,10 @@ func (g *Game) stepMovement(hx, hy, speed float64) {
 		// choose a goal, advance one leg-frame, then sync the sprite to the
 		// mover. The mover owns a discrete occupancy cell advanced one cell
 		// per leg, so there is no free-slide / floor()-of-position jitter.
+		if s := g.player.Startup; s != nil && s.MaxStamina > 0 && g.staminaSpent >= s.MaxStamina*staminaUnit {
+			speed = heroWalkSpeed
+		}
+
 		g.mover.Speed = speed
 		var goalX, goalY float64
 		active := false
@@ -233,6 +243,7 @@ func (g *Game) stepMovement(hx, hy, speed float64) {
 		g.player.X = g.mover.X
 		g.player.Y = g.mover.Y
 		g.player.Step(vx, vy, speed > heroWalkSpeed)
+		g.updateStamina(speed > heroWalkSpeed)
 		// Click target reached or fully walled: stop retrying it.
 		if g.hasDest && !wasdActive && vx == 0 && vy == 0 && !g.mover.Moving() {
 			g.hasDest = false
@@ -253,6 +264,29 @@ func (g *Game) stepMovement(hx, hy, speed float64) {
 		g.camX = clamp(g.camX+hx*speed/g.zoom, 0, worldXPx)
 		g.camY = clamp(g.camY+hy*speed/g.zoom, 0, worldYPx)
 	}
+}
+
+const staminaUnit = 300
+
+// Base rates from div.exe 0x441c3f, 0x442047 and 0x42af30. Below a
+// quarter of maximum, the hero must stop moving to recover stamina.
+func (g *Game) updateStamina(running bool) {
+	s := g.player.Startup
+	if s == nil || s.MaxStamina <= 0 {
+		return
+	}
+
+	capacity := s.MaxStamina * staminaUnit
+	switch {
+	case !g.player.Moving:
+		g.staminaSpent = max(0, g.staminaSpent-10)
+	case running:
+		g.staminaSpent = min(capacity, g.staminaSpent+5)
+	case s.Stamina >= s.MaxStamina/4:
+		g.staminaSpent = max(0, g.staminaSpent-5)
+	}
+
+	s.Stamina = (capacity - g.staminaSpent) / staminaUnit
 }
 
 func (g *Game) updateShroud() {

@@ -32,6 +32,7 @@ type hud struct {
 	back, panel *ebiten.Image
 	buttons     [12]hudButton
 	bars        [4]*ebiten.Image
+	barLabels   [4]string
 	positions   [4]image.Point
 	font        plateFont
 	paused      bool
@@ -159,6 +160,8 @@ func loadHUD(dir string) (*hud, error) {
 		}
 	}
 	// Energy bar fills are not part of the button declarations.
+	h.barLabels = [4]string{labels[656], labels[657], labels[658], labels[660]}
+
 	for i, id := range []int{137, 138, 182, 184} {
 		var ok bool
 
@@ -240,6 +243,20 @@ func levelXP(level int) int64 {
 	return 1000 * (l*l - 1) * l / 3
 }
 
+func (g *Game) hudValues() [4][2]int64 {
+	s := g.player.Startup
+	base := levelXP(s.Level)
+	// 0x42b106: the HUD uses the full pool, not the rounded CStats value.
+	capacity := s.MaxStamina * staminaUnit
+
+	return [4][2]int64{
+		{int64(s.HP), int64(s.MaxHP)},
+		{int64(s.Mana), int64(s.MaxMana)},
+		{int64(s.Experience) - base, levelXP(s.Level+1) - base},
+		{int64(capacity - g.staminaSpent), int64(capacity)},
+	}
+}
+
 func (g *Game) drawHUD(dst *ebiten.Image) {
 	h := g.hud
 
@@ -271,21 +288,13 @@ func (g *Game) drawHUD(dst *ebiten.Image) {
 		h.panel.SubImage(b.area).(*ebiten.Image).DrawImage(im, op)
 	}
 
-	if s := g.player.Startup; s != nil {
-		base := levelXP(s.Level)
-
-		values := [4][2]int64{
-			{int64(s.HP), int64(s.MaxHP)},
-			{int64(s.Mana), int64(s.MaxMana)},
-			{int64(s.Experience) - base, levelXP(s.Level+1) - base},
-			{int64(s.Stamina), int64(s.MaxStamina)},
-		}
-		for i, v := range values {
+	if g.player.Startup != nil {
+		for i, v := range g.hudValues() {
 			bar, p := h.bars[i], h.positions[i]
 
 			r := bar.Bounds()
 			if pt.In(r.Add(p)) {
-				tip = fmt.Sprintf("%d / %d", v[0], v[1])
+				tip = fmt.Sprintf("%s %d/%d", h.barLabels[i], v[0], v[1])
 			}
 
 			if v[0] <= 0 || v[1] <= 0 {

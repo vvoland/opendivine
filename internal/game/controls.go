@@ -19,6 +19,7 @@ const (
 	pauseKey     = -14
 	equipmentKey = -22
 	journalKey   = -24
+	runKey       = -30
 	quickLoadKey = -31
 	quickSaveKey = -32
 )
@@ -35,7 +36,7 @@ func loadControls(dir string) controls {
 	if err != nil {
 		// Use shipped bindings only when the file is unavailable. A missing
 		// or disabled action in the player's file stays unbound.
-		return controls{statusKey: {key: ebiten.KeyT}, inventoryKey: {key: ebiten.KeyI}, equipmentKey: {key: ebiten.KeyB}, pauseKey: {key: ebiten.KeySpace}, journalKey: {key: ebiten.KeyQ}, quickLoadKey: {key: ebiten.KeyL, ctrl: true}, quickSaveKey: {key: ebiten.KeyS, ctrl: true}}
+		return controls{statusKey: {key: ebiten.KeyT}, inventoryKey: {key: ebiten.KeyI}, equipmentKey: {key: ebiten.KeyB}, pauseKey: {key: ebiten.KeySpace}, journalKey: {key: ebiten.KeyQ}, runKey: {key: ebiten.KeyR}, quickLoadKey: {key: ebiten.KeyL, ctrl: true}, quickSaveKey: {key: ebiten.KeyS, ctrl: true}}
 	}
 
 	return parseControls(string(data))

@@ -60,6 +60,8 @@ type Game struct {
 	pickupRoute  *pickupRoute
 	steering     bool // left button held from a ground press, not an interaction
 	cameraFollow bool // true: camera locks to player; false: free pan
+	alwaysRun    bool
+	staminaSpent int // HUD points spent, not whole Constitution points
 
 	shrouds        map[int]*shroud
 	shroudRenderer *shroudRenderer

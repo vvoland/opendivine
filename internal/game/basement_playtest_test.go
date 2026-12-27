@@ -226,6 +226,7 @@ func TestPlayBasementExit(t *testing.T) {
 	assert.Equal(t, stats.Mana, 30)
 	assert.Equal(t, stats.Strength, 15)
 	assert.Equal(t, stats.Level, 1)
+	assert.Equal(t, g.hudValues()[3], [2]int64{3000, 3000})
 
 	// Walk around the end of the stone wall, then up to the ladder.
 	p.click(10080, 58512)
@@ -446,6 +447,11 @@ func TestPlayCreatedHero(t *testing.T) {
 	cfg := Config{GamedataDir: "../../gamedata", Class: "wizm", HeroName: "Mira", Portrait: 1057, Difficulty: 2, PosX: 7160, PosY: 5820, Zoom: 1, Dir: -1, WalkFrame: -1, Slot: -1}
 	g, err := New(cfg)
 	assert.NilError(t, err)
+	assert.Equal(t, g.hudValues()[3], [2]int64{3000, 3000})
+	g.player.Moving = true
+	g.updateStamina(true)
+	g.player.Moving = false
+	assert.Equal(t, g.hudValues()[3], [2]int64{2995, 3000})
 	path := filepath.Join(t.TempDir(), "quicksave.json")
 	assert.NilError(t, g.save(path))
 	// F6 may be pressed from another character, not just after F5.
@@ -456,6 +462,7 @@ func TestPlayCreatedHero(t *testing.T) {
 	assert.Equal(t, loaded.cfg.Class, "wizm")
 	assert.Equal(t, loaded.cfg.Portrait, 1057)
 	assert.Equal(t, loaded.cfg.Difficulty, 2)
+	assert.Equal(t, loaded.hudValues()[3], [2]int64{2995, 3000})
 	s := loaded.player.Startup
 	assert.Equal(t, s.Name, "Mira")
 	assert.Equal(t, s.HP, 40)

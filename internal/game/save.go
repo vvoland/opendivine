@@ -24,6 +24,8 @@ type saveGame struct {
 	Portrait          int    `json:",omitempty"`
 	Difficulty        int
 	Region, Direction int
+	AlwaysRun         bool `json:",omitempty"`
+	StaminaSpent      int  `json:",omitempty"`
 	X, Y              float64
 	Items             []int
 	ItemPositions     map[int]image.Point `json:",omitempty"`
@@ -76,6 +78,7 @@ func (g *Game) save(path string) error {
 
 	saved := saveGame{
 		Version: 1, Class: g.cfg.Class, Region: g.region, Direction: g.player.Dir,
+		AlwaysRun: g.alwaysRun, StaminaSpent: g.staminaSpent,
 		HeroName: g.cfg.HeroName, Portrait: g.cfg.Portrait,
 		Difficulty: g.cfg.Difficulty,
 		X:          g.player.X, Y: g.player.Y, Items: g.bag.items, Worn: g.bag.worn,
@@ -193,6 +196,18 @@ func (g *Game) restoreWorld(s *saveGame) error {
 	}
 
 	g.player.Dir = s.Direction
+
+	g.alwaysRun = s.AlwaysRun
+	if s.StaminaSpent != 0 {
+		stats := g.player.Startup
+		if stats == nil || s.StaminaSpent < 0 || s.StaminaSpent > stats.MaxStamina*staminaUnit {
+			return errors.New("invalid saved stamina")
+		}
+
+		g.staminaSpent = s.StaminaSpent
+		stats.Stamina = (stats.MaxStamina*staminaUnit - g.staminaSpent) / staminaUnit
+	}
+
 	g.bag.taken = make(map[placement]bool)
 
 	g.changedDoors = make(map[placement]bool)

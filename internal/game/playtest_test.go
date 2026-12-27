@@ -12,6 +12,7 @@ import (
 	"grono.dev/opendivine/internal/game/character"
 	"grono.dev/opendivine/internal/game/collision"
 	"grono.dev/opendivine/internal/game/mover"
+	"grono.dev/opendivine/pkg/assets/agentclass"
 	"grono.dev/opendivine/pkg/assets/objects"
 )
 
@@ -136,6 +137,23 @@ func newCorridor(t *testing.T) *playtest {
 	t.Cleanup(p.logFailure)
 
 	return p
+}
+
+func TestPlayExhaustion(t *testing.T) {
+	t.Parallel()
+	g := newCorridor(t).game
+	g.player.Startup = &agentclass.HeroStats{MaxStamina: 10}
+	g.staminaSpent = 10*staminaUnit - 5
+	step := func() float64 {
+		x := g.player.X
+		g.stepMovement(1, 0, 2*heroWalkSpeed)
+		return g.player.X - x
+	}
+	assert.Equal(t, step(), 2*heroWalkSpeed)
+	assert.Equal(t, step(), heroWalkSpeed)
+	assert.Equal(t, step(), heroWalkSpeed)
+	g.stepMovement(0, 0, heroWalkSpeed)
+	assert.Equal(t, step(), 2*heroWalkSpeed)
 }
 
 func TestPlayDoorTraversal(t *testing.T) {

@@ -10,7 +10,8 @@
 //	WASD / arrow keys  pan / move
 //	Left click         walk to clicked point
 //	Mouse wheel        zoom in/out
-//	Shift              run
+//	R                  toggle always run
+//	Shift              hold to run
 //	F6                 toggle fog of war
 //	F7 / F8            toggle floor / object render
 //	F9                 toggle camera follow

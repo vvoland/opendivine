@@ -178,6 +178,11 @@ func newGame(cfg Config, saved *saveGame) (*Game, error) {
 	}
 
 	g.player = player
+	if s := player.Startup; s != nil {
+		// The startup template has zero current stamina. Start full like the
+		// creator; restoreWorld applies any saved expenditure afterward.
+		s.Stamina = s.MaxStamina
+	}
 	// World item tooltips use the inventory fonts before any plate opens.
 	art := new(sheetArt)
 	if err := art.load(g.gameDir); err != nil {
