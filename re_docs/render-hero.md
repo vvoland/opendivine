@@ -132,19 +132,17 @@ All five-layer composition is **working** for unequipped warrior /
 survivor / wizard (m and f).  The composer (FUN_00439b70 port) is
 in `internal/game/character/character_compose.go`; it produces .key group names
 per anim slot + equipment.  Layer placement uses the corrected IDC
-field layout (see below).  Walk animation cycles through engine
-direction blocks correctly via the N-direction formula
-`engineDir = (3·N/4 − d·N/8 + N) mod N` (see the direction-mapping
-section; the old 8-dir-only `(our_Dir + 2) % 8` note was its N=8
-special case and is superseded).
+field layout (see below).
+`0x43b2e5` copies each class action's low flags byte (`+0x88 + 4*slot`) to the playback descriptor at `+0x18`.
+`0x448a02` increments the counter and calls `0x4486d0`, where 20-direction actions bypass the smooth-mode gate.
+Flags 1 and 2 require a multiple of two or four respectively, 4 freezes playback and `0x10` reverses at the ends.
+The shipped hero has `0x11` for unarmed idle, `0x10` for armed idle and zero for both walk and run, so a 24-frame movement cycle takes 24 eligible ticks.
 
 Open items:
 - Equipped paths (layer C = weapon, layer D = helmet, layer E = shield — corrected from "C helmet / E weapon" via the slot-map proof in [clothing.md](clothing.md)) — `AttachPairs`
   semantics still TBD; need to confirm which slot anchors what.
 - NPC spawning — the pipeline is the same, the placeholder
   `g.npcs` slice in main.go just isn't filled yet.
-- Walk-cycle pacing (`AnimTick >= 6` in Step is arbitrary; the
-  engine likely ties advancement to movement distance).
 
 ## Corrected .idc field layout
 
@@ -180,31 +178,22 @@ composite through the shared sprite path; `FUN_0042c8e0` never
 defaults the `.key` `Center` field and no shipped `.key` carries a
 `Center` line, so `CenterX = CenterY = 0`.
 
-Decoding the real legs (layer A, group `MBA0`, all six classes) and
-measuring the opaque content gives the standing point directly:
+OpenDivine estimates the standing point from all 20 facings of the unequipped idle legs (`MBA0`).
+For each frame, measure the horizontal midpoint of the opaque pixels in the bottom 15 rows and the mean bottom edge of the two halves of the leg sprite.
+Add the IDC origin and average across frames, rounding once per class.
+The walk frames (`MAA0`) confirm the same horizontal centres.
 
-| class | MaxWidth/2 | leg-centre X | `pair[0].X` | foot row Y | `pair[0].Y` |
-|-------|-----------:|-------------:|------------:|-----------:|------------:|
-| surm  | 117 | 112 | 90 | 152 | 158 |
-| surf  | 116 | 107 | 88 | 144 | 146 |
-| warm  | 118 | 113 | 90 | 152 | 154 |
-| warf  | 116 | 108 | 84 | 144 | 150 |
-| wizm  | 117 | 113 | 94 | 193 | 192 |
-| wizf  | 116 | 108 | 82 | 177 | 184 |
+| class | MaxWidth/2 | CX | CY | `pair[0].Y` |
+|-------|-----------:|---:|---:|------------:|
+| surm  | 117 | 113 | 152 | 158 |
+| surf  | 116 | 108 | 144 | 146 |
+| warm  | 118 | 114 | 152 | 154 |
+| warf  | 116 | 108 | 144 | 150 |
+| wizm  | 117 | 113 | 192 | 192 |
+| wizf  | 116 | 108 | 177 | 184 |
 
-So:
-- `CX = MaxWidth/2` (frame centre, within ~5–9px of the measured leg
-  centre for every class).  `pair[0].X` (82–94) sits ~20–30px left of
-  the legs and is **not** the blit X anchor.
-- `CY` = the per-class foot line, which matches `pair[0].Y` to within a
-  few px for every class.  This is the one part of the `FUN_0050bb10`
-  pair that does feed the world anchor.
-
-The OpenDivine viewer uses `CX = MaxWidth/2` and `CY = pair[0].Y`
-(`heroFootY` in `internal/game/character`).
-
-This single fix eliminated the gap-between-kilt-and-legs that all
-prior iterations had been trying to compensate for empirically.
+`heroFeet` in `internal/game/character` keeps this anchor fixed across all poses and equipment.
+Using half the frame width and `pair[0].Y` placed the hero 4–8 pixels left and up to 7 pixels above the intended position.
 
 ## .idc trailing 12 int16s — auxiliary attach points
 
@@ -227,11 +216,11 @@ group, **counter-clockwise from north**.  `N` is per anim slot
 Our internal `Character.Dir` runs **clockwise from east** with
 8 steps: `0=E, 1=SE, 2=S, 3=SW, 4=W, 5=NW, 6=N, 7=NE`.
 
-Translation (works for any `N` divisible by 8 at the cardinals;
-diagonals round to the nearest engine index):
+Movement retains the fractional part of the heading in octant units until the final rounding step, including when returning to idle.
+Saves and the debug direction override still use the nearest whole octant.
 
 ```go
-engine_dir = (3*N/4 − our_Dir * N/8 + N) mod N
+engine_dir = (floor((6 - heading) * N/8 + 0.5) + N) mod N
 ```
 
 Verified by forced-`Dir` screenshots of the warrior + wizf female

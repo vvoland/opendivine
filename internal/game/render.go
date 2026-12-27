@@ -197,7 +197,8 @@ func (g *Game) Draw(screen *ebiten.Image) {
 			}
 			tlX := c.X - float64(c.ClassAnchorX)
 			tlY := c.Y - float64(c.ClassAnchorY)
-			brX := tlX + float64(c.ClassAnchorX*2)
+			brX := tlX + float64(c.CompMaxWidth)
+
 			brY := tlY + float64(c.CompMaxHeight)
 			if brX < viewMinX || tlX > viewMaxX || brY < viewMinY || tlY > viewMaxY {
 				continue

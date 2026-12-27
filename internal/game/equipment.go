@@ -122,6 +122,6 @@ func (g *Game) refreshAppearance() {
 
 	g.player.Equip = eq
 	if !g.player.Moving && !g.player.PinAnim && g.player.ForceSlot < 0 {
-		g.player.Step(0, 0)
+		g.player.Step(0, 0, false)
 	}
 }

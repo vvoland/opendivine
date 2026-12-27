@@ -48,6 +48,7 @@ const numAnimSlots = 19
 type Class struct {
 	Name      string              // null-stripped class name (e.g. "Hero")
 	DirCounts [numAnimSlots]uint8 // per-anim-slot direction count (≤ 20)
+	Playback  [numAnimSlots]byte  // low byte of each action's playback flags
 	Startup   *HeroStats          // nil for a class-only file
 }
 
@@ -80,6 +81,11 @@ func ReadHero(r io.Reader) (*Class, error) {
 	}
 	var c Class
 	copy(c.DirCounts[:], data[pos+dirCountOffset:pos+dirCountOffset+numAnimSlots])
+	// The hero composer (0x43b2e5) copies only the low byte of each word.
+	for i := range c.Playback {
+		c.Playback[i] = data[pos+0x88+4*i]
+	}
+
 	pos += classRecordBytes
 	// Class name is the first trailing string after the record.
 	name, _, err := readLPString(data, pos)

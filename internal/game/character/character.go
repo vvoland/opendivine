@@ -5,6 +5,7 @@ package character
 import (
 	"bytes"
 	"fmt"
+	"image"
 	"log"
 	"math"
 	"os"
@@ -33,6 +34,9 @@ type Character struct {
 	Equip    CharacterEquipment // currently-equipped items
 	Layers   []heroLayer
 
+	// Keep sub-octant movement for rendering without changing save or debug directions.
+	dirFraction float64
+
 	// StandingSprite is the current precomposed NPC frame.
 	StandingSprite *ebiten.Image
 	Frozen         bool
@@ -43,6 +47,7 @@ type Character struct {
 	// Indexed by AnimSlot (0..18); 0 = slot disabled.
 	// See pkg/assets/agentclass.
 	dirCounts [19]uint8
+	playback  [19]byte
 
 	// PinAnim: when true, Step() does not advance/reset AnimSlot,
 	// AnimIdx, or AnimTick, used by the -walk and -dir debug
@@ -53,14 +58,11 @@ type Character struct {
 	// Step advance AnimIdx so the cycle plays.
 	ForceSlot int
 
-	// ClassAnchorX, ClassAnchorY: the composite-frame point that maps to
-	// the character's world (X, Y) standing position.  X is the frame
-	// centre (MaxWidth/2); Y is the per-class foot line (see heroFootY).
+	// The composite-frame point that maps to the world standing position.
 	ClassAnchorX, ClassAnchorY int
 
-	// CompMaxHeight: per-class .key "Max size" height, full vertical
-	// extent of the composite-frame bbox.
-	CompMaxHeight int
+	// The composite bounds can be asymmetric around the standing point.
+	CompMaxWidth, CompMaxHeight int
 }
 
 // CameraTarget centers scripted cutaways on the NPC's sprite.
@@ -69,16 +71,60 @@ func (c *Character) CameraTarget() (float64, float64) {
 	return c.X, c.Y - bias
 }
 
-// heroFootY is the per-class foot line: the composite-frame Y that the
-// character's world Y maps onto.  Verified against the decoded legs; see
-// re_docs/render-hero.md.
-var heroFootY = map[string]int{
-	"surm": 158,
-	"surf": 146,
-	"warm": 154,
-	"warf": 150,
-	"wizm": 192,
-	"wizf": 184,
+// Measure the sole midpoint across idle legs once, not on every stepping
+// foot. The shipped keys have no Center line (re_docs/render-hero.md).
+func (l *heroLayer) standingPoint() (image.Point, bool) {
+	i, ok := l.byName["MBA0"]
+	if !ok {
+		return image.Point{}, false
+	}
+
+	group := l.key.Groups[i]
+
+	var x, y, count int
+
+	for frame := group.Start; frame < group.End && frame < len(l.idc); frame++ {
+		rec := l.idc[frame]
+
+		im, err := l.bic.Frame(rec, frame)
+		if err != nil {
+			continue
+		}
+
+		w, h := im.Bounds().Dx(), im.Bounds().Dy()
+		left, right := w, 0
+
+		var sole [2]int
+
+		for row := max(0, h-15); row < h; row++ {
+			for col := range w {
+				if im.NRGBAAt(col, row).A == 0 {
+					continue
+				}
+
+				left, right = min(left, col), max(right, col+1)
+				if col < w/2 {
+					sole[0] = row + 1
+				} else {
+					sole[1] = row + 1
+				}
+			}
+		}
+
+		if right == 0 {
+			continue
+		}
+
+		x += 2*int(rec.XMin) + left + right
+		y += 2*int(rec.YMin) + sole[0] + sole[1]
+		count++
+	}
+
+	if count == 0 {
+		return image.Point{}, false
+	}
+
+	return image.Pt((x+count)/(2*count), (y+count)/(2*count)), true
 }
 
 // heroLayer is one body/equipment layer in a character's composite stack.
@@ -112,19 +158,16 @@ func Load(gameDir, class string, variants ...string) (*Character, error) {
 	if dataF, err := os.Open(gameDir + "/main/startup/data.000"); err == nil {
 		if hero, err := agentclass.ReadHero(dataF); err == nil {
 			c.dirCounts = hero.DirCounts
+			c.playback = hero.Playback
 			c.Startup = hero.Startup
 		}
 		dataF.Close()
 	}
-	// World (X, Y) is the standing point: horizontally the frame centre,
-	// vertically the per-class foot line.
-	c.ClassAnchorX = k.MaxWidth / 2
-	if y, ok := heroFootY[strings.ToLower(class)]; ok {
-		c.ClassAnchorY = y
-	} else {
-		c.ClassAnchorY = k.MaxHeight
-	}
-	c.CompMaxHeight = k.MaxHeight
+
+	c.CompMaxWidth, c.CompMaxHeight = k.MaxWidth, k.MaxHeight
+
+	c.ClassAnchorX, c.ClassAnchorY = k.MaxWidth/2, k.MaxHeight
+
 	for _, variant := range variants {
 		v := strings.ToLower(variant)
 		filt := &heroes.Key{
@@ -172,76 +215,81 @@ func Load(gameDir, class string, variants ...string) (*Character, error) {
 		for gi, gr := range c.Layers[li].key.Groups {
 			c.Layers[li].byName[strings.ToUpper(gr.Name)] = gi
 		}
+
+		if feet, ok := c.Layers[li].standingPoint(); ok {
+			c.ClassAnchorX, c.ClassAnchorY = feet.X, feet.Y
+		}
 	}
 	return c, nil
 }
 
-// Step advances the walk-cycle tick.
+// Step advances the idle, walk or run animation.
 // Call once per Update with the movement delta (zero when idle).
 // Updates Dir/Moving/Anim* state.
 //
 // When ForceSlot >= 0, AnimSlot is held to that value (debug) the tick still
 // advances so the animation cycles.
-func (c *Character) Step(dx, dy float64) {
+func (c *Character) Step(dx, dy float64, running bool) {
 	moving := dx != 0 || dy != 0
 	if c.PinAnim {
 		c.Moving = moving
 		return
 	}
-	advance := func() {
-		c.AnimTick++
-		if c.AnimTick >= 6 {
-			c.AnimTick = 0
-			c.AnimIdx++
-		}
+
+	if moving {
+		heading := math.Atan2(dy, dx) / (math.Pi / 4)
+		octant := math.Round(heading)
+		c.Dir = (int(octant) + 8) % 8
+		c.dirFraction = heading - octant
 	}
-	if c.ForceSlot >= 0 {
-		// Debug: hold AnimSlot, but keep cycling.  Reset on entry.
-		if c.AnimSlot != c.ForceSlot {
-			c.AnimTick = 0
-			c.AnimIdx = 0
-			c.AnimSlot = c.ForceSlot
-		} else {
-			advance()
-		}
-		// Update Dir if moving so debug walking faces correctly.
-		if moving {
-			ang := math.Atan2(dy, dx)
-			oct := int(math.Round(ang/(math.Pi/4))) + 8
-			c.Dir = oct % 8
-		}
-		c.Moving = moving
+
+	c.Moving = moving
+	slot := 0
+
+	switch {
+	case c.ForceSlot >= 0:
+		slot = c.ForceSlot
+	case moving && running:
+		slot = 12
+	case moving:
+		slot = 1
+	case c.Equip.Weapon != 0:
+		slot = 6
+	}
+
+	if c.AnimSlot != slot {
+		c.AnimSlot = slot
+		c.AnimTick, c.AnimIdx = 0, 0
+
 		return
 	}
-	if moving {
-		ang := math.Atan2(dy, dx)
-		oct := int(math.Round(ang/(math.Pi/4))) + 8
-		c.Dir = oct % 8
-		advance()
-		c.AnimSlot = 1 // walk (cVar4='A')
-	} else {
-		// Idle slot depends on weapon: 0 ('B') unarmed,
-		// 6 ('H' or weapon[0]) when wielding a weapon.
-		//
-		// The per-direction frame block (8 frames for B, varies per action) is
-		// a real breathing animation, let it cycle while standing still.
-		//
-		// Reset AnimIdx only on transition into idle from another slot; the
-		// per-slot dirCount from data.000 (20 dirs / 18° bands for the hero
-		// classes) keeps the cycle within one direction band.
-		idleSlot := 0
-		if c.Equip.Weapon != 0 {
-			idleSlot = 6
-		}
-		if c.AnimSlot != idleSlot {
-			c.AnimTick = 0
-			c.AnimIdx = 0
-			c.AnimSlot = idleSlot
-		} else {
-			advance()
-		}
+
+	// 0x4486d0: 20-direction sequences bypass the smooth-mode gate.
+	flags := c.playbackFlags()
+	if flags&4 != 0 {
+		return
 	}
-	c.Moving = moving
+
+	period := 1
+	if flags&2 != 0 {
+		period = 4
+	} else if flags&1 != 0 {
+		period = 2
+	}
+
+	c.AnimTick++
+	if c.AnimTick >= period {
+		c.AnimTick = 0
+		c.AnimIdx++
+	}
+}
+
+func (c *Character) playbackFlags() byte {
+	if c.AnimSlot < 0 || c.AnimSlot >= len(c.playback) {
+		return 0
+	}
+
+	return c.playback[c.AnimSlot]
 }
 
 // layerFrame picks the IDC frame id for the given layer index given the
@@ -304,18 +352,13 @@ func (c *Character) layerFrame(li int) int {
 		dirCount = int(c.dirCounts[c.AnimSlot])
 	}
 	framesPerDir := max((grp.End-grp.Start)/dirCount, 1)
-	// our_Dir (CW from E) → engine_dir (CCW from N) for any N:
-	//   cardinals at 3N/4, N/2, N/4, 0 (E/S/W/N)
-	//   each our_Dir step = N/8 engine steps; multiply before
-	//   dividing so the 1/8 fraction works for non-multiples of 8
-	d := c.Dir % 8
-	if d < 0 {
-		d += 8
-	}
-	engineDir := (3*dirCount/4 - d*dirCount/8 + dirCount) % dirCount
-	// Idle slots (0 = unarmed B, 6 = armed H) ping-pong through the
-	// per-direction block, hard-reset reads as "cut off".
-	frameInDir := pingPongOrLoop(c.AnimIdx, framesPerDir, c.AnimSlot == 0 || c.AnimSlot == 6)
+	// Clockwise from east to counter-clockwise from north. Round only
+	// after mapping the full heading to the animation's direction count.
+	heading := float64(c.Dir) + c.dirFraction
+	fromNorth := (6 - heading) * float64(dirCount) / 8
+	engineDir := (int(math.Floor(fromNorth+0.5)) + dirCount) % dirCount
+	frameInDir := pingPongOrLoop(c.AnimIdx, framesPerDir, c.playbackFlags()&0x10 != 0)
+
 	return grp.Start + engineDir*framesPerDir + frameInDir
 }
 
@@ -384,35 +427,8 @@ func (c *Character) layerSprite(layer, frame int) (*ebiten.Image, heroes.IDCReco
 	return img, rec
 }
 
-// Draw renders all of the character's layers at its current world
-// position, applying mirroring per the iso direction map.
-//
-// Composition algorithm (engine-faithful, per FUN_0050ac30 +
-// per-class constants from FUN_0050bb10):
-//
-// - Layer A is the anchor; its hotspot lands at (ClassAnchorX, ClassAnchorY)
-// within the per-class composite frame.
-// - Layers B/C/D/E each have per-frame attach pairs in their .idc record's tail
-// (12 int16s = 6 (x,y) pairs). The pair each variant owns gives the position in
-// composite-frame coordinates where THAT layer's hotspot lands.
-// - World mapping: layer L's hotspot in world = (X, Y) + (layerAttach −
-// classAnchor).
-//
-// Variant-to-pair-slot ownership (verified by examining surm/warm .idc data,
-// variant A has all -1; B always populates pairs 0/1/2; C populates 4/5; D
-// populates 3; E populates none, uses one of B's hand pairs):
-//
-//	A - none (uses class anchor)
-//	B - pair 0
-//	C - pair 4 (head-mount of helmet)
-//	D - pair 3 (face/neck)
-//	E - pair 1 (one of B's hand attach points)
-//
-// Layers come in (A, B, C, D, E) order and are drawn back-to-front.
-//
-// worldToScreen converts world pixels to ebiten screen pixels for
-// the active camera + zoom.
-// Returns true if anything was drawn.
+// Draw aligns every layer to the same standing point in world coordinates.
+// It returns true if anything was drawn.
 func (c *Character) Draw(screen *ebiten.Image, zoom float64, worldToScreen func(wx, wy float64) (float64, float64)) bool {
 	if c.StandingSprite != nil {
 		x, y := worldToScreen(c.X-float64(c.ClassAnchorX), c.Y-float64(c.ClassAnchorY))

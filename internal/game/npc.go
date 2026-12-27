@@ -96,7 +96,7 @@ func (n *npc) inView(minX, minY, maxX, maxY float64) bool {
 	c := n.actor
 	left, top := c.X-float64(c.ClassAnchorX), c.Y-float64(c.ClassAnchorY)
 
-	return left <= maxX && top <= maxY && left+float64(c.StandingSprite.Bounds().Dx()) >= minX && top+float64(c.CompMaxHeight) >= minY
+	return left <= maxX && top <= maxY && left+float64(c.CompMaxWidth) >= minX && top+float64(c.CompMaxHeight) >= minY
 }
 
 func (n *npc) setFrame() {
@@ -144,7 +144,8 @@ func (n *npc) setFrame() {
 		c.ClassAnchorX = w - c.ClassAnchorX
 	}
 
-	c.ClassAnchorY, c.CompMaxHeight = h-3, h
+	c.ClassAnchorY = h - 3
+	c.CompMaxWidth, c.CompMaxHeight = w, h
 }
 
 func (n *npc) face(x, y float64) {
