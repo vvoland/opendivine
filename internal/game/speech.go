@@ -3,16 +3,10 @@
 package game
 
 import (
-	"image/color"
 	"log"
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
-
-	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/ebitenutil"
-	"github.com/hajimehoshi/ebiten/v2/vector"
 
 	"grono.dev/opendivine/internal/game/mover"
 	"grono.dev/opendivine/pkg/assets/agentclass"
@@ -124,6 +118,8 @@ func (g *Game) beginSpeech(s *exitScene, name string) bool {
 }
 
 func (g *Game) showLine(s *exitScene) {
+	g.talk.plate.scroll = 0
+
 	line := s.playing.lines[0]
 	for _, n := range g.npcs[g.region] {
 		if n.data.ID == line.Owner {
@@ -183,16 +179,4 @@ func (g *Game) stepSpeech(s *exitScene) {
 	}
 
 	g.finishScene(s)
-}
-
-func (g *Game) drawSpeech(screen *ebiten.Image) {
-	p := g.cutaway.playing
-	w := min(630, g.winW-32)
-	text, rows := wrapDialogue(p.lines[0].Text, max(10, (w-32)/6))
-	x, h := (g.winW-w)/2, 52+16*rows
-	y := g.winH - h - 24
-	vector.FillRect(screen, float32(x), float32(y), float32(w), float32(h), color.NRGBA{R: 15, G: 31, B: 30, A: 248}, false)
-	vector.FillRect(screen, float32(x), float32(y), float32(w), 2, color.NRGBA{R: 239, G: 194, B: 126, A: 255}, false)
-	ebitenutil.DebugPrintAt(screen, strings.ToUpper(p.speaker)+"    /    Space to continue", x+16, y+10)
-	ebitenutil.DebugPrintAt(screen, text, x+16, y+33)
 }

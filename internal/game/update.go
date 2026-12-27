@@ -24,8 +24,8 @@ func (g *Game) Update() error {
 	}
 
 	if g.cutaway != nil {
-		if line := g.cutaway.playing; line != nil && (inpututil.IsKeyJustPressed(ebiten.KeySpace) || inpututil.IsKeyJustPressed(ebiten.KeyEnter)) {
-			line.remaining = 0
+		if g.cutaway.playing != nil {
+			g.updateDialog()
 		}
 
 		g.advanceObjectAnimations()
@@ -35,7 +35,7 @@ func (g *Game) Update() error {
 	}
 
 	if g.talk.Active() {
-		g.updateGreeting()
+		g.updateDialog()
 		return nil
 	}
 
@@ -44,11 +44,11 @@ func (g *Game) Update() error {
 		return nil
 	}
 
-	if g.hud != nil && g.updateHUD() {
+	if !g.journal.open && g.hud != nil && g.updateHUD() {
 		return nil
 	}
 
-	if (!g.journal.open && g.updateInventory()) || g.journal.update() {
+	if (!g.journal.open && g.updateInventory()) || g.journal.update(g.winW, g.winH) {
 		return nil
 	}
 

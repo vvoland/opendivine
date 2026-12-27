@@ -216,6 +216,10 @@ func (g *Game) updateHUD() bool {
 			g.journal.open = false
 			g.openOrClosePlate([...]plate{gearPlate, bagPlate, statusPlate}[i])
 		case "Diary":
+			if g.journal.panel == nil {
+				return true
+			}
+
 			g.bag.plates = nil
 			g.journal.open = !g.journal.open
 			g.journal.unread = false

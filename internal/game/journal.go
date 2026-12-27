@@ -4,16 +4,14 @@ package game
 
 import (
 	"fmt"
-	"image/color"
+	"image"
 	"log"
 	"os"
 	"path/filepath"
 	"slices"
 
 	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/ebitenutil"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
-	"github.com/hajimehoshi/ebiten/v2/vector"
 
 	"grono.dev/opendivine/internal/game/osiris"
 	"grono.dev/opendivine/pkg/assets/soundcmp"
@@ -21,12 +19,16 @@ import (
 )
 
 type journal struct {
-	keys         controls
-	quests       map[uint32]story.Quest
-	status       map[uint32]uint32
-	entries      []uint32
-	page         int
-	open, unread bool
+	keys                 controls
+	quests               map[uint32]story.Quest
+	status               map[uint32]uint32
+	entries              []uint32
+	page                 int
+	open, unread         bool
+	panel, paper         *ebiten.Image
+	buttons              map[int]*ebiten.Image
+	heading, ink, notice plateFont
+	scroll               int
 }
 
 func (g *Game) loadJournal(dir string) error {
@@ -52,6 +54,27 @@ func (g *Game) loadJournal(dir string) error {
 	}
 
 	g.journal = journal{keys: g.controls, quests: quests, status: make(map[uint32]uint32)}
+	j := &g.journal
+	// DiaryMainPlate640 in diary.bmg uses the parchment in list 12.
+	pages, err := creatorImages(dir, 12, 2)
+	if err != nil {
+		return err
+	}
+
+	j.paper = pages[2]
+
+	j.buttons, err = creatorImages(dir, 8, 352, 353, 354)
+	if err != nil {
+		return err
+	}
+
+	for font, name := range map[*plateFont]string{&j.heading: "diary_head_640", &j.ink: "fontblack2", &j.notice: "fontgo2"} {
+		if err := font.load(dir + "/fonts/" + name + ".fnt"); err != nil {
+			return err
+		}
+	}
+
+	j.panel = ebiten.NewImageWithOptions(j.paper.Bounds(), nil)
 
 	return g.bindQuestEvents()
 }
@@ -140,10 +163,17 @@ func (j *journal) record(id, status uint32) {
 
 	j.status[id] = status
 	j.page = slices.Index(j.entries, id)
+	j.scroll = 0
 	j.unread = true
 }
 
-func (j *journal) update() bool {
+var journalClose = image.Rect(559, 431, 620, 461)
+
+func (j *journal) update(w, h int) bool {
+	if j.panel == nil {
+		return false
+	}
+
 	if j.keys.pressed(journalKey) {
 		j.open = !j.open
 		j.unread = false
@@ -155,42 +185,76 @@ func (j *journal) update() bool {
 		return false
 	}
 
+	mouse := plateCursor(platePlacement(w, h, j.panel, false))
+
+	_, wheel := ebiten.Wheel()
 	switch {
-	case inpututil.IsKeyJustPressed(ebiten.KeyEscape):
+	case inpututil.IsKeyJustPressed(ebiten.KeyEscape), inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) && mouse.In(journalClose):
 		j.open = false
 	case inpututil.IsKeyJustPressed(ebiten.KeyLeft) && j.page > 0:
 		j.page--
+		j.scroll = 0
 	case inpututil.IsKeyJustPressed(ebiten.KeyRight) && j.page+1 < len(j.entries):
 		j.page++
+		j.scroll = 0
+	case wheel > 0, inpututil.IsKeyJustPressed(ebiten.KeyUp):
+		j.scroll = max(0, j.scroll-1)
+	case wheel < 0, inpututil.IsKeyJustPressed(ebiten.KeyDown):
+		j.scroll++
 	}
 
 	return true
 }
 
-func (j *journal) draw(screen *ebiten.Image, width, height int) {
+func (j *journal) draw(screen *ebiten.Image, w, h int) {
+	if j.panel == nil {
+		return
+	}
+
 	if !j.open {
 		if j.unread {
-			ebitenutil.DebugPrintAt(screen, "Journal updated", 16, height-32)
+			j.notice.left(screen, 16, h-32, "Journal updated")
 		}
 
 		return
 	}
 
-	w := min(600, width-16)
-	x, y := (width-w)/2, max(8, height/2-120)
-	body := "No quests recorded."
+	m := platePlacement(w, h, j.panel, false)
+	dst := j.panel
+	dst.Clear()
+	blit(dst, j.paper, 0, 0)
 
-	if len(j.entries) > 0 {
-		id := j.entries[j.page]
-		q := j.quests[id]
-		status := [...]string{"", "Active", "Failed", "Completed"}[j.status[id]]
-		title, _ := wrapDialogue(q.Title, (w-32)/6)
-		text, _ := wrapDialogue(q.Description, (w-32)/6)
-		body = fmt.Sprintf("%d / %d    %s\n\n%s\n\n%s", j.page+1, len(j.entries), status, title, text)
+	id := 352
+	if plateCursor(m).In(journalClose) {
+		id++
+		if ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft) {
+			id++
+		}
 	}
 
-	vector.FillRect(screen, float32(x), float32(y), float32(w), 240, color.NRGBA{183, 142, 78, 255}, false)
-	vector.FillRect(screen, float32(x+2), float32(y+2), float32(w-4), 236, color.NRGBA{13, 30, 30, 255}, false)
-	ebitenutil.DebugPrintAt(screen, "JOURNAL    /    Left, Right to browse    /    Esc to close", x+16, y+16)
-	ebitenutil.DebugPrintAt(screen, body, x+16, y+48)
+	blit(dst, j.buttons[id], journalClose.Min.X, journalClose.Min.Y)
+	j.heading.center(dst, 310, 40, "JOURNAL")
+
+	if len(j.entries) == 0 {
+		j.ink.center(dst, 310, 180, "No quests recorded.")
+	} else {
+		key := j.entries[j.page]
+		q := j.quests[key]
+		status := [...]string{"", "Active", "Failed", "Completed"}[j.status[key]]
+		j.ink.center(dst, 310, 76, fmt.Sprintf("%d / %d    %s", j.page+1, len(j.entries), status))
+		lines := j.ink.wrap(q.Title+"\n\n"+q.Description, 470)
+
+		const visible = 13
+
+		j.scroll = max(0, min(j.scroll, len(lines)-visible))
+		for i, line := range lines[j.scroll:min(len(lines), j.scroll+visible)] {
+			j.ink.left(dst, 76, 114+i*18, line)
+		}
+
+		if len(j.entries) > 1 {
+			j.ink.center(dst, 310, 368, "Left / Right to browse")
+		}
+	}
+
+	screen.DrawImage(dst, &ebiten.DrawImageOptions{GeoM: m})
 }

@@ -454,14 +454,13 @@ func (g *Game) Draw(screen *ebiten.Image) {
 		ebitenutil.DebugPrint(screen, msg.String())
 	}
 
-	if g.hud != nil {
+	dialogOpen := (g.cutaway != nil && g.cutaway.playing != nil) || g.talk.Active()
+	if g.hud != nil && !dialogOpen && !g.journal.open {
 		g.drawHUD(screen)
 	}
 
-	if g.cutaway != nil && g.cutaway.playing != nil {
-		g.drawSpeech(screen)
-	} else if g.talk.Active() {
-		g.drawGreeting(screen)
+	if dialogOpen {
+		g.drawDialog(screen)
 	} else if len(g.bag.plates) != 0 {
 		g.drawInventory(screen)
 	} else {
