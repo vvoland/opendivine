@@ -3,7 +3,6 @@
 package game
 
 import (
-	"log"
 	"math"
 	"slices"
 
@@ -15,10 +14,6 @@ import (
 	"grono.dev/opendivine/pkg/assets/nsound"
 	"grono.dev/opendivine/pkg/assets/objects"
 )
-
-var regionKeys = []ebiten.Key{
-	ebiten.Key0, ebiten.Key1, ebiten.Key2, ebiten.Key3, ebiten.Key4,
-}
 
 func (g *Game) Update() error {
 	if inpututil.IsKeyJustPressed(ebiten.KeyF3) {
@@ -61,15 +56,6 @@ func (g *Game) Update() error {
 		return ebiten.Termination
 	}
 	g.advanceObjectAnimations()
-
-	for n, k := range regionKeys {
-		if inpututil.IsKeyJustPressed(k) && g.region != n {
-			if err := g.loadRegion(n); err != nil {
-				log.Printf("region %d: %v", n, err)
-			}
-			break
-		}
-	}
 
 	if inpututil.IsKeyJustPressed(ebiten.KeyF6) {
 		g.hideShroud = !g.hideShroud
