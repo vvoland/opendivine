@@ -44,6 +44,8 @@ func TestInstalledDialogue(t *testing.T) {
 	}
 
 	// Original-game capture: leave, thank the healer, say goodbye.
+	var voices []string
+	s.OnVoice = func(name string) { voices = append(voices, name) }
 	assert.Assert(t, s.Start(159))
 	check(7194, 7205, 7186, 7189)
 	s.Choose(2)
@@ -57,6 +59,7 @@ func TestInstalledDialogue(t *testing.T) {
 	// that the old scripted conversation never offered.
 	assert.Assert(t, s.Start(159))
 	check(7195, 7205, 7186, 7189)
+	assert.DeepEqual(t, voices, []string{"fd_1", "fd_12", "fd_14", "", ""})
 	s.Choose(0)
 	check(7206, 7207, 7186, 7189)
 	s.Choose(0)

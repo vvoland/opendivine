@@ -512,14 +512,17 @@ func (g *Game) Draw(screen *ebiten.Image) {
 		ebitenutil.DebugPrint(screen, msg.String())
 	}
 
-	dialogOpen := (g.cutaway != nil && g.cutaway.playing != nil) || g.talk.Active()
-	if g.hud != nil && !dialogOpen && !g.journal.open {
-		g.drawHUD(screen)
-	}
-
-	if dialogOpen {
+	if g.cutaway != nil {
+		if g.cutaway.playing != nil {
+			g.drawDialog(screen)
+		}
+	} else if g.talk.Active() {
 		g.drawDialog(screen)
 	} else {
+		if g.hud != nil && !g.journal.open {
+			g.drawHUD(screen)
+		}
+
 		if target >= 0 && g.bag.art != nil {
 			in := &g.insts[target]
 			g.drawObjectTip(screen, image.Pt(mx, my), g.objectTip(in), false)

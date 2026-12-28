@@ -3,6 +3,7 @@
 package game
 
 import (
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -129,8 +130,15 @@ func (g *Game) showLine(s *exitScene) {
 		}
 	}
 
-	// Subtitle fallback until the original voice timing is available.
+	// Keep subtitle timing for silent lines or unavailable recordings.
 	s.playing.remaining = engineTPS * max(2, (len([]rune(line.Text))+24)/25)
+	if g.voicePlaying != nil && line.Owner != 0 {
+		g.talk.OnVoice(fmt.Sprintf("mv_%d", line.Voice))
+
+		if g.voicePlaying() {
+			s.playing.remaining = -1 // wait for playback; skip sets this to zero
+		}
+	}
 
 	g.camX, g.camY = s.target.actor.CameraTarget()
 	log.Printf("scene %d: %s: %s", s.id, s.playing.speaker, line.Text)
@@ -139,9 +147,17 @@ func (g *Game) showLine(s *exitScene) {
 func (g *Game) stepSpeech(s *exitScene) {
 	p := s.playing
 
-	p.remaining--
-	if p.remaining > 0 {
+	if p.remaining < 0 && g.voicePlaying() {
 		return
+	}
+
+	if p.remaining > 1 {
+		p.remaining--
+		return
+	}
+
+	if g.voicePlaying != nil && g.voicePlaying() {
+		g.talk.OnVoice("")
 	}
 
 	line := p.lines[0]

@@ -96,9 +96,12 @@ type MusicManager struct {
 	zones    []musicdat.Zone
 	byLabel  map[string]musicdat.Track
 
-	arcFile *os.File
-	arc     *soundcmp.Archive
-	effects nsound.Bank
+	arcFile      *os.File
+	arc          *soundcmp.Archive
+	effects      nsound.Bank
+	voiceFile    *os.File
+	voiceArchive *soundcmp.Archive
+	speech       *audio.Player
 
 	mu     sync.Mutex
 	cur    *musicVoice
@@ -296,16 +299,24 @@ func (m *MusicManager) Stop() {
 	}
 }
 
-// Close stops any playing music and releases the sound.cmp file
-// handle. Further calls on the manager are undefined.
+// Close stops music and speech and releases both archive handles.
+// Further calls on the manager are undefined.
 func (m *MusicManager) Close() error {
 	m.Stop()
-	if m.arcFile != nil {
-		err := m.arcFile.Close()
-		m.arcFile = nil
-		return err
+	m.StopVoice()
+
+	var err error
+	if m.voiceFile != nil {
+		err = m.voiceFile.Close()
+		m.voiceFile = nil
 	}
-	return nil
+
+	if m.arcFile != nil {
+		err = errors.Join(err, m.arcFile.Close())
+		m.arcFile = nil
+	}
+
+	return err
 }
 
 // Tracks returns music.dat section-1 entries.

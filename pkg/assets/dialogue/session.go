@@ -19,6 +19,7 @@ const (
 type Session struct {
 	EventChanged     func(uint32, bool)
 	OnClose          func()
+	OnVoice          func(string) // empty for an unvoiced answer or end of dialogue
 	nodes            map[uint32]*node
 	roots            map[uint32][]*node
 	flags            map[uint32]bool
@@ -76,6 +77,10 @@ func (s *Session) Close() {
 	s.offered = nil
 
 	s.visible = nil
+	if active && s.OnVoice != nil {
+		s.OnVoice("")
+	}
+
 	if active && s.OnClose != nil {
 		s.OnClose()
 	}
@@ -121,6 +126,10 @@ func (s *Session) Choose(i int) {
 func (s *Session) show(n *node) {
 	s.current = n
 	s.apply(n)
+
+	if s.OnVoice != nil {
+		s.OnVoice(n.line.Voice)
+	}
 
 	s.visible = s.visible[:0]
 	for _, option := range s.offered {

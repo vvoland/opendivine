@@ -81,6 +81,7 @@ type Game struct {
 	namedRegionsLoaded bool
 	music              *audio.RegionMusic
 	playSound          func(nsound.Key)
+	voicePlaying       func() bool
 	steps              map[int16]nsound.Steps
 	talk               conversation
 	journal            journal

@@ -88,6 +88,10 @@ func Run(cfg Config) error {
 		log.Printf("audio init: %v (continuing silently)", err)
 	} else {
 		defer music.Close()
+
+		if err := music.OpenVoices(filepath.Join(localizationDir(cfg.GamedataDir), "voice.cmp")); err != nil {
+			log.Printf("dialogue voices: %v", err)
+		}
 	}
 
 	if err := setCursor(cfg.GamedataDir); err != nil {

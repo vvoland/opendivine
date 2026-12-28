@@ -11,6 +11,7 @@ import (
 type Speech struct {
 	Owner       int
 	Duration    uint32
+	Voice       uint32
 	Text, Event string
 }
 
@@ -52,7 +53,9 @@ func ReadSpeech(startup, data []byte, name string) ([]Speech, error) {
 				return nil, r.err
 			}
 
-			r.take(8 + 4*uint64(u32(body[48:])))
+			r.take(4)
+			voice := r.word() // +0x38, used by div.exe 0x4fbb25 and 0x4fbdf7
+			r.take(4 * uint64(u32(body[48:])))
 			text := r.text()
 			r.take(12)
 			r.text() // portrait
@@ -65,7 +68,7 @@ func ReadSpeech(startup, data []byte, name string) ([]Speech, error) {
 				continue
 			}
 
-			line := Speech{Owner: int(u32(body[28:])), Duration: u32(body[20:]), Text: text}
+			line := Speech{Owner: int(u32(body[28:])), Duration: u32(body[20:]), Voice: voice, Text: text}
 			for label, index := range events {
 				if uint32(index) == u32(body[36:]) {
 					line.Event = label

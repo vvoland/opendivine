@@ -601,6 +601,9 @@ func TestPlayBasementExit(t *testing.T) {
 	scene := &g.scenes[0]
 	assert.Assert(t, !scene.done && g.cutaway == nil)
 	assert.Equal(t, scene.target.name, "Lanilor")
+	var voice string
+	g.talk.OnVoice = func(name string) { voice = name }
+	g.voicePlaying = func() bool { return voice != "" }
 	g.clickWorld(7552, 3920)
 
 	for range 60 {
@@ -623,11 +626,20 @@ func TestPlayBasementExit(t *testing.T) {
 	assert.Equal(t, scene.target.actor.X, 5888.0)
 	assert.Equal(t, scene.target.actor.Y, 4944.0)
 
-	for range 4 {
+	// The recording, not the subtitle length, controls the next line.
+	for range 5 * engineTPS {
+		p.step(0, 0)
+	}
+	assert.Equal(t, voice, "mv_328")
+	voice = ""
+	p.step(0, 0)
+	for _, want := range []string{"mv_329", "mv_330", "mv_331"} {
+		assert.Equal(t, voice, want)
 		scene.playing.remaining = 0
 
 		p.step(0, 0)
 	}
+	assert.Equal(t, voice, "")
 
 	assert.Assert(t, g.cutaway != nil)
 
@@ -667,6 +679,8 @@ func TestPlayBasementExit(t *testing.T) {
 	assert.Assert(t, loaded.checkSightScene())
 	s := loaded.cutaway
 	assert.Equal(t, len(s.playing.lines), 7)
+	assert.Equal(t, s.playing.lines[0].Voice, uint32(332))
+	assert.Equal(t, s.playing.lines[6].Voice, uint32(338))
 	assert.Assert(t, loaded.visibleShroud() == nil)
 
 	// Remembering a dialogue event is not itself a spell. Replay the

@@ -13,6 +13,7 @@ import (
 type Line struct {
 	Index uint32
 	Text  string
+	Voice string
 }
 
 type node struct {
@@ -91,9 +92,9 @@ func Decode(graph, state []byte, lines []string) (*Session, error) {
 				return nil, fmt.Errorf("dialogue: invalid node %#x, text %d", id, index)
 			}
 
-			n := &node{line: Line{index, lines[index]}, root: d.word() != 0}
-			d.take(d.word()) // sound name
-			d.take(8)        // reserved
+			n := &node{line: Line{Index: index, Text: lines[index]}, root: d.word() != 0}
+			n.line.Voice = string(d.take(d.word()))
+			d.take(8) // reserved
 			n.require, n.exclude = d.events(), d.events()
 			n.set, n.clear = d.events(), d.events()
 			n.end, n.once = d.word() != 0, d.word() != 0

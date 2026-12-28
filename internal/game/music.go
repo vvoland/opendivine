@@ -48,6 +48,13 @@ func (g *Game) startWorldAudio(music *audio.MusicManager) {
 	}
 
 	g.playSound = music.PlayEffect
+	music.StopVoice()
+
+	if g.talk.Session != nil {
+		g.talk.OnVoice = music.PlayVoice
+		g.voicePlaying = music.VoicePlaying
+	}
+
 	music.FadeOut()
 
 	if err := g.loadNamedRegion(1); err != nil {
