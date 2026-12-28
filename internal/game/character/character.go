@@ -245,15 +245,20 @@ func (c *Character) Step(dx, dy float64, running bool) {
 
 	c.Moving = moving
 	slot := 0
+	armed := c.Equip.Weapon != 0
 
 	switch {
 	case c.ForceSlot >= 0:
 		slot = c.ForceSlot
+	case moving && running && armed:
+		slot = 13
 	case moving && running:
 		slot = 12
+	case moving && armed:
+		slot = 11
 	case moving:
 		slot = 1
-	case c.Equip.Weapon != 0:
+	case armed:
 		slot = 6
 	}
 

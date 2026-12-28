@@ -108,11 +108,11 @@ per-tick render:
 |-------------:|------------------|------------------------------------|
 |  0           | `B`              |                                    |
 |  1           | `A`              |                                    |
-|  2           | `Q` if no helmet, else helmet's `[0]` byte |  default idle uses `Q` |
+|  2           | `Q` if unarmed, else weapon byte `[0]` | Attack (`0x439fd3`) |
 |  3           | `D`              |                                    |
 |  4           | `E`              | `local_44 = 1` (weapon shown only) |
 |  5           | `F`              |                                    |
-|  6           | `H` (variants)   |                                    |
+|  6           | `H` if unarmed, else weapon byte `[1]` | Armed idle (`0x43a023`–`0x43a02f`) |
 |  7           | `P` (only if `local_40 == 2`)             |              |
 |  11          | `G`              |                                    |
 |  12          | `C`              |                                    |
@@ -260,11 +260,10 @@ breath cycle.  Walk and other continuous slots loop normally.
 
 ### Slot 0 = unarmed idle, slot 6 = armed idle
 
-`Character.Step()` chooses `AnimSlot = 0` (`B`, unarmed) when
-`Equip.Weapon == 0`, else `AnimSlot = 6` (`H`, armed) when
-standing still; `AnimSlot = 1` (`A`, walk) when moving.  Slot 11
-('G') and slot 2 ('Q') are NOT idle — slot 11 is a move-style
-anim, slot 2 is the unarmed punch attack.
+`Character.Step()` uses slots 0, 1 and 12 for unarmed idle, walk and run.
+With a weapon equipped it uses slots 6, 11 and 13 instead.
+The armed walk (`G`) reuses the walking legs, and the armed run (`Z`) reuses the running body while selecting a separate weapon layer.
+For example, the knife uses `MHCB` at rest, `MGCB` while walking and `MZCB` while running.
 
 ## Per-class hardcoded attach defaults
 

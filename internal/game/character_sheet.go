@@ -64,8 +64,10 @@ func (g *Game) platePosition(id plate) (x, y, scale float64) {
 }
 
 func (g *Game) plateUnderCursor() (plate, image.Point) {
-	mx, my := ebiten.CursorPosition()
+	return g.plateAt(ebiten.CursorPosition())
+}
 
+func (g *Game) plateAt(mx, my int) (plate, image.Point) {
 	for _, id := range slices.Backward(g.bag.plates) {
 		x, y, k := g.platePosition(id)
 
@@ -153,15 +155,17 @@ func (g *Game) updateInventory() bool {
 	}
 
 	_, wheel := ebiten.Wheel()
+	id, cursor := g.plateUnderCursor()
+	overPanel := cursor.X >= 0
 
 	previous := b.selected
 	switch {
-	case inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft):
+	case overPanel && inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft):
 		b.keyboard = false
 
-		g.clickSheet(g.plateUnderCursor())
+		g.clickSheet(id, cursor)
 	case !slices.Contains(b.plates, bagPlate):
-		return true
+		return overPanel
 	case inpututil.IsKeyJustPressed(ebiten.KeyEnter) && len(b.visible) > 0:
 		b.keyboard = true
 		g.toggleEquipment(b.visible[b.selected].class)
@@ -185,15 +189,11 @@ func (g *Game) updateInventory() bool {
 
 	b.selected = max(0, min(b.selected, len(b.visible)-1))
 
-	return true
+	return overPanel || wheel != 0
 }
 
 func (g *Game) clickSheet(id plate, cursor image.Point) {
 	b := &g.bag
-
-	if cursor.X < 0 {
-		return
-	}
 
 	if cursor.In(b.art.images[197].Bounds().Add(closeButtons[id])) {
 		g.togglePlate(id)
@@ -288,12 +288,12 @@ func (g *Game) drawInventory(screen *ebiten.Image) {
 			screen.DrawImage(im, op)
 		}
 	} else if inspect.count > 0 {
-		g.drawItemInfo(screen, anchor, inspect, b.wornSlot(inspect.class) != "")
+		g.drawObjectTip(screen, anchor, g.carriedTip(inspect), true)
 	} else if b.keyboard && len(b.visible) > 0 && slices.Contains(b.plates, bagPlate) {
 		x, y, k := g.platePosition(bagPlate)
 		pos := b.itemBox(b.selected).Min
 		stack := b.visible[b.selected]
-		g.drawItemInfo(screen, image.Pt(int(x+float64(pos.X)*k), int(y+float64(pos.Y)*k)), stack, b.wornSlot(stack.class) != "")
+		g.drawObjectTip(screen, image.Pt(int(x+float64(pos.X)*k), int(y+float64(pos.Y)*k)), g.carriedTip(stack), true)
 	}
 }
 
@@ -483,52 +483,5 @@ func (g *Game) drawStatus() {
 		stat(18, 237, weight, (s.Strength+80)*20)
 	} else {
 		stat(18, 238, weight)
-	}
-}
-
-func (g *Game) drawItemInfo(dst *ebiten.Image, cursor image.Point, stack itemStack, worn bool) {
-	b := &g.bag
-	a := b.art
-	obj := g.catalog.Entries[stack.class]
-
-	title := obj.Name
-	if worn {
-		title += "  (worn)"
-	}
-
-	detail := fmt.Sprintf("Weight %d", uint64(stack.count)*uint64(obj.Weight))
-	requirements := ""
-	font := &a.small
-
-	if eq, ok := b.gear[stack.class]; ok {
-		if eq.Hands > 0 {
-			detail += fmt.Sprintf("    Damage %dd%d%+d", eq.Dice, eq.Sides, eq.Add)
-		} else if eq.ArmorClass > 0 {
-			detail += fmt.Sprintf("    Armor %d", eq.ArmorClass)
-		}
-
-		if !g.meetsRequirements(eq) {
-			font = &a.red
-		}
-
-		requirements = fmt.Sprintf("Requires %s %d, %s %d", a.labels[218], eq.Strength, a.labels[219], eq.Dexterity)
-	}
-
-	w := max(a.normal.width(title), a.small.width(detail), font.width(requirements)) + 12
-
-	h := 28
-	if requirements != "" {
-		h += 15
-	}
-
-	left := max(0, min(cursor.X+20, g.winW-w))
-	y := max(0, min(cursor.Y-h, g.winH-h))
-	vector.FillRect(dst, float32(left), float32(y), float32(w), float32(h), color.NRGBA{0, 0, 0, 185}, false)
-	x := left + w/2
-	a.normal.center(dst, x, y, title)
-	a.small.center(dst, x, y+14, detail)
-
-	if requirements != "" {
-		font.center(dst, x, y+26, requirements)
 	}
 }

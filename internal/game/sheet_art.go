@@ -22,6 +22,7 @@ func (f *plateFont) center(dst *ebiten.Image, x, y int, text string) {
 }
 
 type sheetArt struct {
+	yellow                            plateFont
 	gold, normal, red                 plateFont
 	small, title, gray, health, magic plateFont
 	images                            map[int]*ebiten.Image
@@ -90,7 +91,8 @@ func (a *sheetArt) load(dir string) error {
 	}
 
 	for font, name := range map[*plateFont]string{
-		&a.gold: "fontgo2", &a.normal: "fontn2", &a.red: "fontred2",
+		&a.yellow: "fontyel3",
+		&a.gold:   "fontgo2", &a.normal: "fontn2", &a.red: "fontred2",
 		&a.small: "fontn3", &a.title: "fontgo3", &a.gray: "fontgra3",
 		&a.health: "fontred3", &a.magic: "fontb3",
 	} {

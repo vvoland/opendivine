@@ -123,6 +123,15 @@ func newGame(cfg Config, saved *saveGame) (*Game, error) {
 		log.Printf("equipment unavailable: %v", err)
 	}
 
+	gen, err := os.ReadFile(cfg.GamedataDir + "/dat/English/itemgen.cmp")
+	if err == nil {
+		g.bag.rules, err = objects.DurabilityRules(gen)
+	}
+
+	if err != nil {
+		log.Printf("item generation unavailable: %v", err)
+	}
+
 	// Collide.0, per-sprite cube records aligned with imagelist 0.
 	// Used for player-wall collision; non-blocking on failure (player
 	// just walks through walls if the file is missing).

@@ -4,6 +4,7 @@ package game
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"grono.dev/opendivine/pkg/assets/objects"
@@ -20,9 +21,38 @@ var weaponTips = map[string]struct {
 	"Crossbow": {642, 20}, "Dagger": {644, 5}, "Staff": {645, 10},
 }
 
+type tipRow struct {
+	text string
+	font *plateFont
+}
+
+func (g *Game) carriedTip(stack itemStack) []tipRow {
+	b := &g.bag
+
+	index := slices.Index(b.items, stack.class)
+	if i, ok := b.worn[b.wornSlot(stack.class)]; ok {
+		index = i
+	}
+
+	var condition *itemCondition
+
+	for i := range b.conditions {
+		if b.conditions[i].Carried > 0 && b.conditions[i].Carried == index+1 {
+			condition = &b.conditions[i]
+			break
+		}
+	}
+
+	return g.itemTip(&objectInst{ObjID: stack.class}, condition, stack.count)
+}
+
 // The world hover formatter (div.exe 0x58a720) uses localized equipment
 // names for linked gear and localized object names for ordinary objects.
-func (g *Game) objectTip(in *objectInst) []string {
+func (g *Game) objectTip(in *objectInst) []tipRow {
+	return g.itemTip(in, g.itemCondition(in), 1)
+}
+
+func (g *Game) itemTip(in *objectInst, condition *itemCondition, count int) []tipRow {
 	if g.catalog == nil || in.ObjID < 0 || in.ObjID >= len(g.catalog.Entries) {
 		return nil
 	}
@@ -44,14 +74,37 @@ func (g *Game) objectTip(in *objectInst) []string {
 		return nil
 	}
 
-	lines := []string{title}
-	add := func(id uint32, args ...any) {
-		// The plate draws each row separately; omit the newline and colour byte.
-		format := strings.TrimPrefix(a.labels[id], `\n\r%c`)
-		if format != "" {
-			lines = append(lines, fmt.Sprintf(format, args...))
-		}
+	if condition != nil {
+		title = condition.Prefix + " " + title
+		eq.Durability, eq.MaxDurability = condition.Current, condition.Maximum
 	}
+
+	lines := []tipRow{{title, &a.normal}}
+	add := func(id uint32, args ...any) {
+		// The original formatter passes a font byte with each localized row.
+		format := strings.TrimPrefix(a.labels[id], `\n\r%c`)
+		if format == "" {
+			return
+		}
+
+		font := &a.small
+
+		switch id {
+		case 404, 405, 440, 748:
+			font = &a.magic
+		case 51, 52:
+			font = &a.yellow
+		case 56:
+			font = &a.health
+		case 46, 47:
+			if !g.meetsRequirements(eq) {
+				font = &a.health
+			}
+		}
+
+		lines = append(lines, tipRow{fmt.Sprintf(format, args...), font})
+	}
+	weight := uint64(obj.Weight) * uint64(count)
 
 	if gear {
 		if eq.MaxDurability > 0 {
@@ -59,7 +112,7 @@ func (g *Game) objectTip(in *objectInst) []string {
 		}
 
 		if obj.Weight != 0 {
-			add(402, obj.Weight)
+			add(402, weight)
 		}
 
 		if eq.ArmorClass > 0 {
@@ -77,7 +130,12 @@ func (g *Game) objectTip(in *objectInst) []string {
 
 		if weapon, ok := weaponTips[eq.WeaponType]; ok {
 			add(440, weapon.recovery)
-			lines = append(lines, strings.TrimPrefix(a.labels[43], `\n\r%c`)+" "+a.labels[weapon.label])
+
+			if eq.Backstab {
+				lines = append(lines, tipRow{a.labels[664] + "(1)", &a.title})
+			}
+
+			lines = append(lines, tipRow{strings.TrimPrefix(a.labels[43], `\n\r%c`) + a.labels[weapon.label], &a.title})
 		}
 
 		if eq.Dexterity > 0 {
@@ -106,10 +164,10 @@ func (g *Game) objectTip(in *objectInst) []string {
 		}
 
 		if obj.HasS(objects.SMove) {
-			add(54, uint64(obj.Weight)+c.Weight)
+			add(54, weight+c.Weight)
 		}
 	} else if obj.Weight != 0 && obj.HasS(objects.SMove) {
-		add(55, obj.Weight)
+		add(55, weight)
 	}
 
 	if locked {

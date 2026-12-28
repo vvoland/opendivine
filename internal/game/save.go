@@ -28,6 +28,7 @@ type saveGame struct {
 	StaminaSpent      int  `json:",omitempty"`
 	X, Y              float64
 	Items             []int
+	Conditions        []itemCondition     `json:",omitempty"`
 	ItemPositions     map[int]image.Point `json:",omitempty"`
 	Worn              map[string]int      `json:",omitempty"`
 	Taken, Doors      []placement
@@ -84,6 +85,7 @@ func (g *Game) save(path string) error {
 		Difficulty: g.cfg.Difficulty,
 		X:          g.player.X, Y: g.player.Y, Items: g.bag.items, Worn: g.bag.worn,
 		ItemPositions: g.bag.positions,
+		Conditions:    g.bag.conditions,
 		Taken:         slices.Collect(maps.Keys(g.bag.taken)), Doors: slices.Collect(maps.Keys(g.changedDoors)),
 		Dialogue: g.talk.Progress(), ActiveGoals: slices.Sorted(maps.Keys(g.talk.entries.active)),
 		Quests: g.journal.entries, Status: g.journal.status,
@@ -233,6 +235,13 @@ func (g *Game) restoreWorld(s *saveGame) error {
 	}
 
 	g.bag.items = s.Items
+	for _, c := range s.Conditions {
+		if c.Region < 0 || c.Region > 4 || c.Ordinal < 1 || c.Carried < 0 || c.Carried > len(s.Items) || c.Current < 1 || c.Current > c.Maximum {
+			return errors.New("invalid saved item condition")
+		}
+	}
+
+	g.bag.conditions = s.Conditions
 	for class, pt := range s.ItemPositions {
 		if !pt.In(bagArea) || !slices.Contains(s.Items, class) {
 			return errors.New("invalid saved item position")

@@ -5,6 +5,7 @@ package game
 import (
 	"log"
 	"math"
+	"slices"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
@@ -39,24 +40,23 @@ func (g *Game) Update() error {
 		return nil
 	}
 
-	if g.bag.drag != nil {
+	// Inventory panels consume input, not simulation ticks.
+	panelInput := g.bag.drag != nil
+	if panelInput {
 		g.updateItemDrag()
+	} else if !g.journal.open {
+		panelInput = (g.hud != nil && g.updateHUD()) || g.updateInventory()
+	}
+
+	if !panelInput && len(g.bag.plates) == 0 && g.journal.update(g.winW, g.winH) {
 		return nil
 	}
 
-	if !g.journal.open && g.hud != nil && g.updateHUD() {
+	if g.journal.open || (g.hud != nil && g.hud.paused) {
 		return nil
 	}
 
-	if (!g.journal.open && g.updateInventory()) || g.journal.update(g.winW, g.winH) {
-		return nil
-	}
-
-	if g.hud != nil && g.hud.paused {
-		return nil
-	}
-
-	if inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
+	if !panelInput && inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
 		return ebiten.Termination
 	}
 	g.advanceObjectAnimations()
@@ -129,21 +129,32 @@ func (g *Game) Update() error {
 	}
 	// Raw key heading (−1/0/+1 per axis); the stepper turns it into legs.
 	hx, hy := 0.0, 0.0
-	if ebiten.IsKeyPressed(ebiten.KeyW) || ebiten.IsKeyPressed(ebiten.KeyArrowUp) {
+
+	arrows := !slices.Contains(g.bag.plates, bagPlate)
+	if ebiten.IsKeyPressed(ebiten.KeyW) || (arrows && ebiten.IsKeyPressed(ebiten.KeyArrowUp)) {
 		hy -= 1
 	}
-	if ebiten.IsKeyPressed(ebiten.KeyS) || ebiten.IsKeyPressed(ebiten.KeyArrowDown) {
+
+	if ebiten.IsKeyPressed(ebiten.KeyS) || (arrows && ebiten.IsKeyPressed(ebiten.KeyArrowDown)) {
 		hy += 1
 	}
-	if ebiten.IsKeyPressed(ebiten.KeyA) || ebiten.IsKeyPressed(ebiten.KeyArrowLeft) {
+
+	if ebiten.IsKeyPressed(ebiten.KeyA) || (arrows && ebiten.IsKeyPressed(ebiten.KeyArrowLeft)) {
 		hx -= 1
 	}
-	if ebiten.IsKeyPressed(ebiten.KeyD) || ebiten.IsKeyPressed(ebiten.KeyArrowRight) {
+
+	if ebiten.IsKeyPressed(ebiten.KeyD) || (arrows && ebiten.IsKeyPressed(ebiten.KeyArrowRight)) {
 		hx += 1
 	}
 
 	mx, my := ebiten.CursorPosition()
-	running := g.mouseMove(mx, my, inpututil.MouseButtonPressDuration(ebiten.MouseButtonLeft))
+
+	held := inpututil.MouseButtonPressDuration(ebiten.MouseButtonLeft)
+	if panelInput {
+		held = 0
+	}
+
+	running := g.mouseMove(mx, my, held)
 	if g.talk.Active() {
 		return nil
 	}
@@ -165,7 +176,7 @@ func (g *Game) Update() error {
 
 	g.stepMovement(hx, hy, speed)
 
-	if _, scrollY := ebiten.Wheel(); scrollY != 0 {
+	if _, scrollY := ebiten.Wheel(); scrollY != 0 && !panelInput {
 		g.zoom *= 1.0 + 0.1*scrollY
 		if g.zoom < 1.0/64.0 {
 			g.zoom = 1.0 / 64.0

@@ -24,8 +24,8 @@ package character
 // flips variants B/D from "MGB0" / "MGD0" to a numbered variant like
 // "M1B3" depending on the helmet's class letter.
 type CharacterEquipment struct {
-	Weapon     byte // local_2c[0] in the engine (slot 3), empty for none
-	WeaponSub  byte // local_2c[1]
+	Weapon     byte // local_2c[0]: attack action, empty for none
+	WeaponSub  byte // local_2c[1]: armed idle action
 	WeaponCls  byte // local_2c[2], drives variant-B/D 2nd-char mapping
 	Torso      byte // local_14[0] (slot 2)
 	Legs       byte // local_1c[0] (slot 7)
@@ -64,8 +64,7 @@ func composeLayerNames(animSlot int, eq CharacterEquipment) [5]string {
 	case 1:
 		cVar4 = 'A'
 	case 2:
-		// Default idle.  Unarmed → 'Q'; otherwise inherit the
-		// weapon's first character (the idle stance is weapon-driven).
+		// Attack: unarmed punch or the weapon's first action letter.
 		if !hasWeapon {
 			cVar4 = 'Q'
 		} else {
@@ -87,7 +86,8 @@ func composeLayerNames(animSlot int, eq CharacterEquipment) [5]string {
 	case 6:
 		cVar4 = 'H'
 		if hasWeapon {
-			cVar4 = eq.Weapon
+			// 0x43a023 loads the second letter, not the swing from slot 2.
+			cVar4 = eq.WeaponSub
 			if eq.WeaponSub == 'V' || eq.WeaponSub == 'X' {
 				return names
 			}

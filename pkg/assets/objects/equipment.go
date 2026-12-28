@@ -17,6 +17,7 @@ type Equipment struct {
 	Handle                    uint16 // localized name in text.cmp group 14
 	Durability, MaxDurability int
 	WeaponType                string
+	Backstab                  bool
 	Image                     uint16 // framed equipment art in imagelist 5
 	Strength, Dexterity       int
 	Hands                     byte
@@ -155,6 +156,8 @@ func parseEquipment(text string) (map[string]Equipment, error) {
 			case "charm":
 				kind := strings.Trim(raw, `"`)
 				switch kind {
+				case "Backstab":
+					eq.Backstab = true
 				case "Dagger", "Sword", "Mace", "Axe", "Bow", "Crossbow", "Spear", "Hammer", "Staff":
 					eq.WeaponType = kind
 				}

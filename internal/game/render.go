@@ -39,7 +39,11 @@ func (g *Game) hoverObjectAt(wx, wy float64) int {
 }
 
 func (g *Game) worldTargetAt(mx, my int) int {
-	if !g.showObjects || g.cutaway != nil || g.talk.Active() || g.journal.open || len(g.bag.plates) != 0 {
+	if !g.showObjects || g.cutaway != nil || g.talk.Active() || g.journal.open || g.bag.drag != nil {
+		return -1
+	}
+
+	if _, pt := g.plateAt(mx, my); pt.X >= 0 {
 		return -1
 	}
 
@@ -58,27 +62,30 @@ func (g *Game) worldTargetAt(mx, my int) int {
 	return g.objectAtWorld(wx, wy, true)
 }
 
-func (g *Game) drawObjectTip(dst *ebiten.Image, cursor image.Point, lines []string) {
+func (g *Game) drawObjectTip(dst *ebiten.Image, cursor image.Point, lines []tipRow, carried bool) {
 	if len(lines) == 0 {
 		return
 	}
 
-	a := g.bag.art
-
-	w := a.normal.width(lines[0])
-	for _, line := range lines[1:] {
-		w = max(w, a.small.width(line))
+	w := 0
+	for _, line := range lines {
+		w = max(w, line.font.width(line.text))
 	}
 
 	w += 12
-	h := 20 + 13*(len(lines)-1)
-	x := max(0, min(cursor.X+20, g.winW-w))
-	y := max(0, min(cursor.Y-h, g.winH-h))
-	vector.FillRect(dst, float32(x), float32(y), float32(w), float32(h), color.NRGBA{0, 0, 0, 185}, false)
-	a.normal.center(dst, x+w/2, y+2, lines[0])
+	h := len(lines)*11 + 10
+	x := max(0, min(cursor.X, g.winW-w))
+
+	y := cursor.Y + 35
+	if carried || y+h > g.winH {
+		y = max(0, cursor.Y-h)
+	}
+
+	vector.FillRect(dst, float32(x), float32(y), float32(w), float32(h), color.NRGBA{0, 0, 0, 155}, false)
+	lines[0].font.center(dst, x+w/2, y+3, lines[0].text)
 
 	for i, line := range lines[1:] {
-		a.small.center(dst, x+w/2, y+17+i*13, line)
+		line.font.center(dst, x+w/2, y+16+i*11, line.text)
 	}
 }
 
@@ -507,13 +514,16 @@ func (g *Game) Draw(screen *ebiten.Image) {
 
 	if dialogOpen {
 		g.drawDialog(screen)
-	} else if len(g.bag.plates) != 0 {
-		g.drawInventory(screen)
 	} else {
-		g.journal.draw(screen, g.winW, g.winH)
-
 		if target >= 0 && g.bag.art != nil {
-			g.drawObjectTip(screen, image.Pt(mx, my), g.objectTip(&g.insts[target]))
+			in := &g.insts[target]
+			g.drawObjectTip(screen, image.Pt(mx, my), g.objectTip(in), false)
+		}
+
+		if len(g.bag.plates) != 0 {
+			g.drawInventory(screen)
+		} else {
+			g.journal.draw(screen, g.winW, g.winH)
 		}
 	}
 

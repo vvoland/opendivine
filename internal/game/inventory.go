@@ -17,20 +17,22 @@ type placement struct {
 }
 
 type inventory struct {
-	taken     map[placement]bool
-	items     []int
-	gear      map[int]objects.Equipment
-	worn      map[string]int // slot -> index in items, not a second copy
-	plates    []plate        // back to front
-	selected  int
-	keyboard  bool
-	drag      *itemDrag
-	positions map[int]image.Point // stack class -> center on its inventory page
-	stacks    []itemStack
-	panel     *ebiten.Image
-	art       *sheetArt
-	tab       int
-	visible   []itemStack
+	taken      map[placement]bool
+	items      []int
+	gear       map[int]objects.Equipment
+	rules      []objects.DurabilityRule
+	conditions []itemCondition
+	worn       map[string]int // slot -> index in items, not a second copy
+	plates     []plate        // back to front
+	selected   int
+	keyboard   bool
+	drag       *itemDrag
+	positions  map[int]image.Point // stack class -> center on its inventory page
+	stacks     []itemStack
+	panel      *ebiten.Image
+	art        *sheetArt
+	tab        int
+	visible    []itemStack
 }
 
 func (g *Game) collect(in *objectInst) {
@@ -53,10 +55,19 @@ func (g *Game) collect(in *objectInst) {
 	}
 
 	g.bag.items = append(g.bag.items, in.ObjID)
+	if c := g.itemCondition(in); c != nil {
+		c.Carried = len(g.bag.items)
+	}
+
 	g.syncCarried(in.ObjID)
 }
 
 func (g *Game) syncCarried(class int) {
+	if len(g.bag.plates) != 0 {
+		g.bag.groupItems()
+		g.showTab(g.bag.tab)
+	}
+
 	if g.talk.Session == nil {
 		return
 	}
@@ -108,6 +119,14 @@ func (g *Game) handOver(event uint32) {
 	}
 
 	g.bag.items = slices.Delete(g.bag.items, i, i+1)
+
+	g.bag.conditions = slices.DeleteFunc(g.bag.conditions, func(c itemCondition) bool { return c.Carried == i+1 })
+	for j := range g.bag.conditions {
+		if g.bag.conditions[j].Carried > i+1 {
+			g.bag.conditions[j].Carried--
+		}
+	}
+
 	if !slices.Contains(g.bag.items, class) {
 		delete(g.bag.positions, class)
 	}
