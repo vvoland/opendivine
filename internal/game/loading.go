@@ -129,8 +129,8 @@ func (s *loadingScreen) Draw(dst *ebiten.Image) {
 
 func (s *loadingScreen) Update() (Screen, error) {
 	if s.loaded != nil {
-		s.loaded.startRegionMusic(s.creator.menu.music)
-		return gameScreen{g: s.loaded}, nil
+		s.loaded.startWorldAudio(s.creator.menu.music)
+		return gameScreen{g: s.loaded, music: s.creator.menu.music}, nil
 	}
 
 	s.ticks++

@@ -4,15 +4,50 @@ package game
 
 import (
 	"log"
+	"sort"
 
 	"grono.dev/opendivine/internal/game/audio"
+	"grono.dev/opendivine/pkg/assets/nsound"
 )
 
-func (g *Game) startRegionMusic(music *audio.MusicManager) {
+func (g *Game) objectSound(id int, event nsound.Event) {
+	if g.playSound != nil {
+		g.playSound(nsound.Key{Object: id, Event: event})
+	}
+}
+
+func (g *Game) playFootstep(running bool) {
+	// Floor cells are sorted by world pixel origin, row first.
+	x := int(g.player.X) / cellPx * cellPx
+	y := int(g.player.Y) / cellPx * cellPx
+
+	i := sort.Search(len(g.cells), func(i int) bool {
+		c := g.cells[i]
+		return int(c.CellY) > y || int(c.CellY) == y && int(c.CellX) >= x
+	})
+	if i == len(g.cells) || int(g.cells[i].CellX) != x || int(g.cells[i].CellY) != y || g.cells[i].FloorID == tileVoid {
+		return
+	}
+
+	steps, ok := g.steps[g.cells[i].FloorID]
+	if !ok {
+		return
+	}
+
+	event := steps.Walk
+	if running {
+		event = steps.Run
+	}
+
+	g.playSound(nsound.Key{Domain: nsound.Actors, Event: event})
+}
+
+func (g *Game) startWorldAudio(music *audio.MusicManager) {
 	if music == nil {
 		return
 	}
 
+	g.playSound = music.PlayEffect
 	music.FadeOut()
 
 	if err := g.loadNamedRegion(1); err != nil {

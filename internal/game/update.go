@@ -12,6 +12,7 @@ import (
 
 	"grono.dev/opendivine/internal/game/collision"
 	"grono.dev/opendivine/internal/game/mover"
+	"grono.dev/opendivine/pkg/assets/nsound"
 	"grono.dev/opendivine/pkg/assets/objects"
 )
 
@@ -261,6 +262,10 @@ func (g *Game) stepMovement(hx, hy, speed float64) {
 		g.player.Y = g.mover.Y
 		if g.strike == nil {
 			g.player.Step(vx, vy, speed > heroWalkSpeed)
+
+			if g.playSound != nil && g.player.Footfall() {
+				g.playFootstep(speed > heroWalkSpeed)
+			}
 		}
 
 		g.updateStamina(speed > heroWalkSpeed)
@@ -403,6 +408,7 @@ func (g *Game) tryInteract(wx, wy float64) bool {
 		g.player.X, g.player.Y = float64(dest.X), float64(dest.Y)
 		g.mover = mover.New(g.walkGrid, playerMask, g.player.X, g.player.Y, heroWalkSpeed)
 		g.camX, g.camY = g.player.X, g.player.Y
+		g.objectSound(in.ObjID, nsound.Use)
 
 		return true
 	}
@@ -449,7 +455,10 @@ func (g *Game) useObject(in *objectInst) {
 	}
 
 	if next, ok := in.state.Transform(); ok {
-		g.transformObject(in, next, false)
+		id := in.ObjID
+		if g.transformObject(in, next, false) && in != g.bag.container {
+			g.objectSound(id, nsound.Use)
+		}
 	}
 }
 
@@ -468,7 +477,10 @@ func (g *Game) stepStrike() {
 	g.strike = nil
 	if next, ok := g.catalog.BreakTarget(in.ObjID); ok {
 		final := g.catalog.Entries[next].BreakAnimationIndex == 0
+
+		id := in.ObjID
 		if g.transformObject(in, next, final) {
+			g.objectSound(id, nsound.Break)
 			// 0x42b50b: follow a hit with use (command 0x11), not another attack.
 			g.useObject(in)
 		}
@@ -604,6 +616,11 @@ func (g *Game) toggleDoor(in *objectInst) {
 		return
 	}
 	in.Open = !in.Open
+	if in.Open {
+		g.objectSound(in.ObjID, nsound.Use)
+	} else {
+		g.objectSound(in.ObjID, nsound.Close)
+	}
 
 	in.state.Flags ^= objects.SClosed
 	if in.ordinal != 0 {

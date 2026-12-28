@@ -20,7 +20,7 @@ func TestRegionMusicDoesNotRequireOverlay(t *testing.T) {
 	g := &Game{gameDir: t.TempDir(), player: &character.Character{}}
 	table := &region.File{Tag: region.SubTagMusic}
 	g.namedRegions[1] = table
-	g.startRegionMusic(&audio.MusicManager{})
+	g.startWorldAudio(&audio.MusicManager{})
 	assert.Assert(t, g.music != nil)
 	assert.Equal(t, g.showRegions, false)
 	assert.Equal(t, g.namedRegionsLoaded, false)

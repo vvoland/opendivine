@@ -58,7 +58,7 @@ func (s gameScreen) Update() (Screen, error) {
 
 		loaded, err = loadGame(g.cfg, path)
 		if err == nil {
-			loaded.startRegionMusic(s.music)
+			loaded.startWorldAudio(s.music)
 			loaded.saveNotice, loaded.noticeTicks = "Game loaded", 3*engineTPS
 
 			return gameScreen{g: loaded, music: s.music}, nil

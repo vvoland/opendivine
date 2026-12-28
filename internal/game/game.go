@@ -14,6 +14,7 @@ import (
 	"grono.dev/opendivine/pkg/assets/collide"
 	"grono.dev/opendivine/pkg/assets/cpacked"
 	"grono.dev/opendivine/pkg/assets/location"
+	"grono.dev/opendivine/pkg/assets/nsound"
 	"grono.dev/opendivine/pkg/assets/objects"
 	"grono.dev/opendivine/pkg/assets/region"
 )
@@ -79,6 +80,8 @@ type Game struct {
 	namedRegions       [8]*region.File
 	namedRegionsLoaded bool
 	music              *audio.RegionMusic
+	playSound          func(nsound.Key)
+	steps              map[int16]nsound.Steps
 	talk               conversation
 	journal            journal
 	bag                inventory

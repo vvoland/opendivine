@@ -2,7 +2,7 @@
 
 // Package audio is OpenDivine's audio asset manager: it owns the
 // process-wide ebiten audio context and exposes a MusicManager that
-// resolves track labels to OGG payloads inside dat\sound.cmp.
+// resolves music and sound effects inside dat\sound.cmp.
 //
 // See re_docs/sound-runtime.md and re_docs/formats/sound.md for the
 // engine-side details.
@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"math"
 	"os"
 	"path/filepath"
@@ -24,6 +25,7 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/audio/vorbis"
 
 	"grono.dev/opendivine/pkg/assets/musicdat"
+	"grono.dev/opendivine/pkg/assets/nsound"
 	"grono.dev/opendivine/pkg/assets/soundcmp"
 )
 
@@ -96,6 +98,7 @@ type MusicManager struct {
 
 	arcFile *os.File
 	arc     *soundcmp.Archive
+	effects nsound.Bank
 
 	mu     sync.Mutex
 	cur    *musicVoice
@@ -107,7 +110,21 @@ type MusicManager struct {
 // open for its lifetime; callers should hold onto it for as long as
 // they want to play music.
 func NewMusicManager(gamedataDir string) (*MusicManager, error) {
-	return newMusicManager(gamedataDir)
+	m, err := newMusicManager(gamedataDir)
+	if err != nil {
+		return nil, err
+	}
+
+	data, err := os.ReadFile(filepath.Join(gamedataDir, "sound", "nsound.dat"))
+	if err == nil {
+		m.effects, err = nsound.Decode(data)
+	}
+
+	if err != nil {
+		log.Printf("sound effects: %v", err)
+	}
+
+	return m, nil
 }
 
 func newMusicManager(gamedataDir string) (*MusicManager, error) {

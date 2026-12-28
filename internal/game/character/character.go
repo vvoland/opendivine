@@ -262,6 +262,23 @@ func (c *Character) Step(dx, dy float64, running bool) {
 	c.advance(slot)
 }
 
+// Footfall marks two contacts per leg animation cycle, once per frame
+// even when playback holds a pose across multiple simulation ticks.
+func (c *Character) Footfall() bool {
+	if !c.Moving || c.PinAnim || c.AnimTick != 0 {
+		return false
+	}
+
+	_, frames := c.layerSequence(0)
+	if frames < 2 {
+		return false
+	}
+
+	phase := c.AnimIdx % frames
+
+	return phase == frames/4 || phase == 3*frames/4
+}
+
 func (c *Character) face(dx, dy float64) {
 	heading := math.Atan2(dy, dx) / (math.Pi / 4)
 	octant := math.Round(heading)

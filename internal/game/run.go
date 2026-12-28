@@ -100,7 +100,7 @@ func Run(cfg Config) error {
 			return err
 		}
 
-		g.startRegionMusic(music)
+		g.startWorldAudio(music)
 
 		return ebiten.RunGame(&shell{current: gameScreen{g: g, music: music}, music: music})
 	}
@@ -199,7 +199,7 @@ func (s *menuScreen) Update() (Screen, error) {
 			return nil, nil
 		}
 
-		g.startRegionMusic(s.music)
+		g.startWorldAudio(s.music)
 
 		return gameScreen{g: g, music: s.music}, nil
 	case mainmenu.ActionResume,

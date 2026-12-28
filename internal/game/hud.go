@@ -17,6 +17,7 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 	"github.com/hajimehoshi/ebiten/v2/vector"
 	"grono.dev/opendivine/pkg/assets/gametext"
+	"grono.dev/opendivine/pkg/assets/nsound"
 	"grono.dev/opendivine/pkg/assets/soundcmp"
 )
 
@@ -25,6 +26,7 @@ type hudButton struct {
 	area                       image.Rectangle
 	normal, highlight, pressed *ebiten.Image
 	tip                        string
+	click                      nsound.Key
 }
 
 type hud struct {
@@ -118,6 +120,7 @@ func loadHUD(dir string) (*hud, error) {
 
 	states := regexp.MustCompile(`(normal|pressed|highlight)\s+list (\d+)\s+index (\d+)`)
 	tip := regexp.MustCompile(`tooltip\s+(\d+)`)
+	click := regexp.MustCompile(`clicksound\s*\(2,\s*(\d+),\s*0,\s*(\d+)\)`)
 	area := regexp.MustCompile(`area\s*\((\d+),\s*(\d+)\)\s*-\s*\((\d+),\s*(\d+)\)`)
 
 	for id, name := range hudControls {
@@ -136,6 +139,9 @@ func loadHUD(dir string) (*hud, error) {
 
 		b := &h.buttons[id]
 		b.pos, b.tip = p, labels[uint32(num(t[1]))]
+		if m := click.FindStringSubmatch(block); m != nil {
+			b.click = nsound.Key{Domain: nsound.UI, Object: num(m[1]), Event: nsound.Event(num(m[2]))}
+		}
 
 		// The form locates the visible clip, not the top of the icon.
 		clip := image.Rect(num(a[1]), num(a[2]), num(a[3]), num(a[4]))
@@ -236,6 +242,11 @@ func (g *Game) updateHUD() bool {
 	for i, b := range h.buttons {
 		if !pt.In(b.area) {
 			continue
+		}
+
+		// div.exe 0x45b701: the button plays its click, not the hotkey.
+		if g.playSound != nil && b.click.Domain == nsound.UI {
+			g.playSound(b.click)
 		}
 
 		switch hudControls[i] {

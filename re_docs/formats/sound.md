@@ -108,20 +108,21 @@ struct NSoundFile {
 };
 
 struct SfxClass {
-    u32  key_a;                // composite-key part 1 (≤ 0x3fff)
-    u32  key_b;                // composite-key part 2 (≤ 0x3fff)
-    u32  key_c;                // composite-key part 3 (≤ 0xf)
+    u32  domain;               // 0 objects, 1 actors, ...
+    u32  key_a;                // object class ID for object sounds
+    u32  key_b;                // 0 for object sounds
+    u32  key_c;                // event: 0 use/open, 1 close, 4 break, 5 move item
     u32  field_14;             // typically 1 / 0
+    u32  field_1c;
+    f32  base_gain;            // field_18 — defaults to 0.0 if fread fails
     u32  flags;                // `field_20 == 1` becomes a bool flag
-    u32  pad_a;
-    u32  pad_b;
-    u32  category;             // `field_24` packed: bit 0 = (field_58==1), bit 1 = (field_38==1)
+    u32  category_a;           // packed into field_24
+    u32  category_b;
     u32  field_28;             // typically priority
     u32  type_tag;             // 1, 2, or other — sub-record size differs per type
     u32  field_30;             // bool — true iff value == 2
     u32  field_31;             // bool — true iff value == 2
     u32  field_34;
-    f32  base_gain;            // field_18 — defaults to 0.0 if fread fails
     u32  variant_count;        // field_38
     Variant variants[variant_count];
     // if type_tag == 2: one extra trailing Variant slot is allocated to
@@ -150,6 +151,11 @@ struct Variant {
                                //   uniform-random-into-CDF.
 };
 ```
+
+The fixed header is 64 bytes: the domain is read separately before the three key words (`0x549b80`).
+`pkg/assets/nsound` walks all records to EOF and keeps object one-shots.
+For example `(0, 773, 0, 5)` points to `\Wav\Objects\Drop\Coin2.wav`.
+Paths in `sound.cmp` omit the leading backslash.
 
 The composite 32-bit key is rebuilt via:
 

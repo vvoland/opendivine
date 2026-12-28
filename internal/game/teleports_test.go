@@ -8,6 +8,7 @@ import (
 	"gotest.tools/v3/assert"
 
 	"grono.dev/opendivine/internal/testutils"
+	"grono.dev/opendivine/pkg/assets/nsound"
 )
 
 func TestJoramsBasement(t *testing.T) {
@@ -39,7 +40,11 @@ func TestJoramsBasement(t *testing.T) {
 	}
 
 	// The ladder is out of reach at spawn. Walk around the stone wall.
+	var sounds []nsound.Key
+
+	g.playSound = func(k nsound.Key) { sounds = append(sounds, k) }
 	assert.Assert(t, !g.tryInteract(9901, 58286))
+	assert.Equal(t, len(sounds), 0)
 	walk(10080, 58512)
 	walk(9952, 58512)
 	walk(9888, 58448)
@@ -48,6 +53,11 @@ func TestJoramsBasement(t *testing.T) {
 	useEntrance(t, g, 9901, 58286, 8160, 3792)
 	useEntrance(t, g, 8184, 3736, 9856, 58448)
 	useEntrance(t, g, 9901, 58286, 8160, 3792)
+	assert.DeepEqual(t, sounds, []nsound.Key{
+		{Object: 2175, Event: nsound.Use},
+		{Object: 2172, Event: nsound.Use},
+		{Object: 2175, Event: nsound.Use},
+	})
 
 	walk(8064, 3904)
 	assert.Assert(t, g.player.X < 8100 && g.player.Y > 3872)

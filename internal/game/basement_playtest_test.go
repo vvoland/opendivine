@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"gotest.tools/v3/assert"
+	"grono.dev/opendivine/pkg/assets/nsound"
 	"grono.dev/opendivine/pkg/skill"
 )
 
@@ -174,6 +175,36 @@ func TestPlayBasementTooltips(t *testing.T) {
 	assert.Equal(t, len(want), 0, "missing objects: %v", want)
 }
 
+func TestPlayBasementFootsteps(t *testing.T) {
+	t.Parallel()
+	g, err := New(Config{GamedataDir: "../../gamedata", PosX: 10016, PosY: 58576,
+		Class: "warm", Zoom: 1, Dir: -1, WalkFrame: -1, Slot: -1})
+	assert.NilError(t, err)
+	var sounds []nsound.Key
+	g.playSound = func(k nsound.Key) { sounds = append(sounds, k) }
+	// Stone at the chest: a pair of footsteps per stride, none while idle.
+	for _, speed := range []float64{heroWalkSpeed, heroWalkSpeed * 2} {
+		for range 24 {
+			g.stepMovement(1, 0, speed)
+		}
+		for range 24 {
+			g.stepMovement(0, 0, speed)
+		}
+	}
+	assert.DeepEqual(t, sounds, []nsound.Key{
+		{Domain: nsound.Actors, Event: 1002}, {Domain: nsound.Actors, Event: 1002},
+		{Domain: nsound.Actors, Event: 1009}, {Domain: nsound.Actors, Event: 1009},
+	})
+}
+
+func recordObjectSounds(sounds *[]nsound.Key) func(nsound.Key) {
+	return func(k nsound.Key) {
+		if k.Domain == nsound.Objects {
+			*sounds = append(*sounds, k)
+		}
+	}
+}
+
 func TestPlayBasementObjects(t *testing.T) {
 	t.Parallel()
 	const dir = "../../gamedata"
@@ -205,6 +236,8 @@ func TestPlayBasementObjects(t *testing.T) {
 	click(candle)
 
 	barrel := find(9545, 58415)
+	var sounds []nsound.Key
+	g.playSound = recordObjectSounds(&sounds)
 	// The other barrel overlaps the lower half of the rear barrel.
 	p.click(9573, 58432)
 	assert.Equal(t, barrel.ObjID, 139)
@@ -213,6 +246,11 @@ func TestPlayBasementObjects(t *testing.T) {
 	g.setCombat(true)
 	p.click(9573, 58432)
 	assert.Assert(t, g.bag.container == barrel && barrel.Open && !barrel.locked())
+	assert.DeepEqual(t, sounds, []nsound.Key{
+		{Object: 139, Event: nsound.Use},
+		{Object: 139, Event: nsound.Close},
+		{Object: 139, Event: nsound.Break},
+	})
 	assert.DeepEqual(t, tipText(g.objectTip(barrel)), []string{"Broken barrel", "Contains nothing", "Weight 300"})
 	assert.Equal(t, g.player.AnimSlot, 6)
 	assert.Equal(t, find(9564, 58444).ObjID, 1480)
@@ -252,6 +290,8 @@ func TestPlayBasementChest(t *testing.T) {
 		Class: "warm", Zoom: 1, Dir: -1, WalkFrame: -1, Slot: -1})
 	assert.NilError(t, err)
 	p := playtest{t: t, game: g}
+	var sounds []nsound.Key
+	g.playSound = recordObjectSounds(&sounds)
 	p.click(9980, 58593)
 	chest := g.bag.container
 	assert.Assert(t, chest != nil && chest.Open)
@@ -262,8 +302,14 @@ func TestPlayBasementChest(t *testing.T) {
 	assert.Equal(t, id, containerPlate)
 	g.clickSheet(id, cursor)
 	assert.Equal(t, chest.contents.Count, 0)
+	g.clickSheet(id, cursor) // empty slot
 	g.clickSheet(id, closeButtons[id])
 	assert.Assert(t, g.bag.container == nil && !chest.Open)
+	assert.DeepEqual(t, sounds, []nsound.Key{
+		{Object: 182, Event: nsound.Use},
+		{Object: 773, Event: nsound.Move},
+		{Object: 182, Event: nsound.Close},
+	})
 	path := filepath.Join(t.TempDir(), "gold.json")
 	assert.NilError(t, g.save(path))
 	loaded, err := loadGame(g.cfg, path)
@@ -446,6 +492,8 @@ func TestPlayBedsidePotion(t *testing.T) {
 	assert.Assert(t, g.interactionDistance(in) > useReach)
 	g.Layout(1024, 768)
 	assert.Equal(t, g.worldTargetAt(762, 329), i)
+	var sounds []nsound.Key
+	g.playSound = recordObjectSounds(&sounds)
 	lines := tipText(g.objectTip(in))
 	g.clickWorld(x, y)
 	p.step(0, 0)
@@ -457,7 +505,9 @@ func TestPlayBedsidePotion(t *testing.T) {
 	}
 
 	assert.Assert(t, !in.taken)
+	assert.Equal(t, len(sounds), 0)
 	p.click(x, y)
+	assert.DeepEqual(t, sounds, []nsound.Key{{Object: in.ObjID, Event: nsound.Move}})
 	assert.DeepEqual(t, g.bag.items, []int{in.ObjID})
 	assert.DeepEqual(t, tipText(g.carriedTip(itemStack{class: in.ObjID, count: 1})), lines)
 	assert.Assert(t, in.taken)
@@ -867,8 +917,12 @@ func TestPlayEquipment(t *testing.T) {
 	assert.Equal(t, g.bag.worn["Weapon"], 1)
 	assert.Equal(t, g.player.Equip.WeaponCls, byte('D'))
 	assert.Equal(t, g.player.AnimSlot, 0)
+	var sounds []nsound.Key
+	g.playSound = func(k nsound.Key) { sounds = append(sounds, k) }
 	g.setCombat(true)
 	assert.Equal(t, g.player.AnimSlot, 6)
+	assert.Equal(t, len(sounds), 0)
+	assert.Equal(t, g.hud.combat.click, nsound.Key{Domain: nsound.UI, Object: 7, Event: 10})
 	path := filepath.Join(t.TempDir(), "quicksave.json")
 	assert.NilError(t, g.save(path))
 	loaded, err := loadGame(g.cfg, path)
@@ -876,8 +930,10 @@ func TestPlayEquipment(t *testing.T) {
 	assert.Equal(t, loaded.player.Equip, g.player.Equip)
 	assert.Assert(t, loaded.player.Combat)
 	assert.Equal(t, loaded.player.AnimSlot, 6)
+	loaded.playSound = g.playSound
 	loaded.setCombat(false)
 	assert.Equal(t, loaded.player.AnimSlot, 0)
+	assert.Equal(t, len(sounds), 0)
 	assert.DeepEqual(t, loaded.bag.items, g.bag.items)
 	assert.Equal(t, loaded.bag.worn["Weapon"], 1)
 	loaded.openOrClosePlate(bagPlate)

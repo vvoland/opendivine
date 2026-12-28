@@ -7,15 +7,20 @@ import (
 	"slices"
 	"strconv"
 
+	"grono.dev/opendivine/pkg/assets/nsound"
 	"grono.dev/opendivine/pkg/assets/objects"
 )
 
 func (g *Game) openContainer(in *objectInst) {
-	if g.bag.art == nil || in.contents == nil || in.locked() {
+	if g.bag.art == nil || in.contents == nil || in.locked() || g.bag.container == in {
 		return
 	}
 
 	g.closeContainer()
+
+	if in.state.Flags&objects.SBroken == 0 {
+		g.objectSound(in.ObjID, nsound.Use)
+	}
 
 	in.state.Flags &^= objects.SClosed
 	in.Open = true
@@ -34,6 +39,7 @@ func (g *Game) closeContainer() {
 	}
 
 	if b.container.state.Flags&objects.SBroken == 0 {
+		g.objectSound(b.container.ObjID, nsound.Close)
 		b.container.state.Flags |= objects.SClosed
 		b.container.Open = false
 	}
@@ -104,6 +110,7 @@ func (g *Game) takeFromContainer(cursor image.Point) {
 		change.Looted = append(change.Looted, item.Slot)
 		g.changedObjects[key] = change
 		g.syncCarried(item.Kind)
+		g.objectSound(item.Kind, nsound.Move)
 
 		return
 	}

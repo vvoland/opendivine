@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/hajimehoshi/ebiten/v2"
+	"grono.dev/opendivine/pkg/assets/nsound"
 	"grono.dev/opendivine/pkg/assets/objects"
 )
 
@@ -62,6 +63,7 @@ func (g *Game) collect(in *objectInst) {
 
 	g.equipItem(len(g.bag.items)-1, false)
 	g.syncCarried(in.ObjID)
+	g.objectSound(in.ObjID, nsound.Move)
 }
 
 func (g *Game) syncCarried(class int) {

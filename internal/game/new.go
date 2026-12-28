@@ -15,6 +15,7 @@ import (
 	"grono.dev/opendivine/pkg/assets/agentclass"
 	"grono.dev/opendivine/pkg/assets/assetid"
 	"grono.dev/opendivine/pkg/assets/collide"
+	"grono.dev/opendivine/pkg/assets/nsound"
 	"grono.dev/opendivine/pkg/assets/objects"
 )
 
@@ -115,6 +116,11 @@ func newGame(cfg Config, saved *saveGame) (*Game, error) {
 
 	global, err := os.Open(cfg.GamedataDir + "/dat/global.cmp")
 	if err == nil {
+		g.steps, err = nsound.ReadSteps(global)
+		if err != nil {
+			log.Printf("footsteps: %v", err)
+		}
+
 		g.bag.gear, err = g.catalog.ReadEquipment(global)
 		global.Close()
 	}
