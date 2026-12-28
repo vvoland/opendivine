@@ -3,6 +3,7 @@
 package game
 
 import (
+	"fmt"
 	"os"
 
 	"github.com/hajimehoshi/ebiten/v2"
@@ -10,8 +11,8 @@ import (
 )
 
 type plateFont struct {
-	glyphs [128]cpacked.Glyph
-	images [128]*ebiten.Image
+	glyphs [256]cpacked.Glyph
+	images [256]*ebiten.Image
 }
 
 func (f *plateFont) load(path string) error {
@@ -22,7 +23,7 @@ func (f *plateFont) load(path string) error {
 
 	f.glyphs, err = cpacked.DecodeFont(data)
 	if err != nil {
-		return err
+		return fmt.Errorf("decode font %q: %w", path, err)
 	}
 
 	for ch, glyph := range f.glyphs {
@@ -42,13 +43,19 @@ func blit(dst, src *ebiten.Image, x, y int) {
 	dst.DrawImage(src, op)
 }
 
+func (f *plateFont) character(ch rune) rune {
+	if ch >= 128 && (ch >= rune(len(f.glyphs)) || f.glyphs[ch].Advance == 0) {
+		return '?'
+	}
+
+	return ch
+}
+
 func (f *plateFont) width(text string) int {
 	width := 0
 
 	for _, ch := range text {
-		if ch < 128 {
-			width += f.glyphs[ch].Advance
-		}
+		width += f.glyphs[f.character(ch)].Advance
 	}
 
 	return width
@@ -56,9 +63,7 @@ func (f *plateFont) width(text string) int {
 
 func (f *plateFont) left(dst *ebiten.Image, x, y int, text string) {
 	for _, ch := range text {
-		if ch >= 128 {
-			continue
-		}
+		ch = f.character(ch)
 
 		glyph := f.glyphs[ch]
 		if im := f.images[ch]; im != nil {

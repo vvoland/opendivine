@@ -123,7 +123,7 @@ func newGame(cfg Config, saved *saveGame) (*Game, error) {
 		log.Printf("equipment unavailable: %v", err)
 	}
 
-	gen, err := os.ReadFile(cfg.GamedataDir + "/dat/English/itemgen.cmp")
+	gen, err := os.ReadFile(itemGeneratorPath(cfg.GamedataDir))
 	if err == nil {
 		g.bag.rules, err = objects.DurabilityRules(gen)
 	}
@@ -195,13 +195,13 @@ func newGame(cfg Config, saved *saveGame) (*Game, error) {
 	// World item tooltips use the inventory fonts before any plate opens.
 	art := new(sheetArt)
 	if err := art.load(g.gameDir); err != nil {
-		log.Printf("inventory artwork: %v", err)
-	} else {
-		g.bag.art = art
+		return nil, fmt.Errorf("load inventory artwork: %w", err)
 	}
 
+	g.bag.art = art
+
 	if g.hud, err = loadHUD(cfg.GamedataDir); err != nil {
-		log.Printf("HUD unavailable: %v", err)
+		return nil, fmt.Errorf("load HUD: %w", err)
 	}
 
 	for _, n := range []int{dungeonRegionTable, shroudRegionTable} {
@@ -211,7 +211,7 @@ func newGame(cfg Config, saved *saveGame) (*Game, error) {
 	}
 
 	if g.talk, err = loadConversation(cfg.GamedataDir); err != nil {
-		log.Printf("dialogue: %v", err)
+		return nil, fmt.Errorf("load dialogue: %w", err)
 	}
 
 	if saved != nil {
@@ -232,20 +232,18 @@ func newGame(cfg Config, saved *saveGame) (*Game, error) {
 		log.Printf("NPC locations: %v", err)
 	}
 
-	if g.talk.Session != nil {
-		if err := g.loadNamedRegion(0); err != nil {
-			log.Printf("greeting regions: %v", err)
-		}
-
-		g.bindScenes()
-		g.loadSpeech()
-
-		if err := g.loadJournal(cfg.GamedataDir); err != nil {
-			log.Printf("journal: %v", err)
-		}
-
-		g.bindInventory()
+	if err := g.loadNamedRegion(0); err != nil {
+		log.Printf("greeting regions: %v", err)
 	}
+
+	g.bindScenes()
+	g.loadSpeech()
+
+	if err := g.loadJournal(cfg.GamedataDir); err != nil {
+		return nil, fmt.Errorf("load journal: %w", err)
+	}
+
+	g.bindInventory()
 
 	if saved != nil {
 		if err := g.restoreScenes(saved); err != nil {

@@ -22,7 +22,7 @@ type selectionAudio struct {
 }
 
 func (s *selectionAudio) load(dir string) {
-	s.voices = loadSelectionClips(filepath.Join(dir, "localizations/english/voice.cmp"), assetid.HeroIntroductions)
+	s.voices = loadSelectionClips(filepath.Join(localizationDir(dir), "voice.cmp"), assetid.HeroIntroductions)
 	s.effects = loadSelectionClips(filepath.Join(dir, "dat/sound.cmp"), assetid.HeroSelectionEffects)
 }
 

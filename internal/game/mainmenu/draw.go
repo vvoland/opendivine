@@ -7,7 +7,6 @@ import (
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
-	"github.com/hajimehoshi/ebiten/v2/vector"
 )
 
 var (
@@ -60,12 +59,7 @@ func (m *Menu) itemPx() int {
 func (m *Menu) lineH() int { return m.itemPx() * 14 / 10 }
 
 func (m *Menu) Draw(screen *ebiten.Image) {
-	if m.Backdrop != nil {
-		drawBackdropImage(screen, m.Backdrop, m.w, m.h)
-	} else {
-		drawBackdropGradient(screen, m.w, m.h)
-		m.drawTitle(screen)
-	}
+	drawBackdropImage(screen, m.Backdrop, m.w, m.h)
 
 	px := m.itemPx()
 	for i, b := range m.Buttons {
@@ -124,39 +118,4 @@ func drawBackdropImage(dst, src *ebiten.Image, w, h int) {
 		(float64(h)-float64(sh)*scale)/2,
 	)
 	dst.DrawImage(src, op)
-}
-
-func drawBackdropGradient(dst *ebiten.Image, w, h int) {
-	top := color.NRGBA{0x14, 0x0b, 0x05, 0xff}
-	bot := color.NRGBA{0x05, 0x03, 0x02, 0xff}
-	// Cheap gradient: a handful of horizontal bands.
-	const bands = 32
-	bandH := float32(h) / bands
-	for i := range bands {
-		t := float32(i) / float32(bands-1)
-		c := color.NRGBA{
-			lerp(top.R, bot.R, t),
-			lerp(top.G, bot.G, t),
-			lerp(top.B, bot.B, t),
-			0xff,
-		}
-		vector.FillRect(dst, 0, float32(i)*bandH, float32(w), bandH+1, c, false)
-	}
-}
-
-func (m *Menu) drawTitle(dst *ebiten.Image) {
-	tpx := m.itemPx() * 2 // title larger than the menu items
-	spx := m.itemPx()
-	ti := textImage("DIVINE  DIVINITY", tpx)
-	si := textImage("OpenDivine", spx)
-	y := m.h / 12
-	drawTinted(dst, ti, (m.w-ti.Bounds().Dx())/2, y, colNormal)
-	drawTinted(dst, si,
-		(m.w-si.Bounds().Dx())/2,
-		y+ti.Bounds().Dy()+spx/3,
-		colVersion)
-}
-
-func lerp(a, b uint8, t float32) uint8 {
-	return uint8(float32(a) + (float32(b)-float32(a))*t)
 }

@@ -56,7 +56,7 @@ type creator struct {
 func newCreator(menu *menuScreen) (*creator, error) {
 	dir := menu.cfg.GamedataDir
 
-	text, err := os.ReadFile(filepath.Join(dir, "localizations/english/text.cmp"))
+	text, err := os.ReadFile(filepath.Join(localizationDir(dir), "text.cmp"))
 	if err != nil {
 		return nil, err
 	}
@@ -173,7 +173,7 @@ func creatorImages(dir string, list int, ids ...int) (map[int]*ebiten.Image, err
 	for _, id := range ids {
 		cell, err := r.DecodeCell(id)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("decode image list %d cell %d: %w", list, id, err)
 		}
 
 		images[id] = ebitenImageFromObject(cell)
@@ -355,7 +355,7 @@ func (c *creator) Update() (Screen, error) {
 
 	c.sounds.stop()
 
-	return c.startGame(), nil
+	return c.startGame()
 }
 
 func (c *creator) updateName() {

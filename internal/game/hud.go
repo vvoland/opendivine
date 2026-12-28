@@ -60,7 +60,7 @@ func loadHUD(dir string) (*hud, error) {
 		return nil, err
 	}
 
-	text, err := os.ReadFile(dir + "/localizations/english/text.cmp")
+	text, err := os.ReadFile(localizationDir(dir) + "/text.cmp")
 	if err != nil {
 		return nil, err
 	}
@@ -90,7 +90,7 @@ func loadHUD(dir string) (*hud, error) {
 
 		cell, err := lists[list].DecodeCell(id)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("decode image list %d cell %d: %w", list, id, err)
 		}
 
 		return ebitenImageFromObject(cell), nil

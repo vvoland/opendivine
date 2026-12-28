@@ -30,7 +30,7 @@ func (g *Game) dialogPortrait(speaker string) *ebiten.Image {
 	p := &g.talk.plate
 
 	n := g.sceneActor(speaker)
-	if n == nil || p.portraitBank == nil {
+	if n == nil {
 		return nil
 	}
 
@@ -56,7 +56,12 @@ func (p *dialogPlate) load(dir string) error {
 	}
 
 	p.images = images
-	p.portraitBank, _ = openImagelist(dir, assetid.PortraitsAndSkills)
+
+	p.portraitBank, err = openImagelist(dir, assetid.PortraitsAndSkills)
+	if err != nil {
+		return err
+	}
+
 	p.portraits = make(map[int]*ebiten.Image)
 
 	p.panel = ebiten.NewImageWithOptions(images[3].Bounds(), nil)
@@ -121,9 +126,7 @@ func (f *plateFont) wrap(text string, width int) []string {
 			}
 
 			for _, ch := range word {
-				if ch >= 128 {
-					continue
-				}
+				ch = f.character(ch)
 
 				if used > 0 && used+f.glyphs[ch].Advance > width {
 					lines = append(lines, line.String())
@@ -183,7 +186,7 @@ func (g *Game) dialogText() (string, []dialogRow) {
 	rows = append(rows, dialogRow{})
 
 	if c.ReplyCount() == 0 {
-		add("1. Leave", 1)
+		add("1. [Esc]", 1)
 	}
 
 	for i := range c.ReplyCount() {
@@ -214,7 +217,9 @@ var dialogDown = image.Rect(547, 188, 566, 214)
 func (g *Game) updateDialog() {
 	p := &g.talk.plate
 	_, rows := g.dialogText()
+
 	mouse := plateCursor(platePlacement(g.winW, g.winH, p.panel, true))
+
 	click := inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft)
 
 	_, wheel := ebiten.Wheel()
@@ -270,12 +275,23 @@ func (g *Game) updateDialog() {
 
 func (g *Game) chooseReply(i int) {
 	c := &g.talk
-	c.plate.history = append(c.plate.history, c.speaker+": "+c.Answer().Text, "You: "+c.Reply(i).Text, "")
+
+	name := g.cfg.HeroName
+	if name == "" {
+		name = ">"
+	} else {
+		name += ":"
+	}
+
+	c.plate.history = append(c.plate.history, c.speaker+": "+c.Answer().Text, name+" "+c.Reply(i).Text, "")
 	c.Choose(i)
 }
 
 func (g *Game) drawDialog(screen *ebiten.Image) {
 	p := &g.talk.plate
+
+	speaker, rows := g.dialogText()
+
 	m := platePlacement(g.winW, g.winH, p.panel, true)
 	mouse := plateCursor(m)
 	dst := p.panel
@@ -309,7 +325,6 @@ func (g *Game) drawDialog(screen *ebiten.Image) {
 		button(241, dialogAction)
 	}
 
-	speaker, rows := g.dialogText()
 	if portrait := g.dialogPortrait(speaker); portrait != nil {
 		// Face the text and center both 57×57 and 59×59 portraits.
 		size := portrait.Bounds().Size()

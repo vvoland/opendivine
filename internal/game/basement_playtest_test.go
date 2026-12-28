@@ -7,6 +7,7 @@ package game
 import (
 	"fmt"
 	"image"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -577,6 +578,30 @@ func TestJournalJumpRevealsHiddenCompletion(t *testing.T) {
 	j.jumpLatest()
 	assert.Assert(t, !j.hideCompleted)
 	assert.Equal(t, j.entries[j.page], uint32(7))
+}
+
+func TestPlayRejectBrokenDialogueFont(t *testing.T) {
+	t.Parallel()
+	root, err := filepath.Abs("../../gamedata")
+	assert.NilError(t, err)
+	dir := t.TempDir()
+	for _, name := range []string{"static", "dat", "main", "localizations"} {
+		assert.NilError(t, os.Symlink(filepath.Join(root, name), filepath.Join(dir, name)))
+	}
+	fonts := filepath.Join(dir, "fonts")
+	assert.NilError(t, os.Mkdir(fonts, 0o755))
+	entries, err := os.ReadDir(filepath.Join(root, "fonts"))
+	assert.NilError(t, err)
+	const broken = "dialog_white.fnt"
+	for _, font := range entries {
+		if font.Name() != broken {
+			assert.NilError(t, os.Symlink(filepath.Join(root, "fonts", font.Name()), filepath.Join(fonts, font.Name())))
+		}
+	}
+	assert.NilError(t, os.WriteFile(filepath.Join(fonts, broken), []byte("invalid"), 0o600))
+	g, err := New(Config{GamedataDir: dir, Class: "warm", Zoom: 1, Dir: -1, WalkFrame: -1, Slot: -1})
+	assert.Assert(t, g == nil)
+	assert.ErrorContains(t, err, broken)
 }
 
 func TestPlayJournal(t *testing.T) {

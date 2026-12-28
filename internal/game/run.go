@@ -3,6 +3,7 @@
 package game
 
 import (
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -116,11 +117,12 @@ func Run(cfg Config) error {
 		}
 	}
 
-	if back, err := loadMenuBackdrop(cfg.GamedataDir, cfg.WindowW); err != nil {
-		log.Printf("menu backdrop: %v (using gradient fallback)", err)
-	} else {
-		menu.Backdrop = back
+	back, err := loadMenuBackdrop(cfg.GamedataDir, cfg.WindowW)
+	if err != nil {
+		return fmt.Errorf("load menu backdrop: %w", err)
 	}
+
+	menu.Backdrop = back
 
 	if music != nil {
 		label := cfg.MenuMusic
@@ -180,8 +182,7 @@ func (s *menuScreen) Update() (Screen, error) {
 	case mainmenu.ActionNewGame:
 		c, err := newCreator(s)
 		if err != nil {
-			log.Printf("character creation: %v", err)
-			return nil, nil
+			return nil, fmt.Errorf("character creation: %w", err)
 		}
 
 		return c, nil
@@ -238,7 +239,7 @@ func loadBackdrop(gamedataDir, name string) (*ebiten.Image, error) {
 	defer f.Close()
 	img, err := tga.Decode(f)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("decode backdrop %q: %w", path, err)
 	}
 	return ebiten.NewImageFromImage(img), nil
 }

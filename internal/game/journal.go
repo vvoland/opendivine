@@ -45,7 +45,7 @@ func (g *Game) loadJournal(dir string) error {
 		return err
 	}
 
-	data, err := archive.Read("dat/english/diary_quests.txt")
+	data, err := archive.Read("dat/" + filepath.Base(localizationDir(dir)) + "/diary_quests.txt")
 	if err != nil {
 		return err
 	}
@@ -56,7 +56,15 @@ func (g *Game) loadJournal(dir string) error {
 	}
 
 	g.journal = journal{keys: g.controls, quests: quests, status: make(map[uint32]uint32)}
-	j := &g.journal
+	if err := g.bindQuestEvents(); err != nil {
+		g.journal = journal{}
+		return err
+	}
+
+	return g.journal.loadArt(dir)
+}
+
+func (j *journal) loadArt(dir string) error {
 	// DiaryMainPlate640 in diary.bmg uses the parchment in list 12.
 	pages, err := creatorImages(dir, 12, 2)
 	if err != nil {
@@ -78,7 +86,7 @@ func (g *Game) loadJournal(dir string) error {
 
 	j.panel = ebiten.NewImageWithOptions(j.paper.Bounds(), nil)
 
-	return g.bindQuestEvents()
+	return nil
 }
 
 // Match transient (dialogue event, value) changes against the story's

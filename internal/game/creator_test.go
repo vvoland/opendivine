@@ -67,7 +67,8 @@ func TestCreatorStartsSelectedHeroWithVisibleSpawn(t *testing.T) {
 
 	assert.Assert(t, c.slot >= 0)
 	c.name, c.portrait, c.difficulty = " Mira ", 1, 2
-	loading := c.startGame()
+	loading, err := c.startGame()
+	assert.NilError(t, err)
 	assert.Assert(t, loading.backdrop != nil)
 	w, h := loading.Layout(1920, 1080)
 	assert.Equal(t, w, 1024)

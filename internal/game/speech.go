@@ -29,7 +29,7 @@ func (g *Game) loadSpeech() {
 		return
 	}
 
-	mono, err := os.ReadFile(filepath.Join(g.gameDir, "localizations/english/mono.cmp"))
+	mono, err := os.ReadFile(filepath.Join(localizationDir(g.gameDir), "mono.cmp"))
 	if err != nil {
 		log.Print(err)
 		return

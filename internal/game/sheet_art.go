@@ -5,6 +5,7 @@ package game
 import (
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"image"
 	"os"
 	"regexp"
@@ -63,7 +64,7 @@ func (a *sheetArt) load(dir string) error {
 		a.tabs[i], _ = strconv.Atoi(string(buttons[i+1][1]))
 	}
 
-	text, err := os.ReadFile(dir + "/localizations/english/text.cmp")
+	text, err := os.ReadFile(localizationDir(dir) + "/text.cmp")
 	if err != nil {
 		return err
 	}
@@ -116,7 +117,7 @@ func (a *sheetArt) load(dir string) error {
 	for _, id := range ids {
 		cell, err := r.DecodeCell(id)
 		if err != nil {
-			return err
+			return fmt.Errorf("decode image list 8 cell %d: %w", id, err)
 		}
 
 		a.images[id] = ebitenImageFromObject(cell)
@@ -125,7 +126,7 @@ func (a *sheetArt) load(dir string) error {
 	a.background = [3]*ebiten.Image{statusPlate: a.images[186], gearPlate: a.images[2], bagPlate: a.images[inventory]}
 	a.icons = make(map[int]*ebiten.Image)
 
-	a.equipmentList, _ = openImagelist(dir, 5)
+	a.equipmentList, err = openImagelist(dir, 5)
 
-	return nil
+	return err
 }

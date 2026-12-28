@@ -32,9 +32,8 @@ type Button struct {
 
 // Menu is the main-menu Screen.
 //
-// HasLiveGame controls whether Resume / Save are enabled. Backdrop,
-// if non-nil, is blitted behind the buttons; otherwise Draw falls
-// back to a programmatic gradient.
+// HasLiveGame controls whether Resume / Save are enabled.
+// Set Backdrop from the installed artwork before drawing.
 type Menu struct {
 	Buttons     []Button
 	HasLiveGame bool

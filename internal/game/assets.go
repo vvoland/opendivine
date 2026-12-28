@@ -73,8 +73,20 @@ func openImagelist(gameDir string, n int) (*cpacked.Reader, error) {
 	if err != nil {
 		return nil, err
 	}
-	st, _ := blob.Stat()
-	return cpacked.NewReader(idx, blob, st.Size())
+
+	st, err := blob.Stat()
+	if err != nil {
+		blob.Close()
+		return nil, err
+	}
+
+	r, err := cpacked.NewReader(idx, blob, st.Size())
+	if err != nil {
+		blob.Close()
+		return nil, fmt.Errorf("decode image list %d (%s, %s): %w", n, idxPath, blobPath, err)
+	}
+
+	return r, nil
 }
 
 // decodeFloorTile reads a 64x64 RGB565 raw tile (flags=0) from imagelist 2 and

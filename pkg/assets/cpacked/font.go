@@ -15,9 +15,9 @@ type Glyph struct {
 	X, Y, Advance int
 }
 
-// DecodeFont reads the printable ASCII subset of a game bitmap font.
-func DecodeFont(data []byte) ([128]Glyph, error) {
-	var glyphs [128]Glyph
+// DecodeFont reads the printable entries of the 256-slot bitmap font.
+func DecodeFont(data []byte) ([256]Glyph, error) {
+	var glyphs [256]Glyph
 
 	const header = 22
 	if len(data) < header+1024 || string(data[:11]) != "ML_FONT_01\x00" {
@@ -25,10 +25,12 @@ func DecodeFont(data []byte) ([128]Glyph, error) {
 	}
 
 	word := binary.LittleEndian.Uint32
-	for ch := 33; ch < 127; ch++ {
+	for ch := 33; ch < len(glyphs); ch++ {
 		// Offsets include the 256-word directory, but not the file header.
-		p := int(word(data[header+4*ch:]))
-		if p == 0 {
+		// Some extended slots contain negative offsets rather than records
+		// (e.g. slot 132 of dialog_white.fnt).
+		p := int(int32(word(data[header+4*ch:])))
+		if p <= 0 {
 			continue
 		}
 

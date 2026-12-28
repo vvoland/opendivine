@@ -3,6 +3,7 @@
 package game
 
 import (
+	"fmt"
 	"image"
 	"math"
 	"os"
@@ -22,7 +23,7 @@ type conversation struct {
 
 func loadConversation(dir string) (conversation, error) {
 	startup := filepath.Join(dir, "main", "startup")
-	english := filepath.Join(dir, "localizations", "english")
+	locale := localizationDir(dir)
 
 	data, err := os.ReadFile(filepath.Join(startup, "story.000"))
 	if err != nil {
@@ -34,7 +35,7 @@ func loadConversation(dir string) (conversation, error) {
 		return conversation{}, err
 	}
 
-	data, err = os.ReadFile(filepath.Join(english, "dialogtxt.dat"))
+	data, err = os.ReadFile(filepath.Join(locale, "dialogtxt.dat"))
 	if err != nil {
 		return conversation{}, err
 	}
@@ -44,7 +45,7 @@ func loadConversation(dir string) (conversation, error) {
 		return conversation{}, err
 	}
 
-	graph, err := os.ReadFile(filepath.Join(english, "dialogs.div"))
+	graph, err := os.ReadFile(filepath.Join(locale, "dialogs.div"))
 	if err != nil {
 		return conversation{}, err
 	}
@@ -68,7 +69,7 @@ func loadConversation(dir string) (conversation, error) {
 
 	c := conversation{Session: session, bindings: bindings, entries: entries}
 	if err := c.plate.load(dir); err != nil {
-		return conversation{}, err
+		return conversation{}, fmt.Errorf("load dialogue plate: %w", err)
 	}
 
 	return c, nil
