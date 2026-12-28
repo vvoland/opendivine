@@ -93,3 +93,15 @@ func (g *Game) Layout(outsideWidth, outsideHeight int) (int, int) {
 	g.winW, g.winH = outsideWidth, outsideHeight
 	return outsideWidth, outsideHeight
 }
+
+// Double the interface only when the full default viewport still fits.
+func uiScale(w, h int) float64 {
+	switch {
+	case w >= 4*defaultWindowW && h >= 4*defaultWindowH:
+		return 4
+	case w >= 2*defaultWindowW && h >= 2*defaultWindowH:
+		return 2
+	default:
+		return 1
+	}
+}

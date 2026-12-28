@@ -62,14 +62,21 @@ func (f *plateFont) width(text string) int {
 }
 
 func (f *plateFont) left(dst *ebiten.Image, x, y int, text string) {
+	f.leftScaled(dst, float64(x), float64(y), 1, text)
+}
+
+func (f *plateFont) leftScaled(dst *ebiten.Image, x, y, scale float64, text string) {
 	for _, ch := range text {
 		ch = f.character(ch)
 
 		glyph := f.glyphs[ch]
 		if im := f.images[ch]; im != nil {
-			blit(dst, im, x+glyph.X, y-glyph.Y)
+			op := &ebiten.DrawImageOptions{}
+			op.GeoM.Scale(scale, scale)
+			op.GeoM.Translate(x+float64(glyph.X)*scale, y-float64(glyph.Y)*scale)
+			dst.DrawImage(im, op)
 		}
 
-		x += glyph.Advance
+		x += float64(glyph.Advance) * scale
 	}
 }

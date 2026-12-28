@@ -16,7 +16,6 @@ import (
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 	"github.com/hajimehoshi/ebiten/v2/vector"
-	"grono.dev/opendivine/pkg/assets/cpacked"
 	"grono.dev/opendivine/pkg/assets/gametext"
 	"grono.dev/opendivine/pkg/assets/soundcmp"
 )
@@ -41,7 +40,11 @@ type hud struct {
 
 // The custom IDs belong to the full-size form, not the order of the
 // clipbutton declarations. Inventory is the equipment button in this BMG.
-var hudControls = [...]string{"Inventory", "Chest", "Statistics", "Weapons", "Spells", "Potions", "Automap", "Options", "Pause", "Skills", "Diary", "Fight"}
+// Leave unsupported slots blank on the original backdrop.
+var hudControls = [...]string{
+	0: "Inventory", 1: "Chest", 2: "Statistics",
+	8: "Pause", 10: "Diary", 11: "Fight",
+}
 
 func loadHUD(dir string) (*hud, error) {
 	f, err := os.Open(dir + "/dat/flat.cmp")
@@ -75,20 +78,17 @@ func loadHUD(dir string) (*hud, error) {
 		return nil, err
 	}
 
-	lists := map[int]*cpacked.Reader{}
-	for _, n := range []int{8, 3} {
-		lists[n], err = openImagelist(dir, n)
-		if err != nil {
-			return nil, err
-		}
+	art, err := openImagelist(dir, 8)
+	if err != nil {
+		return nil, err
 	}
 
 	decode := func(list, id int) (*ebiten.Image, error) {
-		if lists[list] == nil {
+		if list != 8 {
 			return nil, fmt.Errorf("invalid HUD image list %d", list)
 		}
 
-		cell, err := lists[list].DecodeCell(id)
+		cell, err := art.DecodeCell(id)
 		if err != nil {
 			return nil, fmt.Errorf("decode image list %d cell %d: %w", list, id, err)
 		}
@@ -121,6 +121,10 @@ func loadHUD(dir string) (*hud, error) {
 	area := regexp.MustCompile(`area\s*\((\d+),\s*(\d+)\)\s*-\s*\((\d+),\s*(\d+)\)`)
 
 	for id, name := range hudControls {
+		if name == "" {
+			continue
+		}
+
 		_, block, _ := strings.Cut(string(data), `name "Energy Slot Plate `+name+` Button"`)
 		block, _, _ = strings.Cut(block, "end clipbutton")
 		a, t := area.FindStringSubmatch(block), tip.FindStringSubmatch(block)
@@ -193,7 +197,7 @@ func loadHUD(dir string) (*hud, error) {
 
 func (g *Game) hudPosition(mx, my int) (x, y, k float64, cursor image.Point) {
 	size := g.hud.back.Bounds().Size()
-	k = min(1, float64(g.winW)/float64(size.X), float64(g.winH)/float64(size.Y))
+	k = uiScale(g.winW, g.winH)
 	x = math.Floor((float64(g.winW) - float64(size.X)*k) / 2)
 	y = math.Floor(float64(g.winH) - float64(size.Y)*k)
 
@@ -250,9 +254,6 @@ func (g *Game) updateHUD() bool {
 			h.paused = !h.paused
 		case "Fight":
 			g.setCombat(!g.player.Combat)
-		default:
-			g.saveNotice = b.tip + ": not implemented"
-			g.noticeTicks = 2 * engineTPS
 		}
 
 		return true
@@ -294,6 +295,10 @@ func (g *Game) drawHUD(dst *ebiten.Image) {
 	var tip string
 
 	for i, b := range h.buttons {
+		if hudControls[i] == "" {
+			continue
+		}
+
 		if hudControls[i] == "Fight" && g.player.Combat {
 			b = h.combat
 		}
@@ -341,14 +346,16 @@ func (g *Game) drawHUD(dst *ebiten.Image) {
 	dst.DrawImage(h.panel, op)
 
 	if h.paused {
-		h.font.center(dst, g.winW-60, 5, "Game paused")
+		const paused = "Game paused"
+		h.font.leftScaled(dst, float64(g.winW)-float64(60+h.font.width(paused)/2)*k, 5*k, k, paused)
 	}
 
 	if tip != "" {
 		mx, my := ebiten.CursorPosition()
-		w := h.font.width(tip) + 12
-		left := max(0, min(mx-w/2, g.winW-w))
-		vector.FillRect(dst, float32(left), float32(my-25), float32(w), 20, color.NRGBA{0, 0, 0, 225}, false)
-		h.font.left(dst, left+6, my-23, tip)
+		w := float64(h.font.width(tip)+12) * k
+		left := max(0, min(float64(mx)-w/2, float64(g.winW)-w))
+		top := max(0, float64(my)-25*k)
+		vector.FillRect(dst, float32(left), float32(top), float32(w), float32(20*k), color.NRGBA{0, 0, 0, 225}, false)
+		h.font.leftScaled(dst, left+6*k, top+2*k, k, tip)
 	}
 }

@@ -268,7 +268,8 @@ func (j *journal) draw(screen *ebiten.Image, w, h int) {
 
 	if !j.open {
 		if j.unread {
-			j.notice.left(screen, 16, h-32, "Journal updated")
+			k := uiScale(w, h)
+			j.notice.leftScaled(screen, 16*k, float64(h)-32*k, k, "Journal updated")
 		}
 
 		return

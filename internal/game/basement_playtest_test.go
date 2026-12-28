@@ -262,6 +262,40 @@ func TestPlayKnifeCondition(t *testing.T) {
 	assert.Equal(t, loaded.carriedTip(itemStack{class: in.ObjID, count: 1, index: loaded.bag.worn["Weapon"]})[0].text, "Second Knife")
 }
 
+func TestPlayScaledControls(t *testing.T) {
+	t.Parallel()
+	const dir = "../../gamedata"
+	spawn, err := ReadSpawn(dir)
+	assert.NilError(t, err)
+	g, err := New(Config{GamedataDir: dir, Region: spawn.Region, PosX: spawn.X, PosY: spawn.Y, Class: "warm", Zoom: 1, Dir: -1, WalkFrame: -1, Slot: -1})
+	assert.NilError(t, err)
+	g.openOrClosePlate(bagPlate)
+	for _, size := range []struct {
+		w, h  int
+		scale float64
+	}{
+		{1024, 768, 1}, {1280, 720, 1}, {1920, 1080, 1}, {3440, 1080, 1},
+		{2560, 1440, 2}, {3840, 2160, 2}, {5120, 2880, 4}, {7680, 4320, 4},
+	} {
+		g.Layout(size.w, size.h)
+		// The weapons tab is 103 pixels into the bag at native size.
+		mx := size.w/2 + int((60+103)*size.scale)
+		my := size.h - int((367-30)*size.scale)
+		id, pt := g.plateAt(mx, my)
+		assert.Equal(t, id, bagPlate)
+		assert.Assert(t, pt.In(tabBox(1)))
+
+		// Check the center of the combat button after resizing the window.
+		hud := g.hud.back.Bounds().Size()
+		button := g.hud.combat.area
+		center := button.Min.Add(button.Max).Div(2)
+		mx = size.w/2 + int(float64(center.X-hud.X/2)*size.scale)
+		my = size.h - int(float64(hud.Y-center.Y)*size.scale)
+		_, _, _, pt = g.hudPosition(mx, my)
+		assert.Assert(t, pt.In(button))
+	}
+}
+
 func TestPlayPanelsKeepWalking(t *testing.T) {
 	t.Parallel()
 	const dir = "../../gamedata"

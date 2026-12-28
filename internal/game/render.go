@@ -73,20 +73,26 @@ func (g *Game) drawObjectTip(dst *ebiten.Image, cursor image.Point, lines []tipR
 		w = max(w, line.font.width(line.text))
 	}
 
-	w += 12
-	h := len(lines)*11 + 10
-	x := max(0, min(cursor.X, g.winW-w))
+	k := uiScale(g.winW, g.winH)
+	width := float64(w+12) * k
+	h := float64(len(lines)*11+10) * k
+	x := max(0, min(float64(cursor.X), float64(g.winW)-width))
 
-	y := cursor.Y + 35
-	if carried || y+h > g.winH {
-		y = max(0, cursor.Y-h)
+	y := float64(cursor.Y) + 35*k
+	if carried || y+h > float64(g.winH) {
+		y = max(0, float64(cursor.Y)-h)
 	}
 
-	vector.FillRect(dst, float32(x), float32(y), float32(w), float32(h), color.NRGBA{0, 0, 0, 155}, false)
-	lines[0].font.center(dst, x+w/2, y+3, lines[0].text)
+	vector.FillRect(dst, float32(x), float32(y), float32(width), float32(h), color.NRGBA{0, 0, 0, 155}, false)
 
-	for i, line := range lines[1:] {
-		line.font.center(dst, x+w/2, y+16+i*11, line.text)
+	for i, line := range lines {
+		offset := 5 + i*11
+		if i == 0 {
+			offset = 3
+		}
+
+		left := x + float64((w+12)/2-line.font.width(line.text)/2)*k
+		line.font.leftScaled(dst, left, y+float64(offset)*k, k, line.text)
 	}
 }
 

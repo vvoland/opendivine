@@ -75,11 +75,11 @@ func (p *dialogPlate) load(dir string) error {
 // Keep the controls in native plate coordinates even on small windows.
 func platePlacement(w, h int, panel *ebiten.Image, bottom bool) ebiten.GeoM {
 	size := panel.Bounds().Size()
-	scale := min(1.0, float64(w)/float64(size.X), float64(h)/float64(size.Y))
+	scale := uiScale(w, h)
 
 	x, y := float64(w)-float64(size.X)*scale, float64(h)-float64(size.Y)*scale
 	if bottom {
-		y = max(0, y-12)
+		y = max(0, y-12*scale)
 	} else {
 		y /= 2
 	}

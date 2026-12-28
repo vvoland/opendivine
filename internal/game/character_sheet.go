@@ -47,14 +47,14 @@ var closeButtons = [...]image.Point{
 func (g *Game) platePosition(id plate) (x, y, scale float64) {
 	size := g.bag.art.background[id].Bounds().Size()
 
-	scale = min(1, float64(g.winW)/float64(size.X), float64(g.winH)/float64(size.Y))
-	x, y = 100, 100
+	scale = uiScale(g.winW, g.winH)
+	x, y = 100*scale, 100*scale
 
 	switch id {
 	case statusPlate:
-		x, y = float64(g.winW/2-382), float64(g.winH-367)
+		x, y = float64(g.winW/2)-382*scale, float64(g.winH)-367*scale
 	case bagPlate:
-		x, y = float64(g.winW/2+60), float64(g.winH-367)
+		x, y = float64(g.winW/2)+60*scale, float64(g.winH)-367*scale
 	}
 
 	x = math.Floor(max(0, min(x, float64(g.winW)-float64(size.X)*scale)))
