@@ -4,7 +4,7 @@
 set -euo pipefail
 
 usage() {
-    echo "Usage: $0 [start | capture DIR [COUNT DELAY] | {move|click} DIR X Y [COUNT DELAY] | drag DIR X Y X2 Y2 | key DIR KEY [COUNT DELAY] | stop DIR]" >&2
+    echo "Usage: $0 [start [--trace-audio] | capture DIR [COUNT DELAY] | {move|click} DIR X Y [COUNT DELAY] | drag DIR X Y X2 Y2 | key DIR KEY [COUNT DELAY] | stop DIR]" >&2
     exit 2
 }
 
@@ -22,7 +22,8 @@ wait_for() {
 
 action=${1:-menu}
 case $action in
-    menu|start) (($# <= 1)) || usage ;;
+    menu) (($# <= 1)) || usage ;;
+    start) (($# == 1)) || [[ $# == 2 && $2 == --trace-audio ]] || usage ;;
     move|click|drag|key|capture|stop)
         out=${2:-}
         [[ $out =~ ^_build/reference\.[[:alnum:]]{6}$ && -d $out/ready && ! -d $out/stopped ]] || usage
@@ -91,6 +92,17 @@ echo "Reference captures: $out" >&2
 work=$(mktemp -d /tmp/opendivine.XXXXXX)
 trap 'rm -rf -- "$work"' EXIT
 timeout 180 cp -R --reflink=auto "$data/." "$work/game"
+if [[ ${2:-} == --trace-audio ]]; then
+    # Breakpoint addresses and register layouts are specific to this build.
+    expected=cd9f7a07c7a605c21052b3517346c7a63083063fb491276a3e4c9836c9b42a67
+    if [[ $(sha256sum "$work/game/div.exe") != "$expected "* ]]; then
+        echo 'Unknown div.exe build; refusing to set audio breakpoints' >&2
+        exit 1
+    fi
+    command -v winedbg >/dev/null
+    command -v python3 >/dev/null
+    cp hack/reference-audio.py "$work/trace.py"
+fi
 exec 3>"$out/wine.log"
 runner=()
 if ((EUID == 0)); then

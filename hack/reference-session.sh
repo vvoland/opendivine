@@ -48,6 +48,11 @@ key() {
 }
 
 log start
+if [[ -f $HOME/trace.py ]]; then
+    # Give headless Wine a playback device without touching host audio.
+    export ALSA_CONFIG_PATH="$HOME/alsa.conf"
+    echo 'pcm.!default { type null hint { show on description "Default output" } }' >"$ALSA_CONFIG_PATH"
+fi
 timeout 30 wineboot -i </dev/null
 (cd "$HOME/game" && exec wine explorer /desktop=Reference,1024x768 div.exe) </dev/null &
 for _ in {1..30}; do
@@ -97,10 +102,21 @@ if [[ $1 == menu ]]; then
     exit 0
 fi
 
+if [[ -f $HOME/trace.py ]]; then
+    python3 -u "$HOME/trace.py" "$start" >audio.log &
+    tracer=$!
+    for _ in {1..100}; do
+        kill -0 "$tracer"
+        [[ ! -e audio-ready ]] || break
+        sleep 0.1
+    done
+    test -e audio-ready
+fi
 mkdir ready
 while true; do
     deadline=$((SECONDS + 600))
     until [[ -f request ]]; do
+        if [[ -n ${tracer:-} ]]; then kill -0 "$tracer"; fi
         ((SECONDS < deadline)) || exit 1
         sleep 0.1
     done

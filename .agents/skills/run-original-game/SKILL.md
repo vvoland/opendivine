@@ -1,6 +1,6 @@
 ---
 name: run-original-game
-description: Run the original Divine Divinity div.exe under Wine to capture screenshots, inspect gameplay and tooltips, or verify OpenDivine behavior against the original game.
+description: Run the original Divine Divinity div.exe under Wine to capture screenshots, inspect gameplay and tooltips, trace sound and voice calls with WineDbg, or verify OpenDivine behavior against the original game.
 ---
 
 # Capture the original game
@@ -67,6 +67,51 @@ If the tooltip says Barrel, locate the blade on the barrel lid and move a few pi
 Record the exact wording, colors and values in the capture.
 Compare fresh sessions before treating values as constants: the same placement yielded Cracked Knife (1/1) and New Knife (8/9) on different runs.
 Distinguish observations from inferred engine rules.
+
+## Trace original sound effects and voices
+
+Use `bash hack/reference.sh start --trace-audio` instead of `start` when checking which sound a game action requests.
+This requires Python 3 and WineDbg and only accepts the checked `div.exe` build.
+Never bypass the build check: the breakpoints and register layout depend on it.
+The session attaches one debugger inside the disposable prefix and uses a silent ALSA device.
+Use the normal input and stop commands above, not a second debugger.
+
+Compare `audio.log` with `actions.log` in the capture directory, using the shared millisecond timestamps.
+Inspect the screenshots too: no sound after an ignored key proves nothing.
+Check `wine.log` on failure and stop the session if it is still running.
+
+- `sound (2, 7, 0, 10) from 0x45b701` is a resolved `nsound.dat` class and the return address of its caller.
+  The tuple is `(domain, key_a, key_b, key_c)`; see `re_docs/formats/sound.md`.
+  The breakpoint at `0x548b12` reads the four words at `ESI+4` after lookup, so repeated requests still appear even when the file is cached.
+  Resolve the class in the bank and check all its variants, not just filenames that sound plausible.
+- `voice voice\i1. from 0x474e67` is a voice request at `0x54aa90`, before suffix resolution.
+  Check the selected locale's `voice.cmp` for `voice/i1.ogg` and watch for later fallback requests.
+- These are requests, not proof of audible output or of a particular random variant.
+  Don't use debugger timings as precise playback durations.
+
+For a quick check, choose the male warrior as above and look for the introduction voice request.
+At the bedside press `c`, then click Fight at `(598,746)` twice, checking each capture.
+The key changes stance silently; each click requests `(2, 7, 0, 10)` (`MMScroll.wav`).
+Repeat with the knife equipped to separate the pickup sound from the stance change.
+
+## Check OpenDivine playback without speakers
+
+In the Linux dev container, run the OpenDivine build from the repository root using the paced ALSA meter:
+
+```fish
+go build -o _build/od .
+env ALSA_CONFIG_PATH=$PWD/hack/audio-meter.conf xvfb-run -a _build/od -skipmenu -w 1024 -h 768 -zoom 1 -class warm
+```
+
+For automated input, run the game and `xdotool` in the same private `xvfb-run` session and stop the game when done.
+Do not pass this config to the Wine launcher, which changes directories and users.
+The meter prints the stream format, signal onset and gaps of at least 150 ms to stderr, without saving any audio.
+Check for the format line: a different backend such as PulseAudio can bypass ALSA.
+An unpaced null device can finish a 24-second speech in a single frame.
+Use the real Ebiten update loop and compare transitions with the recording lengths, then skip a line and check the next speaker and story event.
+For a simple effect, open the basement chest, take the gold and close it with a pause between actions.
+Three bursts check playback, not clip identity, volume or sound quality.
+Continuous music masks gaps, so isolate voice or effect playback before attributing a burst to a specific action.
 
 ## Finish
 
