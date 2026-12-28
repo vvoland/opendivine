@@ -393,6 +393,7 @@ func TestPlayBasementExit(t *testing.T) {
 	}
 
 	assert.Assert(t, g.camX < 6100 && g.player.X > 7500)
+	assert.Assert(t, g.visibleShroud() == nil)
 
 	for range 80 {
 		p.step(0, 0)
@@ -424,6 +425,10 @@ func TestPlayBasementExit(t *testing.T) {
 	assert.Assert(t, scene.done && !g.hasDest && !scene.second)
 	assert.Equal(t, g.camX, g.player.X)
 	assert.Equal(t, g.camY, g.player.Y)
+	// Watching the scene must not explore the street for the hero.
+	fog := g.visibleShroud()
+	assert.Assert(t, fog != nil && fog.opaqueAt(scene.target.actor.X, scene.target.actor.Y))
+
 	path := filepath.Join(t.TempDir(), "street.json")
 	assert.NilError(t, g.save(path))
 	loaded, err := loadGame(g.cfg, path)
@@ -443,6 +448,35 @@ func TestPlayBasementExit(t *testing.T) {
 	assert.Assert(t, loaded.checkSightScene())
 	s := loaded.cutaway
 	assert.Equal(t, len(s.playing.lines), 7)
+	assert.Assert(t, loaded.visibleShroud() == nil)
+
+	// Remembering a dialogue event is not itself a spell. Replay the
+	// same cue without its caster and with a different spell.
+	for _, missingCaster := range []bool{true, false} {
+		cue := *s.playing
+		cue.lines = cue.lines[5:]
+		cue.remaining = 0
+		key := cue.lines[0].Event
+		actions := loaded.talk.bindings.Speech.Actions
+		original := actions[key]
+		changed := slices.Clone(original)
+		for i := range changed {
+			if changed[i].Caster != "" {
+				if missingCaster {
+					changed[i].Caster = "absent"
+				} else {
+					changed[i].Spell = 0
+				}
+			}
+		}
+		actions[key] = changed
+		probe := *s
+		probe.playing = &cue
+		loaded.stepSpeech(&probe)
+		assert.Assert(t, !s.target.actor.Frozen && loaded.talk.Event(37))
+		loaded.talk.SetEvent(37, false)
+		actions[key] = original
+	}
 
 	for range 6 {
 		assert.Assert(t, !s.target.actor.Frozen)
@@ -500,6 +534,7 @@ func TestPlayBasementExit(t *testing.T) {
 	}
 
 	assert.Assert(t, scene.second && scene.playing != nil)
+	assert.Assert(t, g.visibleShroud() == nil)
 }
 
 func TestJournalJumpRevealsHiddenCompletion(t *testing.T) {

@@ -8,6 +8,7 @@ type ExitScene struct {
 	ID, Goal      uint32
 	From, Through string
 	NPC, Frame    string
+	HideShroud    bool
 }
 
 // Only bind fully literal inputs. An unbound column or a remapping would
@@ -114,11 +115,23 @@ func (s *Story) exitScenes() []ExitScene {
 			}
 
 			frame := actions[3].Arguments
-			scenes = append(scenes, ExitScene{ID: id, Goal: edge.Goal, From: strings.TrimPrefix(left[1].Text, "REGION_"), Through: strings.TrimPrefix(right[1].Text, "REGION_"), NPC: strings.TrimPrefix(frame[0].Value.Text, "NPC_"), Frame: frame[1].Value.Text})
+			scenes = append(scenes, ExitScene{ID: id, Goal: edge.Goal, From: strings.TrimPrefix(left[1].Text, "REGION_"), Through: strings.TrimPrefix(right[1].Text, "REGION_"), NPC: strings.TrimPrefix(frame[0].Value.Text, "NPC_"), Frame: frame[1].Value.Text, HideShroud: hidesShroud(actions)})
 		}
 	}
 
 	return scenes
+}
+
+func hidesShroud(actions []Action) bool {
+	hidden := false
+
+	for _, a := range actions {
+		if a.call("SetRenderShroud", SymbolEngine, 1) && a.Arguments[0].Value.Text == "ENGINE_GAME" {
+			hidden = a.Arguments[1].Value.Bits == 0
+		}
+	}
+
+	return hidden
 }
 
 // This cutaway can lock input and follow a single actor. Reject other
@@ -129,7 +142,7 @@ func cameraScene(a []Action, goal uint32) bool {
 	}
 
 	for i, name := range []string{"SetRenderShroud", "InterfaceDisabled", "SetLineOfSightClipping"} {
-		if !a[i].call(name, SymbolEngine, 1) || a[i].Arguments[0].Value.Text != "ENGINE_GAME" || a[i].Arguments[1].Value.Bits != []uint32{0, 1, 0}[i] {
+		if !a[i].call(name, SymbolEngine, 1) || a[i].Arguments[0].Value.Text != "ENGINE_GAME" || (i != 0 && a[i].Arguments[1].Value.Bits != []uint32{0, 1, 0}[i]) {
 			return false
 		}
 	}

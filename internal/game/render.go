@@ -23,7 +23,8 @@ import (
 )
 
 func (g *Game) visibleShroud() *shroud {
-	if g.hideShroud {
+	// SetRenderShroud changes visibility, not exploration.
+	if g.hideShroud || (g.cutaway != nil && g.cutaway.hideShroud) {
 		return nil
 	}
 

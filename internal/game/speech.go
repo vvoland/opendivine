@@ -95,6 +95,7 @@ func (g *Game) checkSightScene() bool {
 			}
 
 			if g.beginSpeech(s, rule.Message) {
+				s.hideShroud = rule.HideShroud
 				s.second = true
 				return true
 			}
@@ -150,15 +151,25 @@ func (g *Game) stepSpeech(s *exitScene) {
 			continue
 		}
 
+		if act.Event != 0 {
+			g.talk.SetEvent(act.Event, act.Enabled)
+			continue
+		}
+
 		n := g.sceneActor(act.NPC)
 		if n == nil {
 			continue
 		}
 
-		if act.FreezeEvent != 0 {
-			n.actor.Frozen = true
-
-			g.talk.SetEvent(act.FreezeEvent, true)
+		if act.Caster != "" {
+			// Only the scripted level-99 freeze is understood. Do not turn
+			// lower-level casts into permanent status changes.
+			if act.Spell == 5 && act.Level == 99 && g.sceneActor(act.Caster) != nil {
+				n.actor.Frozen = true
+				if n != s.target && !slices.Contains(s.others, n) {
+					s.others = append(s.others, n)
+				}
+			}
 		} else if id, ok := n.sprites.frames[act.Frame]; ok {
 			if n.startFrame(id) && n != s.target && !slices.Contains(s.others, n) {
 				s.others = append(s.others, n)

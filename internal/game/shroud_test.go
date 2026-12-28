@@ -11,6 +11,14 @@ import (
 	"grono.dev/opendivine/internal/game/character"
 )
 
+func TestShroudCutawayWithoutRenderAction(t *testing.T) {
+	t.Parallel()
+
+	fog := newShroud()
+	g := Game{shrouds: map[int]*shroud{0: fog}, cutaway: &exitScene{}}
+	assert.Assert(t, g.visibleShroud() == fog)
+}
+
 func TestShroudSight14(t *testing.T) {
 	t.Parallel()
 

@@ -11,13 +11,17 @@ type SpeechRules struct {
 }
 
 type SpeechAction struct {
-	NPC, Frame         string
-	FreezeEvent, Delay uint32
+	NPC, Frame   string
+	Event, Delay uint32
+	Enabled      bool
+	Caster       string
+	Spell, Level uint32
 }
 
 type SightRule struct {
 	Seen, Focus, Message string
 	Unless               uint32
+	HideShroud           bool
 }
 
 // A literal event is identified by its goal as well as its arguments.
@@ -134,21 +138,18 @@ func (s *Story) grandchildOf(id, parent uint32) bool {
 }
 
 func lineActions(goal uint32, actions []Action, events map[eventKey][]Action, symbols map[string]uint32) []SpeechAction {
-	var (
-		out    []SpeechAction
-		target string
-	)
+	var out []SpeechAction
 
 	for _, a := range actions {
 		v := a.Arguments
 		switch {
 		case a.call("StartScriptFrame", SymbolNPC, 3):
 			out = append(out, SpeechAction{NPC: strings.TrimPrefix(v[0].Value.Text, "NPC_"), Frame: v[1].Value.Text})
-		case a.call("CastSpellOn", SymbolNPC, 1, SymbolNPC, 1) && v[1].Value.Bits == 5:
-			target = strings.TrimPrefix(v[2].Value.Text, "NPC_")
-		case a.call("SetAndRememberDialogEvent", SymbolDialogEvent, 1) && target != "" && v[1].Value.Bits == 1:
+		case a.call("CastSpellOn", SymbolNPC, 1, SymbolNPC, 1):
+			out = append(out, SpeechAction{Caster: strings.TrimPrefix(v[0].Value.Text, "NPC_"), Spell: v[1].Value.Bits, NPC: strings.TrimPrefix(v[2].Value.Text, "NPC_"), Level: v[3].Value.Bits})
+		case a.call("SetAndRememberDialogEvent", SymbolDialogEvent, 1) && v[1].Value.Bits <= 1:
 			if id, ok := symbols[v[0].Value.Text]; ok {
-				out = append(out, SpeechAction{NPC: target, FreezeEvent: id})
+				out = append(out, SpeechAction{Event: id, Enabled: v[1].Value.Bits == 1})
 			}
 		case a.call("LaunchTimer", SymbolEngine, 3, 1) && v[0].Value.Text == "ENGINE_GAME":
 			for _, end := range events[eventKey{goal, "TimerFinished", v[1].Value}] {
@@ -204,7 +205,10 @@ func (net *Network) sightRule(join Node, edge Edge, events map[eventKey][]Action
 		return r, false
 	}
 
-	for _, cam := range events[eventKey{edge.Goal, "DoStartScene", launch[0].Arguments[0].Value}] {
+	start := events[eventKey{edge.Goal, "DoStartScene", launch[0].Arguments[0].Value}]
+
+	r.HideShroud = hidesShroud(start)
+	for _, cam := range start {
 		if !cam.call("MoveCameraToNpc", SymbolNPC, 3, 1) {
 			continue
 		}

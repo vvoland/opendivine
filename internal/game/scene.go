@@ -20,6 +20,7 @@ type exitScene struct {
 	second        bool
 	delay         uint32
 	waiting       bool
+	hideShroud    bool
 }
 
 func (g *Game) bindScenes() {
@@ -29,7 +30,7 @@ func (g *Game) bindScenes() {
 	}
 
 	for _, rule := range g.talk.bindings.Scenes {
-		s := exitScene{id: rule.ID, goal: rule.Goal}
+		s := exitScene{id: rule.ID, goal: rule.Goal, hideShroud: rule.HideShroud}
 
 		for i := range table.Records {
 			r := &table.Records[i]
