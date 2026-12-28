@@ -4,7 +4,7 @@
 # Linux only. Installs runtime or development system dependencies for
 # Ebitengine's GLFW backend. Use 'dev' for build headers/toolchain,
 # otherwise runtime libraries are installed. Detects apt, dnf, yum,
-# pacman, zypper, apk.
+# pacman, zypper, apk. Use 'wine' on Debian amd64 for reference captures.
 
 set -euo pipefail
 
@@ -25,6 +25,7 @@ case "${1:-}" in
     "") ;;
     runtime) ;;
     dev) mode=dev ;;
+    wine) mode=wine ;;
     *) die "unknown flag: $1" ;;
 esac
 
@@ -64,6 +65,16 @@ install_linux_deps() {
     pm=$(detect_pm)
     log "package manager: $pm"
     log "install mode: $mode"
+    if [ "$mode" = wine ]; then
+        [[ $pm == apt && $(dpkg --print-architecture) == amd64 ]] || die "reference captures require Debian amd64"
+        export DEBIAN_FRONTEND=noninteractive
+        dpkg --add-architecture i386
+        apt-get update -qq
+        apt-get install -y --no-install-recommends \
+            wine wine32:i386 libgl1:i386 libglx-mesa0:i386 libgl1-mesa-dri:i386 \
+            libvulkan1:i386 fonts-liberation xvfb xauth xdotool imagemagick
+        return
+    fi
     case "$pm" in
         apt)
             export DEBIAN_FRONTEND=noninteractive
