@@ -174,6 +174,108 @@ func TestPlayBasementTooltips(t *testing.T) {
 	assert.Equal(t, len(want), 0, "missing objects: %v", want)
 }
 
+func TestPlayBasementObjects(t *testing.T) {
+	t.Parallel()
+	const dir = "../../gamedata"
+	spawn, err := ReadSpawn(dir)
+	assert.NilError(t, err)
+	g, err := New(Config{GamedataDir: dir, Region: spawn.Region, PosX: spawn.X, PosY: spawn.Y,
+		Class: "warm", Zoom: 1, Dir: -1, WalkFrame: -1, Slot: -1})
+	assert.NilError(t, err)
+	p := playtest{t: t, game: g}
+	find := func(x, y int) *objectInst {
+		t.Helper()
+		i := slices.IndexFunc(g.insts, func(in objectInst) bool { return in.X == x && in.Y == y && in.Interactive })
+		assert.Assert(t, i >= 0, "missing object at %d,%d", x, y)
+		return &g.insts[i]
+	}
+	click := func(in *objectInst) {
+		t.Helper()
+		p.click(float64(in.X+in.SpriteW/2), float64(in.Y-in.Elev+in.SpriteH/2))
+	}
+	candle := find(10462, 58392)
+	click(candle)
+	assert.Equal(t, candle.ObjID, 2354)
+	click(candle)
+	assert.Equal(t, candle.ObjID, 2329)
+	for range objectAnimationTicksPerFrame {
+		g.advanceObjectAnimations()
+	}
+	assert.Assert(t, candle.AnimationFrame > 0)
+	click(candle)
+
+	barrel := find(9545, 58415)
+	// The other barrel overlaps the lower half of the rear barrel.
+	p.click(9573, 58432)
+	assert.Equal(t, barrel.ObjID, 139)
+	assert.Assert(t, g.bag.container == barrel && barrel.Open)
+	g.closeContainer()
+	g.setCombat(true)
+	p.click(9573, 58432)
+	assert.Assert(t, g.bag.container == barrel && barrel.Open && !barrel.locked())
+	assert.DeepEqual(t, tipText(g.objectTip(barrel)), []string{"Broken barrel", "Contains nothing", "Weight 300"})
+	assert.Equal(t, g.player.AnimSlot, 6)
+	assert.Equal(t, find(9564, 58444).ObjID, 1480)
+	path := filepath.Join(t.TempDir(), "objects.json")
+	assert.NilError(t, g.save(path))
+	g, err = loadGame(g.cfg, path)
+	assert.NilError(t, err)
+	assert.Equal(t, find(candle.X, candle.Y).ObjID, 2354)
+	assert.DeepEqual(t, tipText(g.objectTip(find(barrel.X, barrel.Y))), tipText(g.objectTip(barrel)))
+	p.game = g
+	front := find(9564, 58444)
+	g.clickWorld(9592, 58491)
+	for range 100 {
+		p.step(0, 0)
+		if g.player.AnimSlot == 2 {
+			break
+		}
+	}
+	assert.Equal(t, g.player.AnimSlot, 2)
+	g.setCombat(false)
+	p.step(0, 0)
+	assert.Equal(t, front.ObjID, 1480)
+	g.setCombat(true)
+	p.click(9592, 58491)
+	assert.Equal(t, front.ObjID, 1621)
+	knife := find(9583, 58508)
+	click(knife)
+	assert.Assert(t, knife.taken)
+}
+
+func TestPlayBasementChest(t *testing.T) {
+	t.Parallel()
+	const dir = "../../gamedata"
+	spawn, err := ReadSpawn(dir)
+	assert.NilError(t, err)
+	g, err := New(Config{GamedataDir: dir, Region: spawn.Region, PosX: spawn.X, PosY: spawn.Y,
+		Class: "warm", Zoom: 1, Dir: -1, WalkFrame: -1, Slot: -1})
+	assert.NilError(t, err)
+	p := playtest{t: t, game: g}
+	p.click(9980, 58593)
+	chest := g.bag.container
+	assert.Assert(t, chest != nil && chest.Open)
+	assert.Equal(t, chest.contents.Count, 1)
+	// Original 1024x768 chest capture: the pile at (280,204) contains 25 gold.
+	g.Layout(1024, 768)
+	id, cursor := g.plateAt(280, 204)
+	assert.Equal(t, id, containerPlate)
+	g.clickSheet(id, cursor)
+	assert.Equal(t, chest.contents.Count, 0)
+	g.clickSheet(id, closeButtons[id])
+	assert.Assert(t, g.bag.container == nil && !chest.Open)
+	path := filepath.Join(t.TempDir(), "gold.json")
+	assert.NilError(t, g.save(path))
+	loaded, err := loadGame(g.cfg, path)
+	assert.NilError(t, err)
+	loaded.openOrClosePlate(bagPlate)
+	assert.Equal(t, len(loaded.bag.stacks), 1)
+	assert.Equal(t, loaded.bag.stacks[0], itemStack{class: 773, count: 25})
+	p.game = loaded
+	p.click(9980, 58593)
+	assert.Equal(t, len(loaded.bag.container.contents.Items), 0)
+}
+
 func TestPlayKnifeCondition(t *testing.T) {
 	t.Parallel()
 	const dir = "../../gamedata"

@@ -8,13 +8,32 @@ import (
 	"grono.dev/opendivine/internal/game/collision"
 )
 
-type pickupRoute struct {
-	item  *objectInst
-	steps []image.Point // world positions, last step first
+type useRoute struct {
+	strike bool
+	target *objectInst
+	steps  []image.Point // world positions, last step first
 }
 
-// Search for a walkable position that satisfies the actual pickup check.
-func (g *Game) routeToPickup(in *objectInst) bool {
+// Wide debris can cover a cell that was walkable before the strike.
+func (g *Game) strikeBlocked(in *objectInst, x, y int) bool {
+	if !g.canStrike(in) || in.ColliderIdx < 0 {
+		return false
+	}
+
+	next, ok := g.catalog.BreakTarget(in.ObjID)
+	if !ok || g.collide0 == nil || next >= len(g.collide0.Records) {
+		return true
+	}
+
+	debris := *in
+	g.replaceKind(&debris, next, g.catalog.Entries[next].BreakAnimationIndex == 0)
+	cube := g.objectCube(&debris, objectMask(&g.catalog.Entries[next], &debris))
+
+	return cube.Mask&playerMask != 0 && cube.ContainsCell(x, y)
+}
+
+// Search for a walkable position that satisfies the actual reach check.
+func (g *Game) routeToObject(in *objectInst) bool {
 	const step = cellPx / 2 // walk grid, not the full map tile
 
 	start := image.Pt(int(g.player.X), int(g.player.Y))
@@ -24,14 +43,14 @@ func (g *Game) routeToPickup(in *objectInst) bool {
 	for head := 0; head < len(queue) && head < 4096; head++ {
 		p := queue[head]
 		// Leave a cell of slack for the mover's discrete final leg.
-		if g.interactionDistanceAt(in, float64(p.X), float64(p.Y)) <= useReach-step {
-			r := &pickupRoute{item: in}
+		if g.interactionDistanceAt(in, float64(p.X), float64(p.Y)) <= useReach-step && !g.strikeBlocked(in, p.X, p.Y) {
+			r := &useRoute{target: in, strike: g.canStrike(in)}
 			for q := p; q != start; q = parent[q] {
 				r.steps = append(r.steps, q)
 			}
 
 			g.mover.Update(0, 0, false)
-			g.pickupRoute = r
+			g.useRoute = r
 			g.destX, g.destY, g.hasDest = float64(p.X), float64(p.Y), true
 
 			return true
@@ -52,12 +71,12 @@ func (g *Game) routeToPickup(in *objectInst) bool {
 	return false
 }
 
-func (g *Game) approachPickup() (float64, float64) {
-	r := g.pickupRoute
+func (g *Game) approachObject() (float64, float64) {
+	r := g.useRoute
 	if len(r.steps) == 0 {
-		g.pickupRoute = nil
-		if g.interactionDistance(r.item) <= useReach {
-			g.collect(r.item)
+		g.useRoute = nil
+		if g.interactionDistance(r.target) <= useReach {
+			g.interact(r.target, r.strike)
 		}
 
 		return 0, 0

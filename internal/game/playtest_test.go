@@ -121,7 +121,7 @@ func newCorridor(t *testing.T) *playtest {
 
 	cat := objects.Object{FlagsA: objects.SDoor | objects.SClosed}
 	in := objectInst{X: door, Y: y, SpriteW: 32, SpriteH: 32, ColliderIdx: 0}
-	classifyInteraction(&in, &cat)
+	classifyInteraction(&in, &cat, cat.State())
 	cube := collision.Cube{X: door, Y: y, XExtent: 31, Mask: objectMask(&cat, &in)}
 	grid.Stamp(cube)
 	g := &Game{

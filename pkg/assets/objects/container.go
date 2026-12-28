@@ -2,13 +2,37 @@
 
 package objects
 
-import "encoding/binary"
+import (
+	"encoding/binary"
+	"image"
+	"slices"
+)
 
 // Contents summarizes the inventory attached to one world placement.
 type Contents struct {
 	Count  int
 	Weight uint64
-	Locked bool
+	Items  []ContainerItem
+}
+
+type ContainerItem struct {
+	Slot, Kind, Quantity int
+	Position             image.Point
+	weight               uint64
+	count                int
+}
+
+// Remove addresses the original slot, even after earlier items were taken.
+func (c *Contents) Remove(slot int) {
+	for i, item := range c.Items {
+		if item.Slot == slot {
+			c.Count -= item.count
+			c.Weight -= item.weight
+			c.Items = slices.Delete(c.Items, i, i+1)
+
+			return
+		}
+	}
 }
 
 // Container follows the inventory handle into inv.i1 / inv.b1.
@@ -30,7 +54,7 @@ func (c *Catalog) Container(s State, index, slots []byte) *Contents {
 		return nil
 	}
 
-	result := Contents{Locked: s.Flags&SLocked != 0}
+	var result Contents
 
 	for i := range n {
 		slot := slots[off+i*slotSize:]
@@ -50,12 +74,18 @@ func (c *Catalog) Container(s State, index, slots []byte) *Contents {
 			}
 		}
 
-		result.Weight += uint64(c.Entries[kind].Weight) * uint64(u16(slot[16:])) * uint64(count)
+		item := ContainerItem{Slot: int(i), Kind: int(kind), Quantity: count,
+			Position: image.Pt(int(int32(u32(slot))), int(int32(u32(slot[4:])))),
+			weight:   uint64(c.Entries[kind].Weight) * uint64(u16(slot[16:])) * uint64(count),
+		}
 		// Gold counts as one pile, not one item per coin (0x4af072).
 		if kind == 773 {
 			count = 1
 		}
 
+		item.count = count
+		result.Items = append(result.Items, item)
+		result.Weight += item.weight
 		result.Count += count
 	}
 

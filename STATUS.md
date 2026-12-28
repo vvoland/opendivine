@@ -52,8 +52,10 @@ reverse-engineering knowledge base behind it is complete
 
 ## Doors, chests & the interactive world
 
-- [x] Doors and chests open and close (basic: no keys, sounds, or
-  chest contents yet)
+- [x] Open and close doors
+- [x] Extinguish and relight candles and torches
+- [x] Break objects in combat mode, including multi-stage destruction
+- [x] Open unlocked containers and take items from their inventories
 - [ ] Locks and keys, levers, teleporters, traps
 
 ## Sound & video

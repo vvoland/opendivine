@@ -29,10 +29,12 @@ func (g *Game) loadRegion(n int) error {
 	if err != nil {
 		return fmt.Errorf("read world.x%d: %w", n, err)
 	}
+
+	g.closeContainer()
 	g.region = n
 	g.hasDest = false
 	g.steering = false
-	g.pickupRoute = nil
+	g.useRoute, g.strike = nil, nil
 	g.cells = g.cells[:0]
 	g.insts = g.insts[:0]
 	g.colliders = g.colliders[:0]
@@ -94,25 +96,26 @@ func (g *Game) loadRegion(n int) error {
 			var cat *objects.Object
 			if g.catalog != nil && catID >= 0 && catID < len(g.catalog.Entries) {
 				cat = &g.catalog.Entries[catID]
-				inst.AnimationIndex = cat.AnimationIndex
-				classifyInteraction(&inst, cat)
 
-				if cat.HasS(objects.SChest) {
-					if state, ok := objects.Placement(heap, o.Handle, wx, wy, o.CatalogueID); ok {
-						inst.contents = g.catalog.Container(state, index, slots)
-					}
+				state, live := objects.Placement(heap, o.Handle, wx, wy, o.CatalogueID)
+				if !live {
+					state = cat.State()
+				} else if state.Flags&objects.SChest != 0 {
+					inst.contents = g.catalog.Container(state, index, slots)
 				}
+
+				inst.state = state
+				if change, ok := g.changedObjects[placement{n, ordinal}]; ok {
+					g.restoreObject(&inst, change)
+					catID = inst.ObjID
+					cat = &g.catalog.Entries[catID]
+				}
+
+				g.setObjectKind(&inst)
 
 				if inst.ToggleCollider && g.changedDoors[placement{n, ordinal}] {
 					inst.Open = !inst.Open
-				}
-
-				questItem := g.talk.bindings != nil && len(g.talk.bindings.Carry[uint32(catID)]) > 0
-				// Potions have inventory art but no equipment record.
-				potion := cat.Class == 4 && cat.HasSB(objects.SBMakeFloating)
-				if cat.HasS(objects.SMove) && (questItem || cat.HasS(objects.SItemClass) || potion) {
-					inst.pickup, inst.Interactive = true, true
-					g.placeEquipment(&inst)
+					inst.state.Flags ^= objects.SClosed
 				}
 			}
 
@@ -123,12 +126,6 @@ func (g *Game) loadRegion(n int) error {
 				}
 			}
 
-			if g.objReader != nil {
-				if e, err := g.objReader.Entry(catID); err == nil {
-					inst.SpriteW = int(e.Width)
-					inst.SpriteH = int(e.Height)
-				}
-			}
 			// Rasterize the object's cube into the walkability grid
 			// (re_docs/formats/collide.md, fcn.0056d720): rect origin
 			// = world position + the collide record's anchor, u span
@@ -142,29 +139,13 @@ func (g *Game) loadRegion(n int) error {
 			// tall stone walls id 4220/4221/4224, mask 0x009), letting
 			// the player walk straight through them.
 			if g.collide0 != nil && catID >= 0 && catID < len(g.collide0.Records) {
-				cr := g.collide0.Records[catID]
 				mask := objectMask(cat, &inst)
 				// Keep a collider for any object that blocks now (mask
 				// != 0) or that can start blocking on use (an open door
 				// has mask 0 but must re-stamp when closed).
-				if mask != 0 || inst.Interactive {
-					cube := collision.Cube{
-						X:       wx + int(cr.AnchorX),
-						Y:       wy + int(cr.AnchorY),
-						XExtent: max(int(cr.XExtent), 0),
-						Width:   int(cr.Width),
-						Mask:    mask,
-					}
-					g.walkGrid.Stamp(cube) // no-op when mask == 0
-					hw := max(int(cr.Width)/2, 1)
-					box := aabb{
-						X: cube.X,
-						Y: cube.Y - hw,
-						W: max(cube.XExtent, 1),
-						H: hw,
-					}
+				if mask != 0 || inst.Interactive || inst.breakable {
 					inst.ColliderIdx = len(g.colliders)
-					g.colliders = append(g.colliders, collider{cube: cube, box: box})
+					g.colliders = append(g.colliders, g.stampObject(&inst, mask))
 				}
 			}
 			g.insts = append(g.insts, inst)
@@ -232,6 +213,60 @@ func (g *Game) loadHeights(n int) error {
 	return nil
 }
 
+func (g *Game) objectCube(in *objectInst, mask uint16) collision.Cube {
+	cr := g.collide0.Records[in.ObjID]
+
+	return collision.Cube{
+		X: in.X + int(cr.AnchorX), Y: in.Y + int(cr.AnchorY),
+		XExtent: max(int(cr.XExtent), 0), Width: int(cr.Width), Mask: mask,
+	}
+}
+
+func (g *Game) stampObject(in *objectInst, mask uint16) collider {
+	cube := g.objectCube(in, mask)
+	g.walkGrid.Stamp(cube)
+	hw := max(cube.Width/2, 1)
+
+	return collider{cube: cube, box: aabb{X: cube.X, Y: cube.Y - hw, W: max(cube.XExtent, 1), H: hw}}
+}
+
+func (g *Game) setObjectKind(in *objectInst) {
+	cat := &g.catalog.Entries[in.ObjID]
+	in.AnimationIndex = cat.AnimationIndex
+	in.AnimationFrame, in.AnimationTick = 0, 0
+	_, in.breakable = g.catalog.BreakTarget(in.ObjID)
+	classifyInteraction(in, cat, in.state)
+	questItem := g.talk.bindings != nil && len(g.talk.bindings.Carry[uint32(in.ObjID)]) > 0
+	// Potions have inventory art but no equipment record.
+	potion := cat.Class == 4 && cat.HasSB(objects.SBMakeFloating)
+
+	in.pickup = cat.HasS(objects.SMove) && (questItem || cat.HasS(objects.SItemClass) || potion)
+	if in.pickup {
+		in.Interactive = true
+		g.placeEquipment(in)
+	}
+
+	in.SpriteW, in.SpriteH = 0, 0
+	if g.objReader != nil {
+		if e, err := g.objReader.Entry(in.ObjID); err == nil {
+			in.SpriteW, in.SpriteH = int(e.Width), int(e.Height)
+		}
+	}
+}
+
+// Keep the same ground point even when the new sprite has different margins.
+func (g *Game) replaceKind(in *objectInst, next int, broken bool) {
+	old, replacement := &g.catalog.Entries[in.ObjID], &g.catalog.Entries[next]
+	in.X += int(old.AnchorX) - int(replacement.AnchorX)
+	in.Y += int(old.AnchorY) - int(replacement.AnchorY)
+
+	in.ObjID, in.state = next, replacement.State()
+	if broken {
+		in.state.Flags |= objects.SBroken
+		in.state.Flags &^= objects.SClosed | objects.SLocked
+	}
+}
+
 // objectMask derives the instance's walkability-grid mask from its
 // catalogue flags word and current open/locked state
 // (re_docs/formats/collide.md; the engine re-derives it on every
@@ -246,7 +281,7 @@ func objectMask(cat *objects.Object, inst *objectInst) uint16 {
 		WalkThrough:   cat.HasS(objects.SWalkThrough),
 		Door:          door,
 		Closed:        door && !inst.Open,
-		Locked:        inst.Locked,
+		Locked:        inst.locked(),
 		Light:         cat.HasS(objects.SLight),
 		Lever:         cat.HasS(objects.SLever),
 		WalkOn:        cat.HasSB(objects.SBWalkOn),
@@ -254,25 +289,9 @@ func objectMask(cat *objects.Object, inst *objectInst) uint16 {
 	})
 }
 
-// classifyInteraction seeds the instance's interaction state from the
-// catalogue entry, per the documented instance flags word
-// (re_docs/object-interaction.md): the kind bits sb_door/sb_chest/sb_lever
-// mark hover targets. Only doors use the open/closed collision toggle.
-//
-// This replaces an earlier heuristic that classified by collide Type==2
-// minus SBLightBlocker, which had no doc basis and misfired on walls.
-func classifyInteraction(inst *objectInst, cat *objects.Object) {
-	if cat.HasSB(objects.SBUseClass) {
-		inst.Interactive = true
-	}
-	door := cat.HasS(objects.SDoor)
-	chest := cat.HasS(objects.SChest)
-	if door || chest || cat.HasS(objects.SLever) {
-		inst.Interactive = true
-	}
-	inst.ToggleCollider = door
-	if door {
-		inst.Open = !cat.HasS(objects.SClosed)
-	}
-	inst.Locked = cat.HasS(objects.SLocked)
+func classifyInteraction(inst *objectInst, cat *objects.Object, state objects.State) {
+	inst.state = state
+	inst.Interactive = cat.HasSB(objects.SBUseClass) || state.Flags&(objects.SDoor|objects.SChest|objects.SLever|objects.STransforms) != 0
+	inst.ToggleCollider = state.Flags&objects.SDoor != 0
+	inst.Open = state.Flags&(objects.SDoor|objects.SChest) != 0 && state.Flags&objects.SClosed == 0
 }

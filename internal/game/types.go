@@ -48,21 +48,20 @@ type objectInst struct {
 	// of layer.
 	Elev int
 
-	// Interactive marks an object the player can use (sb_door / sb_chest /
-	// sb_lever kind bits or the sb_use_class behaviour flag; see
-	// re_docs/object-interaction.md). ToggleCollider marks doors, whose
-	// blocker flips on use. Open is the runtime open/closed state (the
-	// inverse of the engine's sb_closed bit). Locked mirrors sb_locked —
-	// a hard gate until unlocked (keys not wired yet). ColliderIdx indexes
-	// the blocker in g.colliders, or -1 if it has none.
+	// State comes from objects.x<n> when the placement owns a live record.
+	state          objects.State
 	Interactive    bool
+	breakable      bool
 	ToggleCollider bool
 	Open           bool
-	Locked         bool
 	contents       *objects.Contents
 	ColliderIdx    int
 	landing        *image.Point // same-map teleport bound to this placement, not the sprite
 }
+
+func (in *objectInst) locked() bool { return in.state.Flags&objects.SLocked != 0 }
+
+func (in *objectInst) transforms() bool { return in.state.Flags&objects.STransforms != 0 }
 
 // collider is one object's stamp into the walkability grid (its cube
 // rectangle + current mask, kept so state changes can re-rasterize:

@@ -36,10 +36,11 @@ const (
 	statusPlate plate = iota
 	gearPlate
 	bagPlate
+	containerPlate
 )
 
 var closeButtons = [...]image.Point{
-	statusPlate: {81, 322}, gearPlate: {149, 323}, bagPlate: {135, 265},
+	statusPlate: {81, 322}, gearPlate: {149, 323}, bagPlate: {135, 265}, containerPlate: {135, 225},
 }
 
 // Default offsets measured at 1024×768. Keep the two lower windows
@@ -150,6 +151,8 @@ func (g *Game) updateInventory() bool {
 	}
 
 	if inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
+		g.closeContainer()
+
 		b.plates = b.plates[:0]
 		return true
 	}
@@ -196,7 +199,17 @@ func (g *Game) clickSheet(id plate, cursor image.Point) {
 	b := &g.bag
 
 	if cursor.In(b.art.images[197].Bounds().Add(closeButtons[id])) {
-		g.togglePlate(id)
+		if id == containerPlate {
+			g.closeContainer()
+		} else {
+			g.togglePlate(id)
+		}
+
+		return
+	}
+
+	if id == containerPlate {
+		g.takeFromContainer(cursor)
 		return
 	}
 
@@ -265,6 +278,10 @@ func (g *Game) drawInventory(screen *ebiten.Image) {
 			if stack := g.drawBag(cursor); stack.count > 0 {
 				inspect = stack
 			}
+		case containerPlate:
+			if stack := g.drawContainer(cursor); stack.count > 0 {
+				inspect = stack
+			}
 		}
 
 		g.sheetButton(197, closeButtons[id], cursor, false)
@@ -287,6 +304,8 @@ func (g *Game) drawInventory(screen *ebiten.Image) {
 			op.ColorScale.ScaleAlpha(0.65)
 			screen.DrawImage(im, op)
 		}
+	} else if inspect.count > 0 && hover == containerPlate {
+		g.drawObjectTip(screen, anchor, g.itemTip(&objectInst{ObjID: inspect.class}, nil, inspect.count), true)
 	} else if inspect.count > 0 {
 		g.drawObjectTip(screen, anchor, g.carriedTip(inspect), true)
 	} else if b.keyboard && len(b.visible) > 0 && slices.Contains(b.plates, bagPlate) {

@@ -24,6 +24,7 @@ type inventory struct {
 	conditions []itemCondition
 	worn       map[string]int // slot -> index in items, not a second copy
 	plates     []plate        // back to front
+	container  *objectInst
 	selected   int
 	keyboard   bool
 	drag       *itemDrag
@@ -36,7 +37,7 @@ type inventory struct {
 }
 
 func (g *Game) collect(in *objectInst) {
-	if in.taken || in.Locked {
+	if in.taken || in.locked() {
 		return
 	}
 

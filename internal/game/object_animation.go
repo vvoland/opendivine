@@ -7,6 +7,7 @@ import (
 
 	"grono.dev/opendivine/pkg/assets/apacked"
 	"grono.dev/opendivine/pkg/assets/assetid"
+	"grono.dev/opendivine/pkg/assets/objects"
 )
 
 // objectAnimationTicksPerFrame is the interim 100 ms frame duration from the
@@ -15,15 +16,14 @@ const objectAnimationTicksPerFrame = 4
 
 // advanceObjectAnimations advances timing for each ambient world-object
 // animation. Each selected frame is held for the configured number of ticks.
-// Interactive objects retain their animation index for state-driven playback,
-// but must not loop while idle.
+// A switchable flame still loops while lit, unlike doors and containers.
 func (g *Game) advanceObjectAnimations() {
 	if g.objectAnimations == nil {
 		return
 	}
 	for i := range g.insts {
 		in := &g.insts[i]
-		if in.Interactive || in.AnimationIndex < 0 {
+		if in.AnimationIndex < 0 || !in.ambient() {
 			continue
 		}
 		if _, ok := g.objectAnimationFrame(*in); !ok {
@@ -35,6 +35,10 @@ func (g *Game) advanceObjectAnimations() {
 			in.AnimationFrame++
 		}
 	}
+}
+
+func (in *objectInst) ambient() bool {
+	return !in.Interactive || in.state.Flags&objects.SLight != 0
 }
 
 // objectAnimationFrame resolves the current frame of a placed object's
@@ -50,7 +54,7 @@ func (g *Game) objectAnimationFrame(in objectInst) (apacked.Frame, bool) {
 // objectImage returns the image and authored draw offsets for an object. An
 // invalid or unavailable animation falls back to the object's static sprite.
 func (g *Game) objectImage(in objectInst) (*ebiten.Image, int, int) {
-	if !in.Interactive {
+	if in.ambient() {
 		if frame, ok := g.objectAnimationFrame(in); ok &&
 			frame.ImageBank == assetid.Objects && frame.ImageIndex >= 0 {
 			if spr := g.objectSprite(int(frame.ImageIndex)); spr != nil {

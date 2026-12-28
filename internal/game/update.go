@@ -176,6 +176,10 @@ func (g *Game) Update() error {
 
 	g.stepMovement(hx, hy, speed)
 
+	if in := g.bag.container; in != nil && g.interactionDistance(in) > useReach {
+		g.closeContainer()
+	}
+
 	if _, scrollY := ebiten.Wheel(); scrollY != 0 && !panelInput {
 		g.zoom *= 1.0 + 0.1*scrollY
 		if g.zoom < 1.0/64.0 {
@@ -194,7 +198,7 @@ func (g *Game) Update() error {
 }
 
 func (g *Game) clickWorld(wx, wy float64) {
-	g.pickupRoute = nil
+	g.useRoute, g.strike = nil, nil
 
 	g.steering = !g.clickNPC(wx, wy) && !g.tryInteract(wx, wy)
 	if g.steering {
@@ -215,7 +219,7 @@ func (g *Game) stepMovement(hx, hy, speed float64) {
 	if wasdActive {
 		g.hasDest = false
 		g.steering = false
-		g.pickupRoute = nil
+		g.useRoute, g.strike = nil, nil
 	}
 
 	if g.cameraFollow {
@@ -245,18 +249,23 @@ func (g *Game) stepMovement(hx, hy, speed float64) {
 		oldX, oldY := g.player.X, g.player.Y
 
 		var vx, vy float64
-		if g.hasDest && g.pickupRoute != nil {
-			vx, vy = g.approachPickup()
+		if g.hasDest && g.useRoute != nil {
+			vx, vy = g.approachObject()
+		} else if g.strike != nil {
+			g.stepStrike()
 		} else {
 			vx, vy = g.mover.Update(goalX, goalY, active)
 		}
 
 		g.player.X = g.mover.X
 		g.player.Y = g.mover.Y
-		g.player.Step(vx, vy, speed > heroWalkSpeed)
+		if g.strike == nil {
+			g.player.Step(vx, vy, speed > heroWalkSpeed)
+		}
+
 		g.updateStamina(speed > heroWalkSpeed)
 		// Click target reached or fully walled: stop retrying it.
-		if g.hasDest && !wasdActive && vx == 0 && vy == 0 && !g.mover.Moving() {
+		if g.hasDest && g.strike == nil && !wasdActive && vx == 0 && vy == 0 && !g.mover.Moving() {
 			g.hasDest = false
 		}
 		// Follow the world position, independent of the hero's sprite bounds.
@@ -374,24 +383,23 @@ func (g *Game) tryInteract(wx, wy float64) bool {
 		return false
 	}
 	in := &g.insts[best]
-	// Distant doors still require a second click. Carry a pickup request
-	// through the approach only when a walkable route reaches the item.
+	if g.strikeBlocked(in, int(g.player.X), int(g.player.Y)) {
+		g.routeToObject(in)
+		return true
+	}
+	// Distant doors still require a second click.
 	if g.interactionDistance(in) > useReach {
-		if in.pickup && !in.Locked && g.routeToPickup(in) {
-			return true
-		}
-
-		return false
+		return ((in.pickup || in.transforms() || in.contents != nil) && !in.locked() || g.canStrike(in)) && g.routeToObject(in)
 	}
 
 	if dest := in.landing; dest != nil {
-		if in.Locked || g.walkGrid.Blocked(dest.X, dest.Y, playerMask) {
+		if in.locked() || g.walkGrid.Blocked(dest.X, dest.Y, playerMask) {
 			return true
 		}
 
 		// Discard the current walking leg as well as the click target.
 		g.hasDest = false
-		g.pickupRoute = nil
+		g.useRoute = nil
 		g.player.X, g.player.Y = float64(dest.X), float64(dest.Y)
 		g.mover = mover.New(g.walkGrid, playerMask, g.player.X, g.player.Y, heroWalkSpeed)
 		g.camX, g.camY = g.player.X, g.player.Y
@@ -399,15 +407,91 @@ func (g *Game) tryInteract(wx, wy float64) bool {
 		return true
 	}
 
-	if in.pickup {
-		g.collect(in)
-		return true
+	g.interact(in, g.canStrike(in))
+	// Consume clicks on unsupported objects without changing their state.
+	return true
+}
+
+func (g *Game) canStrike(in *objectInst) bool {
+	return in.breakable && g.player != nil && g.player.Combat
+}
+
+func (g *Game) interact(in *objectInst, strike bool) {
+	if strike {
+		if g.canStrike(in) {
+			g.mover.Update(0, 0, false)
+			g.strike, g.hasDest = in, true
+		}
+
+		return
 	}
 
+	if in.pickup {
+		g.collect(in)
+		return
+	}
+
+	g.useObject(in)
+}
+
+func (g *Game) useObject(in *objectInst) {
 	if in.ToggleCollider {
 		g.toggleDoor(in)
+		return
 	}
-	// Consume clicks on unsupported objects without changing their state.
+
+	if in.locked() {
+		return
+	}
+
+	if in.contents != nil {
+		g.openContainer(in)
+	}
+
+	if next, ok := in.state.Transform(); ok {
+		g.transformObject(in, next, false)
+	}
+}
+
+func (g *Game) stepStrike() {
+	in := g.strike
+	if !g.player.Combat || g.interactionDistance(in) > useReach || g.strikeBlocked(in, int(g.player.X), int(g.player.Y)) {
+		g.strike = nil
+		return
+	}
+
+	x, y := in.X+in.SpriteW/2, in.Y+in.SpriteH/2
+	if !g.player.Attack(float64(x)-g.player.X, float64(y)-g.player.Y) {
+		return
+	}
+
+	g.strike = nil
+	if next, ok := g.catalog.BreakTarget(in.ObjID); ok {
+		final := g.catalog.Entries[next].BreakAnimationIndex == 0
+		if g.transformObject(in, next, final) {
+			// 0x42b50b: follow a hit with use (command 0x11), not another attack.
+			g.useObject(in)
+		}
+	}
+}
+
+func (g *Game) transformObject(in *objectInst, next int, broken bool) bool {
+	if next <= 0 || next >= len(g.catalog.Entries) || next == in.ObjID ||
+		(in.ColliderIdx >= 0 && (g.collide0 == nil || next >= len(g.collide0.Records))) {
+		return false
+	}
+
+	g.replaceKind(in, next, broken)
+	g.setObjectKind(in)
+
+	if in.ColliderIdx >= 0 {
+		c := &g.colliders[in.ColliderIdx]
+		g.walkGrid.Unstamp(c.cube)
+		*c = g.stampObject(in, objectMask(&g.catalog.Entries[next], in))
+	}
+
+	g.recordObject(in)
+
 	return true
 }
 
@@ -466,7 +550,7 @@ func (g *Game) objectAtWorld(wx, wy float64, interactiveOnly bool) int {
 	best := -1
 	for i := range g.insts {
 		in := &g.insts[i]
-		if in.taken || (interactiveOnly && !in.Interactive) {
+		if in.taken || (interactiveOnly && !in.Interactive && !g.canStrike(in)) {
 			continue
 		}
 		if !g.objectContainsWorld(in, wx, wy) {
@@ -488,7 +572,15 @@ func (g *Game) objectContainsWorld(in *objectInst, wx, wy float64) bool {
 	if w > 0 && h > 0 {
 		x := float64(in.X)
 		y := float64(in.Y - in.Elev)
-		return wx >= x && wx < x+float64(w) && wy >= y && wy < y+float64(h)
+		if wx < x || wx >= x+float64(w) || wy < y || wy >= y+float64(h) {
+			return false
+		}
+
+		if (in.transforms() || in.breakable) && g.objReader != nil {
+			return g.spriteHit(in.ObjID, int(wx-x), int(wy-y))
+		}
+
+		return true
 	}
 
 	const footHitR2 = 28.0 * 28.0
@@ -504,7 +596,7 @@ func (g *Game) objectContainsWorld(in *objectInst, wx, wy float64) bool {
 // sb_locked gates opening outright (key-based unlocking is not wired
 // yet). A door is never closed onto the player.
 func (g *Game) toggleDoor(in *objectInst) {
-	if in.Locked && !in.Open {
+	if in.locked() && !in.Open {
 		return
 	}
 
@@ -512,6 +604,8 @@ func (g *Game) toggleDoor(in *objectInst) {
 		return
 	}
 	in.Open = !in.Open
+
+	in.state.Flags ^= objects.SClosed
 	if in.ordinal != 0 {
 		if g.changedDoors == nil {
 			g.changedDoors = make(map[placement]bool)

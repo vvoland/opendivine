@@ -36,7 +36,8 @@ func TestChestClickKeepsInspectionTarget(t *testing.T) {
 
 	g := Game{player: &character.Character{}, insts: []objectInst{{ColliderIdx: -1, SpriteW: 10, SpriteH: 10}}}
 	chest := &g.insts[0]
-	classifyInteraction(chest, &objects.Object{FlagsA: objects.SChest | objects.SClosed})
+	cat := objects.Object{FlagsA: objects.SChest | objects.SClosed}
+	classifyInteraction(chest, &cat, cat.State())
 	g.clickWorld(5, 5)
 	assert.Assert(t, !chest.Open)
 	assert.Equal(t, g.objectAtWorld(5, 5, true), 0)

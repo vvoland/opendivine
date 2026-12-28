@@ -46,6 +46,26 @@ func (g *Game) objectSprite(id int) *sprite {
 	return spr
 }
 
+// Test the stable base sprite rather than the flickering flame. Transparent
+// margins of wall torches otherwise steal clicks on the floor beneath them.
+func (g *Game) spriteHit(id, x, y int) bool {
+	if g.hitMasks == nil {
+		g.hitMasks = make(map[int]*cpacked.Cell)
+	}
+
+	cell, ok := g.hitMasks[id]
+	if !ok {
+		cell, _ = g.objReader.DecodeCell(id)
+		g.hitMasks[id] = cell
+	}
+
+	if cell == nil || x >= cell.Width || y >= cell.Height {
+		return false
+	}
+
+	return binary.LittleEndian.Uint16(cell.RGB565[2*(y*cell.Width+x):]) != 0
+}
+
 func openAnimations(gameDir string, list int) (*apacked.File, error) {
 	base := gameDir + "/static/imagelists"
 

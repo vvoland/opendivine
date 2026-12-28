@@ -247,6 +247,7 @@ func (g *Game) updateHUD() bool {
 				return true
 			}
 
+			g.closeContainer()
 			g.bag.plates = nil
 			g.journal.open = !g.journal.open
 			g.journal.unread = false

@@ -30,13 +30,12 @@ type sheetArt struct {
 	stats                             [30]image.Point
 	labels                            map[uint32]string
 	objectNames, equipmentNames       map[uint32]string
-	background                        [3]*ebiten.Image
+	background                        [4]*ebiten.Image
 	tabs                              [5]int
 	icons                             map[int]*ebiten.Image
 	equipmentList                     *cpacked.Reader
 }
 
-// Read the player form only. The remainder of inventpl.bmg describes containers.
 func (a *sheetArt) load(dir string) error {
 	flat, err := os.Open(dir + "/dat/flat.cmp")
 	if err != nil {
@@ -60,6 +59,13 @@ func (a *sheetArt) load(dir string) error {
 	}
 
 	inventory, _ := strconv.Atoi(string(buttons[0][1]))
+
+	form := regexp.MustCompile(`(?s)name "Object Inventory Plate".*?normal\s+image list 8 index (\d+)`).FindSubmatch(layout)
+	if form == nil {
+		return errors.New("missing object inventory plate")
+	}
+
+	container, _ := strconv.Atoi(string(form[1]))
 	for i := range a.tabs {
 		a.tabs[i], _ = strconv.Atoi(string(buttons[i+1][1]))
 	}
@@ -109,7 +115,7 @@ func (a *sheetArt) load(dir string) error {
 
 	a.images = make(map[int]*ebiten.Image)
 
-	ids := []int{2, 186, 291, inventory}
+	ids := []int{2, 186, 291, inventory, container}
 	for _, id := range append(a.tabs[:], 197, 209, 213) {
 		ids = append(ids, id, id+1, id+2)
 	}
@@ -123,7 +129,7 @@ func (a *sheetArt) load(dir string) error {
 		a.images[id] = ebitenImageFromObject(cell)
 	}
 
-	a.background = [3]*ebiten.Image{statusPlate: a.images[186], gearPlate: a.images[2], bagPlate: a.images[inventory]}
+	a.background = [4]*ebiten.Image{statusPlate: a.images[186], gearPlate: a.images[2], bagPlate: a.images[inventory], containerPlate: a.images[container]}
 	a.icons = make(map[int]*ebiten.Image)
 
 	a.equipmentList, err = openImagelist(dir, 5)

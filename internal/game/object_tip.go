@@ -68,6 +68,10 @@ func (g *Game) itemTip(in *objectInst, condition *itemCondition, count int) []ti
 		return nil
 	}
 
+	if count > 1 {
+		title = fmt.Sprintf("%s (%d)", title, count)
+	}
+
 	if condition != nil {
 		title = condition.Prefix + " " + title
 		eq.Durability, eq.MaxDurability = condition.Current, condition.Maximum
@@ -143,9 +147,8 @@ func (g *Game) itemTip(in *objectInst, condition *itemCondition, count int) []ti
 		return lines
 	}
 
-	locked := in.Locked
+	locked := in.locked()
 	if c := in.contents; c != nil {
-		locked = c.Locked
 		if !locked {
 			switch c.Count {
 			case 0:

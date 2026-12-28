@@ -19,18 +19,20 @@ import (
 )
 
 type Game struct {
-	cfg          Config
-	changedDoors map[placement]bool
-	saveNotice   string
-	noticeTicks  int
-	controls     controls
-	gameDir      string
-	region       int
-	difficulty   int
+	cfg            Config
+	changedDoors   map[placement]bool
+	changedObjects map[placement]objectChange
+	saveNotice     string
+	noticeTicks    int
+	controls       controls
+	gameDir        string
+	region         int
+	difficulty     int
 
 	floorTiles  map[int16]*ebiten.Image // lazily decoded floor tiles
 	floorReader *cpacked.Reader
 	objSprites  map[int]*sprite // lazily decoded object sprites
+	hitMasks    map[int]*cpacked.Cell
 	// objectAnimations is APackedi.1/APackedb.1, the animation table for
 	// world objects such as torches. Its frames point back into imagelist 0.
 	objectAnimations *apacked.File
@@ -57,7 +59,8 @@ type Game struct {
 	player       *character.Character
 	destX, destY float64 // click-to-walk target (world px)
 	hasDest      bool
-	pickupRoute  *pickupRoute
+	useRoute     *useRoute
+	strike       *objectInst
 	steering     bool // left button held from a ground press, not an interaction
 	cameraFollow bool // true: camera locks to player; false: free pan
 	alwaysRun    bool

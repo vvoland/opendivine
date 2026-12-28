@@ -238,10 +238,7 @@ func (c *Character) Step(dx, dy float64, running bool) {
 	}
 
 	if moving {
-		heading := math.Atan2(dy, dx) / (math.Pi / 4)
-		octant := math.Round(heading)
-		c.Dir = (int(octant) + 8) % 8
-		c.dirFraction = heading - octant
+		c.face(dx, dy)
 	}
 
 	c.Moving = moving
@@ -262,6 +259,27 @@ func (c *Character) Step(dx, dy float64, running bool) {
 		slot = 6
 	}
 
+	c.advance(slot)
+}
+
+func (c *Character) face(dx, dy float64) {
+	heading := math.Atan2(dy, dx) / (math.Pi / 4)
+	octant := math.Round(heading)
+	c.Dir = (int(octant) + 8) % 8
+	c.dirFraction = heading - octant
+}
+
+// Attack plays one punch or weapon swing and reports when it finishes.
+func (c *Character) Attack(dx, dy float64) bool {
+	c.Moving = false
+	c.face(dx, dy)
+	c.advance(2)
+	_, frames := c.layerSequence(0)
+
+	return c.AnimIdx >= frames
+}
+
+func (c *Character) advance(slot int) {
 	if c.AnimSlot != slot {
 		c.AnimSlot = slot
 		c.AnimTick, c.AnimIdx = 0, 0
@@ -307,19 +325,29 @@ func (c *Character) playbackFlags() byte {
 // Each layer looks up the group by name in its own key and emits the first
 // frame of the requested direction sub-group.
 func (c *Character) layerFrame(li int) int {
-	if li >= len(c.Layers) {
+	start, frames := c.layerSequence(li)
+	if start < 0 {
 		return -1
 	}
+
+	return start + pingPongOrLoop(c.AnimIdx, frames, c.playbackFlags()&0x10 != 0)
+}
+
+func (c *Character) layerSequence(li int) (int, int) {
+	if li >= len(c.Layers) {
+		return -1, 0
+	}
+
 	l := c.Layers[li]
 	if l.key == nil {
-		return -1
+		return -1, 0
 	}
 	names := composeLayerNames(c.AnimSlot, c.Equip)
 	// Variants A, B, C, D, E live in layers 0..4, find which slot
 	// in the names array corresponds to this layer's variant.
 	want := variantSlot(l.variant)
 	if want < 0 || names[want] == "" {
-		return -1
+		return -1, 0
 	}
 	name := strings.ToUpper(names[want])
 	gi, ok := l.byName[name]
@@ -339,7 +367,7 @@ func (c *Character) layerFrame(li int) int {
 			}
 		}
 		if !ok {
-			return -1
+			return -1, 0
 		}
 	}
 	grp := l.key.Groups[gi]
@@ -362,9 +390,8 @@ func (c *Character) layerFrame(li int) int {
 	heading := float64(c.Dir) + c.dirFraction
 	fromNorth := (6 - heading) * float64(dirCount) / 8
 	engineDir := (int(math.Floor(fromNorth+0.5)) + dirCount) % dirCount
-	frameInDir := pingPongOrLoop(c.AnimIdx, framesPerDir, c.playbackFlags()&0x10 != 0)
 
-	return grp.Start + engineDir*framesPerDir + frameInDir
+	return grp.Start + engineDir*framesPerDir, framesPerDir
 }
 
 func pingPongOrLoop(animIdx, n int, pingPong bool) int {

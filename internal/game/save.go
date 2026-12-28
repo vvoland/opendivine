@@ -14,6 +14,7 @@ import (
 	"slices"
 
 	"grono.dev/opendivine/pkg/assets/dialogue"
+	"grono.dev/opendivine/pkg/assets/objects"
 )
 
 // OpenDivine's own format. Never open an original game save for writing.
@@ -34,6 +35,8 @@ type saveGame struct {
 	BagPositions      map[int]image.Point `json:",omitempty"` // by item index
 	Worn              map[string]int      `json:",omitempty"`
 	Taken, Doors      []placement
+	ChangedObjects    []placement    `json:",omitempty"` // legacy single-step changes
+	Objects           []objectChange `json:",omitempty"`
 	Dialogue          dialogue.Progress
 	Greetings         []string // pending region names in older saves
 	ActiveGoals       []uint32
@@ -41,6 +44,49 @@ type saveGame struct {
 	LatestQuest       int `json:",omitempty"` // one-based; zero for older saves
 	Status            map[uint32]uint32
 	Scenes            []savedScene `json:",omitempty"`
+}
+
+type objectChange struct {
+	placement
+	Kind   int
+	Broken bool  `json:",omitempty"`
+	Looted []int `json:",omitempty"`
+}
+
+func (g *Game) recordObject(in *objectInst) {
+	if g.changedObjects == nil {
+		g.changedObjects = make(map[placement]objectChange)
+	}
+
+	key := placement{g.region, in.ordinal}
+	change := g.changedObjects[key]
+	change.placement, change.Kind, change.Broken = key, in.ObjID, in.state.Flags&objects.SBroken != 0
+	g.changedObjects[key] = change
+}
+
+func (g *Game) restoreObject(in *objectInst, change objectChange) {
+	if change.Kind < 0 {
+		// Old saves recorded only a switch or one terminal break per placement.
+		if next, ok := g.catalog.BreakTarget(in.ObjID); ok {
+			change.Kind, change.Broken = next, true
+		} else if next, ok := in.state.Transform(); ok && next > 0 && next < len(g.catalog.Entries) {
+			change.Kind = next
+		} else {
+			return
+		}
+
+		g.changedObjects[change.placement] = change
+	}
+
+	if change.Kind != in.ObjID || change.Broken {
+		g.replaceKind(in, change.Kind, change.Broken)
+	}
+
+	if in.contents != nil {
+		for _, slot := range change.Looted {
+			in.contents.Remove(slot)
+		}
+	}
 }
 
 type savedScene struct {
@@ -92,6 +138,13 @@ func (g *Game) save(path string) error {
 		Dialogue: g.talk.Progress(), ActiveGoals: slices.Sorted(maps.Keys(g.talk.entries.active)),
 		Quests: g.journal.entries, Status: g.journal.status,
 		LatestQuest: min(g.journal.latest+1, len(g.journal.entries)),
+	}
+	for _, change := range g.changedObjects {
+		if change.Kind < 0 {
+			saved.ChangedObjects = append(saved.ChangedObjects, change.placement)
+		} else {
+			saved.Objects = append(saved.Objects, change)
+		}
 	}
 	// An empty list means no remaining goals or greetings, unlike null.
 	if saved.ActiveGoals == nil {
@@ -217,6 +270,8 @@ func (g *Game) restoreWorld(s *saveGame) error {
 	g.bag.taken = make(map[placement]bool)
 
 	g.changedDoors = make(map[placement]bool)
+
+	g.changedObjects = make(map[placement]objectChange)
 	for _, group := range []struct {
 		keys []placement
 		dst  map[placement]bool
@@ -228,6 +283,19 @@ func (g *Game) restoreWorld(s *saveGame) error {
 
 			group.dst[key] = true
 		}
+	}
+
+	for _, key := range s.ChangedObjects {
+		s.Objects = append(s.Objects, objectChange{placement: key, Kind: -1})
+	}
+
+	for _, change := range s.Objects {
+		_, duplicate := g.changedObjects[change.placement]
+		if duplicate || change.Region < 0 || change.Region > 4 || change.Ordinal < 1 || change.Kind < -1 || change.Kind == 0 || change.Kind >= len(g.catalog.Entries) {
+			return errors.New("invalid saved object change")
+		}
+
+		g.changedObjects[change.placement] = change
 	}
 
 	for _, id := range s.Items {

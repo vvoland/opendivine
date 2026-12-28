@@ -30,9 +30,11 @@ const (
 	SLever       = 1 << 6  // value: marks a lever
 	SChest       = 1 << 10 // value: marks a chest/container
 	SLight       = 1 << 11 // value: light source
+	STransforms  = 1 << 12 // value: replacement catalogue entry on use
 	SMove        = 1 << 18 // movable object
 	SItemClass   = 1 << 19 // item class
 	SLocked      = 1 << 21 // bool: locked (hard gate until unlocked)
+	SBroken      = 1 << 22 // bool: final stage of destruction
 	SWalkThrough = 1 << 24 // bool: never blocks movement
 	SClosed      = 1 << 25 // bool: starts closed
 	SPlayerBlock = 1 << 28 // bool: blocks the player specifically
@@ -79,7 +81,7 @@ type Object struct {
 	// Post-name fields.
 	ID                     uint32 // +0x30 — identical to file index, written by loader
 	Class                  uint32 // +0x34
-	BreakAnimationIndex    uint32 // +0x38
+	BreakAnimationIndex    uint32 // +0x38 — replacement object ID, not an APacked sequence
 	ClothingCode           string // +0x3c — 16-byte string in struct, NUL-padded
 	FloatingImageIndex     uint32 // +0x4c
 	FloatingListIndex      uint32 // +0x50
@@ -172,6 +174,22 @@ func (o Object) HasSB(mask uint32) bool { return o.SBFlags&mask != 0 }
 // HasS returns whether the entry has a particular instance-state flag
 // set in FlagsA. Use one of the S* constants.
 func (o Object) HasS(mask uint32) bool { return o.FlagsA&mask != 0 }
+
+func (o *Object) State() State {
+	return State{Flags: o.FlagsA, values: o.SubValues[:]}
+}
+
+// Transform reads the live placement's target, not its template's (0x589dd2).
+func (s State) Transform() (int, bool) {
+	return s.word(STransforms)
+}
+
+// BreakTarget follows one damage stage, including intermediate kinds that
+// still have a positive replacement index (0x58a64a, 0x58a6b2).
+func (c *Catalog) BreakTarget(id int) (int, bool) {
+	next := int(c.Entries[id].BreakAnimationIndex)
+	return next, next > 0 && next < len(c.Entries) && next != id
+}
 
 func readNulPadded(b []byte) string {
 	for i, c := range b {
