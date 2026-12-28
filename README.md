@@ -8,7 +8,8 @@ A Go reimplementation of **Divine Divinity** (Larian Studios, 2002).
 > [!WARNING]
 > OpenDivine is not fully playable yet. You can explore the world, but the full gameplay loop is still under development.
 
-Renders the world and lets you walk around; combat, dialogue, items, and the rest of the gameplay loop are on the roadmap.
+Explore the world, talk to NPCs, follow early quests and equip items.
+Combat mode changes the hero's stance; attacks and damage are not implemented yet.
 
 See [`STATUS.md`](STATUS.md) for the feature checklist.
 
@@ -46,6 +47,11 @@ Use Up/Down to cycle portraits, type to replace the default name, and use the bo
 Press Enter to start or Esc to return to the menu.
 
 Walking reveals the map around the hero.
+Hold **Shift** to run or press **R** to toggle running.
+Press **C** or click the combat button to draw or put away equipped weapons.
+Use **I** for inventory, **B** for equipment, **T** for character stats and **Q** for the journal.
+Inventory and character panels leave the world running; **Space** pauses it.
+These shortcuts use the installed `keylist.txt` defaults except for Shift, an OpenDivine shortcut.
 Explored ground stays visible when you return to a map during the same session.
 Press **F6** to hide or show the fog of war without resetting exploration.
 

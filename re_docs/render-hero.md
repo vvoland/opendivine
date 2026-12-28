@@ -192,7 +192,7 @@ The walk frames (`MAA0`) confirm the same horizontal centres.
 | wizm  | 117 | 113 | 192 | 192 |
 | wizf  | 116 | 108 | 177 | 184 |
 
-`heroFeet` in `internal/game/character` keeps this anchor fixed across all poses and equipment.
+`standingPoint` in `internal/game/character` computes this estimate from the installed frames at load time and keeps it fixed across all poses and equipment.
 Using half the frame width and `pair[0].Y` placed the hero 4–8 pixels left and up to 7 pixels above the intended position.
 
 ## .idc trailing 12 int16s — auxiliary attach points
@@ -261,7 +261,8 @@ breath cycle.  Walk and other continuous slots loop normally.
 ### Slot 0 = unarmed idle, slot 6 = armed idle
 
 `Character.Step()` uses slots 0, 1 and 12 for unarmed idle, walk and run.
-With a weapon equipped it uses slots 6, 11 and 13 instead.
+Combat mode selects slots 6, 11 and 13 instead, even with empty hands.
+Leaving combat hides the weapon and shield without unequipping them.
 The armed walk (`G`) reuses the walking legs, and the armed run (`Z`) reuses the running body while selecting a separate weapon layer.
 For example, the knife uses `MHCB` at rest, `MGCB` while walking and `MZCB` while running.
 
