@@ -116,7 +116,7 @@ func (g *Game) togglePlate(p plate) {
 	}
 
 	if len(b.plates) == 0 {
-		b.groupItems()
+		b.groupItems(g.catalog)
 		g.showTab(max(1, b.tab))
 	}
 
@@ -168,7 +168,7 @@ func (g *Game) updateInventory() bool {
 		return overPanel
 	case inpututil.IsKeyJustPressed(ebiten.KeyEnter) && len(b.visible) > 0:
 		b.keyboard = true
-		g.toggleEquipment(b.visible[b.selected].class)
+		g.equipItem(b.visible[b.selected].index, true)
 	case inpututil.IsKeyJustPressed(ebiten.KeyRight):
 		b.selected++
 	case inpututil.IsKeyJustPressed(ebiten.KeyLeft):
@@ -257,7 +257,7 @@ func (g *Game) drawInventory(screen *ebiten.Image) {
 					g.drawItem(wornBoxes[i], g.equipmentIcon(b.items[idx]))
 
 					if cursor.In(wornBoxes[i]) {
-						inspect = itemStack{class: b.items[idx], count: 1}
+						inspect = itemStack{class: b.items[idx], index: idx, count: 1}
 					}
 				}
 			}
@@ -331,7 +331,7 @@ func (g *Game) drawBag(cursor image.Point) itemStack {
 
 	first := page * pageSize
 	for i, stack := range b.visible[first:min(len(b.visible), first+pageSize)] {
-		if b.drag != nil && b.drag.moving && b.drag.class == stack.class {
+		if b.drag != nil && b.drag.moving && b.drag.index == stack.index {
 			continue
 		}
 
@@ -345,11 +345,6 @@ func (g *Game) drawBag(cursor image.Point) itemStack {
 		}
 
 		g.drawItem(box, g.bagIcon(stack.class))
-
-		if b.wornSlot(stack.class) != "" {
-			vector.FillRect(p, float32(box.Min.X), float32(box.Max.Y-15), 48, 15, color.NRGBA{0, 0, 0, 190}, false)
-			a.title.center(p, box.Min.X+24, box.Max.Y-14, "Worn")
-		}
 
 		if stack.count > 1 {
 			a.normal.center(p, box.Max.X-10, box.Max.Y-16, strconv.Itoa(stack.count))

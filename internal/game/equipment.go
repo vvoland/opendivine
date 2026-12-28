@@ -34,10 +34,8 @@ func (g *Game) equip(slot string, index int) bool {
 		return false
 	}
 
-	for _, worn := range b.worn {
-		if worn == index {
-			return false
-		}
+	if b.isWorn(index) {
+		return false
 	}
 
 	if b.worn == nil {
@@ -47,6 +45,7 @@ func (g *Game) equip(slot string, index int) bool {
 	b.worn[slot] = index
 
 	g.refreshAppearance()
+	g.refreshBag()
 
 	return true
 }
@@ -54,36 +53,40 @@ func (g *Game) equip(slot string, index int) bool {
 func (g *Game) unequip(slot string) {
 	delete(g.bag.worn, slot)
 	g.refreshAppearance()
+	g.refreshBag()
 }
 
-func (b *inventory) wornSlot(class int) string {
-	for _, slot := range equipSlots {
-		if idx, ok := b.worn[slot]; ok && b.items[idx] == class {
-			return slot
+func (b *inventory) isWorn(index int) bool {
+	for _, worn := range b.worn {
+		if worn == index {
+			return true
 		}
 	}
 
-	return ""
+	return false
 }
 
-func (g *Game) toggleEquipment(class int) {
+func (g *Game) equipItem(index int, replace bool) {
 	b := &g.bag
-	if slot := b.wornSlot(class); slot != "" {
-		g.unequip(slot)
-		return
-	}
+	slot := b.gear[b.items[index]].Slot
 
-	slot := b.gear[class].Slot
-	if slot == "Ring" {
-		_, left := b.worn["Ring"]
-
-		_, right := b.worn["Ring 2"]
-		if left && !right {
-			slot = "Ring 2"
+	_, occupied := b.worn[slot]
+	if slot == "Ring" && occupied {
+		if _, right := b.worn["Ring 2"]; !right {
+			slot, occupied = "Ring 2", false
 		}
 	}
 
-	g.equip(slot, slices.Index(b.items, class))
+	if slot != "" && (replace || !occupied) {
+		g.equip(slot, index)
+	}
+}
+
+func (g *Game) refreshBag() {
+	if len(g.bag.plates) != 0 {
+		g.bag.groupItems(g.catalog)
+		g.showTab(g.bag.tab)
+	}
 }
 
 func (g *Game) refreshAppearance() {
@@ -121,6 +124,14 @@ func (g *Game) refreshAppearance() {
 	}
 
 	g.player.Equip = eq
+}
+
+func (g *Game) setCombat(enabled bool) {
+	if g.player.Combat == enabled {
+		return
+	}
+
+	g.player.Combat = enabled
 	if !g.player.Moving && !g.player.PinAnim && g.player.ForceSlot < 0 {
 		g.player.Step(0, 0, false)
 	}

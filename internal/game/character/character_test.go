@@ -15,6 +15,10 @@ func TestDaggerIdle(t *testing.T) {
 
 	c, err := Load("../../../gamedata", "warm", "A", "B", "C", "D")
 	assert.NilError(t, err)
+	c.Combat = true
+	c.Step(0, 0, false)
+	assert.Equal(t, c.AnimSlot, 6)
+	assert.Equal(t, c.layerFrame(2), -1)
 	c.Equip = CharacterEquipment{Weapon: 'K', WeaponSub: 'H', WeaponCls: 'B', WeaponHand: 1}
 
 	// The knife's KHB code pairs a K swing with an H holding pose.
@@ -30,6 +34,13 @@ func TestDaggerIdle(t *testing.T) {
 		group, ok := blade.byName[gait.weapon]
 		assert.Assert(t, ok)
 		stride := blade.key.Groups[group]
+		c.Combat = false
+		c.Step(0, 0, false)
+		assert.Equal(t, c.AnimSlot, 0)
+		assert.Equal(t, c.layerFrame(2), -1)
+		c.Step(4, 0, gait.running)
+		assert.Equal(t, c.layerFrame(2), -1)
+		c.Combat = true
 		for range 24 {
 			c.Step(4, 0, gait.running)
 			frame := c.layerFrame(2)

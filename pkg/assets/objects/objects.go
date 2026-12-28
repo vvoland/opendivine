@@ -24,6 +24,7 @@ const EntrySize = 0x94
 // mark what the object is; SClosed/SLocked are the initial runtime
 // state.
 const (
+	SQuantity    = 1 << 3  // value: stack quantity
 	SKey         = 1 << 4  // value: required key id
 	SDoor        = 1 << 5  // value: marks a door
 	SLever       = 1 << 6  // value: marks a lever

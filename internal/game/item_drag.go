@@ -13,14 +13,14 @@ import (
 var bagArea = image.Rect(16, 55, 296, 255)
 
 type itemDrag struct {
-	class         int
+	class, index  int
 	slot          string // empty for an inventory stack
 	start, offset image.Point
 	moving        bool
 }
 
 func (b *inventory) itemBox(index int) image.Rectangle {
-	pt, ok := b.positions[b.visible[index].class]
+	pt, ok := b.positions[b.visible[index].index]
 	if !ok {
 		cell := image.Pt(bagArea.Dx()/columns, bagArea.Dy()/(pageSize/columns))
 		pt = bagArea.Min.Add(image.Pt(cell.X*(index%columns), cell.Y*(index%pageSize/columns))).Add(cell.Div(2))
@@ -38,7 +38,7 @@ func (b *inventory) checkLayout() {
 			box := b.itemBox(first + i)
 			if !box.In(bagArea) || b.overlaps(first+i, box) {
 				for _, stack := range page {
-					delete(b.positions, stack.class)
+					delete(b.positions, stack.index)
 				}
 
 				break
@@ -64,7 +64,7 @@ func (b *inventory) pickItem(id plate, pt image.Point) *itemDrag {
 		for i, box := range wornBoxes {
 			slot := equipSlots[i]
 			if index, ok := b.worn[slot]; ok && pt.In(box) {
-				return &itemDrag{class: b.items[index], slot: slot}
+				return &itemDrag{class: b.items[index], index: index, slot: slot}
 			}
 		}
 	case bagPlate:
@@ -73,7 +73,7 @@ func (b *inventory) pickItem(id plate, pt image.Point) *itemDrag {
 			box := b.itemBox(i)
 			if pt.In(box) {
 				b.selected = i
-				return &itemDrag{class: b.visible[i].class, offset: box.Min.Add(box.Max).Div(2).Sub(pt)}
+				return &itemDrag{class: b.visible[i].class, index: b.visible[i].index, offset: box.Min.Add(box.Max).Div(2).Sub(pt)}
 			}
 		}
 	}
@@ -106,7 +106,7 @@ func (g *Game) updateItemDrag() {
 	} else if d.slot != "" {
 		g.unequip(d.slot)
 	} else {
-		g.toggleEquipment(d.class)
+		g.equipItem(d.index, true)
 	}
 }
 
@@ -116,7 +116,7 @@ func (g *Game) dropItem(d *itemDrag, id plate, pt image.Point) {
 	if id == gearPlate && d.slot == "" {
 		for i, box := range wornBoxes {
 			if pt.In(box) {
-				g.equip(equipSlots[i], slices.Index(b.items, d.class))
+				g.equip(equipSlots[i], d.index)
 				return
 			}
 		}
@@ -126,34 +126,37 @@ func (g *Game) dropItem(d *itemDrag, id plate, pt image.Point) {
 		return
 	}
 
-	if d.slot != "" {
+	if d.slot != "" && b.tab != g.itemTab(d.class) {
 		g.showTab(g.itemTab(d.class))
-
-		index := slices.IndexFunc(b.visible, func(s itemStack) bool { return s.class == d.class })
-		if index < 0 {
-			return
-		}
-
-		b.selected = index
 	}
 
-	box := b.itemBox(b.selected)
-	center := pt.Add(d.offset)
-	half := box.Size().Div(2)
-	center.X = max(bagArea.Min.X+half.X, min(center.X, bagArea.Max.X-half.X))
-
-	center.Y = max(bagArea.Min.Y+half.Y, min(center.Y, bagArea.Max.Y-half.Y))
-	if b.overlaps(b.selected, box.Sub(box.Min).Add(center.Sub(half))) {
+	index := slices.IndexFunc(b.visible, func(s itemStack) bool { return s.index == d.index })
+	if d.slot == "" && index < 0 {
 		return
 	}
 
-	if d.slot != "" {
-		g.unequip(d.slot)
+	center := pt.Add(d.offset)
+	half := image.Pt(24, 22)
+	center.X = max(bagArea.Min.X+half.X, min(center.X, bagArea.Max.X-half.X))
+
+	center.Y = max(bagArea.Min.Y+half.Y, min(center.Y, bagArea.Max.Y-half.Y))
+	box := image.Rectangle{Min: center.Sub(half), Max: center.Add(half)}
+
+	first := b.selected / pageSize * pageSize
+	for j := first; j < min(first+pageSize, len(b.visible)); j++ {
+		if j != index && b.itemBox(j).Overlaps(box) {
+			return
+		}
 	}
 
 	if b.positions == nil {
 		b.positions = make(map[int]image.Point)
 	}
 
-	b.positions[d.class] = center
+	b.positions[d.index] = center
+	if d.slot != "" {
+		g.unequip(d.slot)
+
+		b.selected = max(0, slices.IndexFunc(b.visible, func(s itemStack) bool { return s.index == d.index }))
+	}
 }

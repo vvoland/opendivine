@@ -187,7 +187,12 @@ func TestPlayKnifeCondition(t *testing.T) {
 	in := &g.insts[i]
 	x, y := float64(in.X+in.SpriteW/2), float64(in.Y-in.Elev+in.SpriteH/2)
 	assert.Equal(t, g.objectAtWorld(x, y, true), i)
+	// The equipped blade and loose knife differ from the 48x48 HUD button.
+	assert.Equal(t, g.equipmentIcon(in.ObjID).Bounds().Size(), image.Pt(58, 175))
+	assert.Equal(t, g.bagIcon(in.ObjID).Bounds().Size(), image.Pt(20, 16))
+	before := slices.Clone(g.bag.conditions)
 	lines := tipText(g.objectTip(in))
+	assert.Assert(t, slices.Equal(g.bag.conditions, before))
 	assert.DeepEqual(t, lines[2:], []string{"Weight 20", "Damage : 4-12", "Recuperation time 5", "Can be used for Assassin's Kiss(1)", "Type:Dagger"})
 	var current, maximum int
 	_, err = fmt.Sscanf(lines[1], "Durability %d/%d", &current, &maximum)
@@ -219,7 +224,7 @@ func TestPlayKnifeCondition(t *testing.T) {
 	assert.DeepEqual(t, sandals[2:], []string{"Weight 3", "Armor : 20", "5 percent chance of absorbing damage"})
 	assert.Assert(t, rows[3].font == &g.bag.art.magic && rows[4].font == &g.bag.art.magic)
 	g.collect(boots)
-	stack := itemStack{class: boots.ObjID, count: 1}
+	stack := itemStack{class: boots.ObjID, count: 1, index: 1}
 	assert.DeepEqual(t, tipText(g.carriedTip(stack)), sandals)
 	path := filepath.Join(t.TempDir(), "knife.json")
 	assert.NilError(t, g.save(path))
@@ -227,6 +232,33 @@ func TestPlayKnifeCondition(t *testing.T) {
 	assert.NilError(t, err)
 	assert.DeepEqual(t, tipText(loaded.carriedTip(knife)), lines)
 	assert.DeepEqual(t, tipText(loaded.carriedTip(stack)), sandals)
+
+	// Another knife must not replace the first or inherit its condition.
+	g.openOrClosePlate(bagPlate)
+	g.showTab(2)
+	assert.Equal(t, len(g.bag.visible), 0)
+	second := *in
+	second.ordinal, second.taken, second.ColliderIdx = len(g.insts)+1, false, -1
+	g.placeEquipment(&second)
+	g.condition(&second).Prefix = "Second"
+	g.collect(&second)
+	assert.Equal(t, len(g.bag.visible), 1)
+	assert.Equal(t, g.carriedTip(g.bag.visible[0])[0].text, "Second Knife")
+	assert.DeepEqual(t, tipText(g.carriedTip(knife)), lines)
+	g.unequip("Weapon")
+	assert.Equal(t, len(g.bag.visible), 2)
+	drag := g.bag.pickItem(bagPlate, image.Pt(96, 83))
+	assert.Assert(t, drag != nil)
+	g.dropItem(drag, gearPlate, image.Pt(45, 96))
+	assert.Equal(t, g.bag.worn["Weapon"], 2)
+	assert.NilError(t, g.save(path))
+	loaded, err = loadGame(g.cfg, path)
+	assert.NilError(t, err)
+	loaded.openOrClosePlate(bagPlate)
+	loaded.showTab(2)
+	assert.Equal(t, len(loaded.bag.visible), 1)
+	assert.DeepEqual(t, tipText(loaded.carriedTip(loaded.bag.visible[0])), lines)
+	assert.Equal(t, loaded.carriedTip(itemStack{class: in.ObjID, count: 1, index: loaded.bag.worn["Weapon"]})[0].text, "Second Knife")
 }
 
 func TestPlayPanelsKeepWalking(t *testing.T) {
@@ -650,42 +682,51 @@ func TestPlayEquipment(t *testing.T) {
 	assert.Equal(t, g.bagIcon(sword).Bounds().Size(), image.Pt(45, 11))
 	assert.Equal(t, g.equipmentIcon(sword).Bounds().Size(), image.Pt(58, 175))
 
-	g.bag.groupItems()
+	assert.Equal(t, g.bag.worn["Weapon"], 1)
+	g.unequip("Weapon")
 	g.showTab(2)
 	drag := g.bag.pickItem(bagPlate, image.Pt(96, 83))
 	assert.Assert(t, drag != nil)
 	g.dropItem(drag, gearPlate, image.Pt(175, 96)) // wrong slot
 	assert.Equal(t, len(g.bag.worn), 0)
 	g.dropItem(drag, gearPlate, image.Pt(45, 96))
-	assert.Equal(t, g.bag.wornSlot(sword), "Weapon")
+	assert.Equal(t, g.bag.worn["Weapon"], 1)
 	drag = g.bag.pickItem(gearPlate, image.Pt(45, 96))
 	assert.Assert(t, drag != nil)
 	g.dropItem(drag, bagPlate, image.Pt(40, 83)) // occupied by the giant sword
-	assert.Equal(t, g.bag.wornSlot(sword), "Weapon")
+	assert.Equal(t, g.bag.worn["Weapon"], 1)
 
 	pos := image.Pt(199, 180)
 	g.dropItem(drag, bagPlate, pos)
 	assert.Equal(t, len(g.bag.worn), 0)
-	g.toggleEquipment(sword)
-	g.toggleEquipment(giant)
-	g.toggleEquipment(shield) // needs 25 strength
+	g.equipItem(1, true)
+	g.equipItem(0, true)
+	g.equipItem(2, true) // needs 25 strength
 	assert.Equal(t, len(g.bag.worn), 1)
-	assert.Equal(t, g.bag.wornSlot(sword), "Weapon")
+	assert.Equal(t, g.bag.worn["Weapon"], 1)
 	assert.Equal(t, g.player.Equip.WeaponCls, byte('D'))
+	assert.Equal(t, g.player.AnimSlot, 0)
+	g.setCombat(true)
+	assert.Equal(t, g.player.AnimSlot, 6)
 	path := filepath.Join(t.TempDir(), "quicksave.json")
 	assert.NilError(t, g.save(path))
 	loaded, err := loadGame(g.cfg, path)
 	assert.NilError(t, err)
 	assert.Equal(t, loaded.player.Equip, g.player.Equip)
+	assert.Assert(t, loaded.player.Combat)
+	assert.Equal(t, loaded.player.AnimSlot, 6)
+	loaded.setCombat(false)
+	assert.Equal(t, loaded.player.AnimSlot, 0)
 	assert.DeepEqual(t, loaded.bag.items, g.bag.items)
-	assert.Equal(t, loaded.bag.wornSlot(sword), "Weapon")
-	loaded.bag.groupItems()
+	assert.Equal(t, loaded.bag.worn["Weapon"], 1)
+	loaded.openOrClosePlate(bagPlate)
 	loaded.showTab(2)
+	assert.Assert(t, loaded.bag.pickItem(bagPlate, pos) == nil)
+	loaded.unequip("Weapon")
 	drag = loaded.bag.pickItem(bagPlate, pos)
 	assert.Assert(t, drag != nil)
 	assert.Equal(t, drag.class, sword)
 	assert.DeepEqual(t, loaded.bag.items, []int{giant, sword, shield})
-	loaded.toggleEquipment(sword)
 	assert.Equal(t, loaded.player.Equip.Weapon, byte(0))
 	assert.DeepEqual(t, loaded.bag.items, g.bag.items)
 }

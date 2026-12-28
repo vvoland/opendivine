@@ -112,6 +112,7 @@ func (g *Game) loadRegion(n int) error {
 				potion := cat.Class == 4 && cat.HasSB(objects.SBMakeFloating)
 				if cat.HasS(objects.SMove) && (questItem || cat.HasS(objects.SItemClass) || potion) {
 					inst.pickup, inst.Interactive = true, true
+					g.placeEquipment(&inst)
 				}
 			}
 

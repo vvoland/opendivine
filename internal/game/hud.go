@@ -31,6 +31,7 @@ type hudButton struct {
 type hud struct {
 	back, panel *ebiten.Image
 	buttons     [12]hudButton
+	combat      hudButton
 	bars        [4]*ebiten.Image
 	barLabels   [4]string
 	positions   [4]image.Point
@@ -158,6 +159,17 @@ func loadHUD(dir string) (*hud, error) {
 		if b.normal == nil || b.pressed == nil || b.highlight == nil {
 			return nil, fmt.Errorf("missing HUD artwork for %s", name)
 		}
+
+		if name == "Fight" {
+			// The BMG only declares the dove. Combat replaces it with the bloody sword.
+			h.combat = *b
+			for i, state := range []**ebiten.Image{&h.combat.normal, &h.combat.highlight, &h.combat.pressed} {
+				*state, err = decode(8, 415+i)
+				if err != nil {
+					return nil, err
+				}
+			}
+		}
 	}
 	// Energy bar fills are not part of the button declarations.
 	h.barLabels = [4]string{labels[656], labels[657], labels[658], labels[660]}
@@ -189,7 +201,16 @@ func (g *Game) hudPosition(mx, my int) (x, y, k float64, cursor image.Point) {
 }
 
 func (g *Game) updateHUD() bool {
+	if g.controls.pressed(combatKey) {
+		g.setCombat(!g.player.Combat)
+		return true
+	}
+
 	h := g.hud
+	if h == nil {
+		return false
+	}
+
 	if g.controls.pressed(pauseKey) {
 		h.paused = !h.paused
 		return true
@@ -227,6 +248,8 @@ func (g *Game) updateHUD() bool {
 			g.journal.unread = false
 		case "Pause":
 			h.paused = !h.paused
+		case "Fight":
+			g.setCombat(!g.player.Combat)
 		default:
 			g.saveNotice = b.tip + ": not implemented"
 			g.noticeTicks = 2 * engineTPS
@@ -271,6 +294,10 @@ func (g *Game) drawHUD(dst *ebiten.Image) {
 	var tip string
 
 	for i, b := range h.buttons {
+		if hudControls[i] == "Fight" && g.player.Combat {
+			b = h.combat
+		}
+
 		im := b.normal
 		if pt.In(b.area) {
 			tip = b.tip

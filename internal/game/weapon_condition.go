@@ -11,19 +11,25 @@ type itemCondition struct {
 	Current, Maximum int
 }
 
-func (g *Game) itemCondition(in *objectInst) *itemCondition {
+func (g *Game) condition(in *objectInst) *itemCondition {
 	b := &g.bag
-
-	eq := b.gear[in.ObjID]
-	if eq.MaxDurability <= 1 || len(b.rules) == 0 {
-		return nil
-	}
 
 	key := placement{g.region, in.ordinal}
 	for i := range b.conditions {
 		if b.conditions[i].placement == key {
 			return &b.conditions[i]
 		}
+	}
+
+	return nil
+}
+
+func (g *Game) placeEquipment(in *objectInst) {
+	b := &g.bag
+
+	eq := b.gear[in.ObjID]
+	if eq.MaxDurability <= 1 || len(b.rules) == 0 || g.condition(in) != nil {
+		return
 	}
 
 	level := 1
@@ -41,7 +47,7 @@ func (g *Game) itemCondition(in *objectInst) *itemCondition {
 	}
 
 	if total == 0 {
-		return nil
+		return
 	}
 
 	pick := rand.IntN(total)
@@ -64,10 +70,9 @@ func (g *Game) itemCondition(in *objectInst) *itemCondition {
 			current = max(3, 1+rand.IntN(maximum))
 		}
 
+		key := placement{g.region, in.ordinal}
 		b.conditions = append(b.conditions, itemCondition{key, 0, r.Prefix, current, maximum})
 
-		return &b.conditions[len(b.conditions)-1]
+		return
 	}
-
-	return nil
 }

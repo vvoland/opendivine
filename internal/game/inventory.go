@@ -27,7 +27,7 @@ type inventory struct {
 	selected   int
 	keyboard   bool
 	drag       *itemDrag
-	positions  map[int]image.Point // stack class -> center on its inventory page
+	positions  map[int]image.Point // item index -> center on its inventory page
 	stacks     []itemStack
 	panel      *ebiten.Image
 	art        *sheetArt
@@ -55,18 +55,16 @@ func (g *Game) collect(in *objectInst) {
 	}
 
 	g.bag.items = append(g.bag.items, in.ObjID)
-	if c := g.itemCondition(in); c != nil {
+	if c := g.condition(in); c != nil {
 		c.Carried = len(g.bag.items)
 	}
 
+	g.equipItem(len(g.bag.items)-1, false)
 	g.syncCarried(in.ObjID)
 }
 
 func (g *Game) syncCarried(class int) {
-	if len(g.bag.plates) != 0 {
-		g.bag.groupItems()
-		g.showTab(g.bag.tab)
-	}
+	g.refreshBag()
 
 	if g.talk.Session == nil {
 		return
@@ -127,8 +125,14 @@ func (g *Game) handOver(event uint32) {
 		}
 	}
 
-	if !slices.Contains(g.bag.items, class) {
-		delete(g.bag.positions, class)
+	g.bag.drag = nil
+	delete(g.bag.positions, i)
+
+	for j := i + 1; j <= len(g.bag.items); j++ {
+		if pt, ok := g.bag.positions[j]; ok {
+			g.bag.positions[j-1] = pt
+			delete(g.bag.positions, j)
+		}
 	}
 
 	g.refreshAppearance()
@@ -136,24 +140,30 @@ func (g *Game) handOver(event uint32) {
 }
 
 type itemStack struct {
-	class, count int
+	class, count, index int
 }
 
-// Stack only for display. Two classes with the same label need not
-// share a sprite, weight or quest condition.
-func (b *inventory) groupItems() {
+// Only classes with a packed quantity can share a bag cell.
+func (b *inventory) groupItems(catalog *objects.Catalog) {
 	b.stacks = b.stacks[:0]
 
 	index := make(map[int]int)
-	for _, class := range b.items {
-		i, ok := index[class]
-		if !ok {
-			i = len(b.stacks)
-			index[class] = i
-			b.stacks = append(b.stacks, itemStack{class: class})
+
+	for idx, class := range b.items {
+		if b.isWorn(idx) {
+			continue
 		}
 
-		b.stacks[i].count++
+		if catalog.Entries[class].HasS(objects.SQuantity) {
+			if i, ok := index[class]; ok {
+				b.stacks[i].count++
+				continue
+			}
+
+			index[class] = len(b.stacks)
+		}
+
+		b.stacks = append(b.stacks, itemStack{class: class, index: idx, count: 1})
 	}
 
 	b.selected = max(0, min(b.selected, len(b.stacks)-1))

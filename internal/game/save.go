@@ -25,11 +25,13 @@ type saveGame struct {
 	Difficulty        int
 	Region, Direction int
 	AlwaysRun         bool `json:",omitempty"`
+	Combat            bool `json:",omitempty"`
 	StaminaSpent      int  `json:",omitempty"`
 	X, Y              float64
 	Items             []int
 	Conditions        []itemCondition     `json:",omitempty"`
-	ItemPositions     map[int]image.Point `json:",omitempty"`
+	ItemPositions     map[int]image.Point `json:",omitempty"` // legacy, by class
+	BagPositions      map[int]image.Point `json:",omitempty"` // by item index
 	Worn              map[string]int      `json:",omitempty"`
 	Taken, Doors      []placement
 	Dialogue          dialogue.Progress
@@ -80,13 +82,13 @@ func (g *Game) save(path string) error {
 
 	saved := saveGame{
 		Version: 1, Class: g.cfg.Class, Region: g.region, Direction: g.player.Dir,
-		AlwaysRun: g.alwaysRun, StaminaSpent: g.staminaSpent,
+		AlwaysRun: g.alwaysRun, Combat: g.player.Combat, StaminaSpent: g.staminaSpent,
 		HeroName: g.cfg.HeroName, Portrait: g.cfg.Portrait,
 		Difficulty: g.cfg.Difficulty,
 		X:          g.player.X, Y: g.player.Y, Items: g.bag.items, Worn: g.bag.worn,
-		ItemPositions: g.bag.positions,
-		Conditions:    g.bag.conditions,
-		Taken:         slices.Collect(maps.Keys(g.bag.taken)), Doors: slices.Collect(maps.Keys(g.changedDoors)),
+		BagPositions: g.bag.positions,
+		Conditions:   g.bag.conditions,
+		Taken:        slices.Collect(maps.Keys(g.bag.taken)), Doors: slices.Collect(maps.Keys(g.changedDoors)),
 		Dialogue: g.talk.Progress(), ActiveGoals: slices.Sorted(maps.Keys(g.talk.entries.active)),
 		Quests: g.journal.entries, Status: g.journal.status,
 		LatestQuest: min(g.journal.latest+1, len(g.journal.entries)),
@@ -242,18 +244,32 @@ func (g *Game) restoreWorld(s *saveGame) error {
 	}
 
 	g.bag.conditions = s.Conditions
+	g.bag.positions = make(map[int]image.Point)
+
 	for class, pt := range s.ItemPositions {
-		if !pt.In(bagArea) || !slices.Contains(s.Items, class) {
+		i := slices.Index(s.Items, class)
+		if !pt.In(bagArea) || i < 0 {
 			return errors.New("invalid saved item position")
 		}
+
+		g.bag.positions[i] = pt
 	}
 
-	g.bag.positions = s.ItemPositions
+	for i, pt := range s.BagPositions {
+		if !pt.In(bagArea) || i < 0 || i >= len(s.Items) {
+			return errors.New("invalid saved item position")
+		}
+
+		g.bag.positions[i] = pt
+	}
+
 	for slot, index := range s.Worn {
 		if !g.equip(slot, index) {
 			return errors.New("invalid saved equipment")
 		}
 	}
+
+	g.setCombat(s.Combat)
 
 	for class := range g.talk.bindings.Carry {
 		g.syncCarried(int(class))

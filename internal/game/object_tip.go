@@ -4,7 +4,6 @@ package game
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
 	"grono.dev/opendivine/pkg/assets/objects"
@@ -29,15 +28,10 @@ type tipRow struct {
 func (g *Game) carriedTip(stack itemStack) []tipRow {
 	b := &g.bag
 
-	index := slices.Index(b.items, stack.class)
-	if i, ok := b.worn[b.wornSlot(stack.class)]; ok {
-		index = i
-	}
-
 	var condition *itemCondition
 
 	for i := range b.conditions {
-		if b.conditions[i].Carried > 0 && b.conditions[i].Carried == index+1 {
+		if b.conditions[i].Carried == stack.index+1 {
 			condition = &b.conditions[i]
 			break
 		}
@@ -49,7 +43,7 @@ func (g *Game) carriedTip(stack itemStack) []tipRow {
 // The world hover formatter (div.exe 0x58a720) uses localized equipment
 // names for linked gear and localized object names for ordinary objects.
 func (g *Game) objectTip(in *objectInst) []tipRow {
-	return g.itemTip(in, g.itemCondition(in), 1)
+	return g.itemTip(in, g.condition(in), 1)
 }
 
 func (g *Game) itemTip(in *objectInst, condition *itemCondition, count int) []tipRow {

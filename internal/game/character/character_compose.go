@@ -54,6 +54,11 @@ type CharacterEquipment struct {
 func composeLayerNames(animSlot int, eq CharacterEquipment) [5]string {
 	var names [5]string
 
+	// The normal idle, walk and run leave both hands free without unequipping.
+	if animSlot == 0 || animSlot == 1 || animSlot == 12 {
+		eq.Weapon, eq.Shield = 0, 0
+	}
+
 	// Step 1, derive the action letter from the anim slot.
 	// (Direct port of the param_2 switch in FUN_00439b70.)
 	cVar4 := byte('A')

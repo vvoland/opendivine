@@ -45,7 +45,7 @@ func (g *Game) Update() error {
 	if panelInput {
 		g.updateItemDrag()
 	} else if !g.journal.open {
-		panelInput = (g.hud != nil && g.updateHUD()) || g.updateInventory()
+		panelInput = g.updateHUD() || g.updateInventory()
 	}
 
 	if !panelInput && len(g.bag.plates) == 0 && g.journal.update(g.winW, g.winH) {

@@ -43,8 +43,8 @@ func (c *Catalog) Container(s State, index, slots []byte) *Contents {
 		stack := State{Flags: u32(slot[20:]), values: slot[24:40]}
 
 		count := 1
-		if stack.Flags&8 != 0 {
-			count, ok = stack.word(8)
+		if stack.Flags&SQuantity != 0 {
+			count, ok = stack.word(SQuantity)
 			if !ok {
 				return nil
 			}

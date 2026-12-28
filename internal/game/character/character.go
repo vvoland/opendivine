@@ -28,6 +28,7 @@ type Character struct {
 	X, Y     float64 // world position
 	Dir      int     // 0..7 iso facing, clockwise from E (0=E, 2=S, 4=W, 6=N)
 	Moving   bool
+	Combat   bool
 	AnimTick int
 	AnimIdx  int
 	AnimSlot int                // engine anim slot (0 = 'B' unarmed stand idle; slot 11 'G' is a move-style anim, NOT idle — re_docs/render-hero.md)
@@ -245,20 +246,19 @@ func (c *Character) Step(dx, dy float64, running bool) {
 
 	c.Moving = moving
 	slot := 0
-	armed := c.Equip.Weapon != 0
 
 	switch {
 	case c.ForceSlot >= 0:
 		slot = c.ForceSlot
-	case moving && running && armed:
+	case moving && running && c.Combat:
 		slot = 13
 	case moving && running:
 		slot = 12
-	case moving && armed:
+	case moving && c.Combat:
 		slot = 11
 	case moving:
 		slot = 1
-	case armed:
+	case c.Combat:
 		slot = 6
 	}
 
