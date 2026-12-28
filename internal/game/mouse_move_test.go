@@ -8,6 +8,7 @@ import (
 	"gotest.tools/v3/assert"
 
 	"grono.dev/opendivine/internal/game/character"
+	"grono.dev/opendivine/pkg/assets/objects"
 )
 
 func TestMouseSteering(t *testing.T) {
@@ -30,13 +31,25 @@ func TestMouseSteering(t *testing.T) {
 	assert.Equal(t, g.destY, 1120.0)
 }
 
-func TestHeldObjectClickUsesOnceWithoutSteering(t *testing.T) {
+func TestChestClickKeepsInspectionTarget(t *testing.T) {
+	t.Parallel()
+
+	g := Game{player: &character.Character{}, insts: []objectInst{{ColliderIdx: -1, SpriteW: 10, SpriteH: 10}}}
+	chest := &g.insts[0]
+	classifyInteraction(chest, &objects.Object{FlagsA: objects.SChest | objects.SClosed})
+	g.clickWorld(5, 5)
+	assert.Assert(t, !chest.Open)
+	assert.Equal(t, g.objectAtWorld(5, 5, true), 0)
+	assert.Assert(t, !g.hasDest)
+}
+
+func TestHeldDoorClickUsesOnceWithoutSteering(t *testing.T) {
 	t.Parallel()
 
 	g := Game{
 		winW: 800, winH: 600, zoom: 1,
 		player: &character.Character{},
-		insts:  []objectInst{{Interactive: true, ColliderIdx: -1, SpriteW: 10, SpriteH: 10}},
+		insts:  []objectInst{{Interactive: true, ToggleCollider: true, ColliderIdx: -1, SpriteW: 10, SpriteH: 10}},
 	}
 	assert.Assert(t, !g.mouseMove(400, 300, 1))
 	assert.Assert(t, !g.mouseMove(400, 300, 2))

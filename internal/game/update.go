@@ -364,7 +364,7 @@ const useReach = 96.0
 // player is within reach of it. Returns true when it handled the click so the
 // caller skips click-to-walk.
 //
-// Standalone teleport traps take precedence over the door/chest toggle.
+// Standalone teleport traps take precedence over the door toggle.
 func (g *Game) tryInteract(wx, wy float64) bool {
 	// Pick the topmost interactive object whose rendered sprite contains the
 	// click. This matches what the player sees; falling back to the old foot
@@ -404,7 +404,10 @@ func (g *Game) tryInteract(wx, wy float64) bool {
 		return true
 	}
 
-	g.useObject(in)
+	if in.ToggleCollider {
+		g.toggleDoor(in)
+	}
+	// Consume clicks on unsupported objects without changing their state.
 	return true
 }
 
@@ -494,21 +497,22 @@ func (g *Game) objectContainsWorld(in *objectInst, wx, wy float64) bool {
 	return dx*dx+dy*dy < footHitR2
 }
 
-// useObject toggles a door/chest between open and closed. State
+// toggleDoor switches a door between open and closed. State
 // changes re-rasterize the object's cube with a freshly derived mask —
 // the engine's remove+add on CObject::Use (re_docs/formats/collide.md)
 // — so an open door stamps nothing and a closed one blocks again.
 // sb_locked gates opening outright (key-based unlocking is not wired
 // yet). A door is never closed onto the player.
-func (g *Game) useObject(in *objectInst) {
+func (g *Game) toggleDoor(in *objectInst) {
 	if in.Locked && !in.Open {
 		return
 	}
-	if in.Open && in.ToggleCollider && in.ColliderIdx >= 0 && g.playerOnCollider(in.ColliderIdx) {
+
+	if in.Open && in.ColliderIdx >= 0 && g.playerOnCollider(in.ColliderIdx) {
 		return
 	}
 	in.Open = !in.Open
-	if in.ToggleCollider && in.ordinal != 0 {
+	if in.ordinal != 0 {
 		if g.changedDoors == nil {
 			g.changedDoors = make(map[placement]bool)
 		}
@@ -521,7 +525,7 @@ func (g *Game) useObject(in *objectInst) {
 		}
 	}
 
-	if in.ToggleCollider && in.ColliderIdx >= 0 {
+	if in.ColliderIdx >= 0 {
 		c := &g.colliders[in.ColliderIdx]
 		g.walkGrid.Unstamp(c.cube)
 		var cat *objects.Object

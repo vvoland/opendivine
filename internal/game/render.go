@@ -200,9 +200,7 @@ func (g *Game) Draw(screen *ebiten.Image) {
 		op.GeoM.Translate(sx, sy)
 
 		if in.Open {
-			// Placeholder for the engine's open-frame swap: fade an opened
-			// door/chest so its state is visible until the open animation
-			// frame is wired (re_docs/object-interaction.md).
+			// Mark passable doors until the open frame is wired.
 			op.ColorScale.ScaleAlpha(0.35)
 		}
 		screen.DrawImage(img, op)

@@ -256,9 +256,7 @@ func objectMask(cat *objects.Object, inst *objectInst) uint16 {
 // classifyInteraction seeds the instance's interaction state from the
 // catalogue entry, per the documented instance flags word
 // (re_docs/object-interaction.md): the kind bits sb_door/sb_chest/sb_lever
-// mark usable objects, sb_closed is the initial open/closed state, and
-// sb_locked is the hard gate CObject::Use checks before opening. Only a
-// door's blocker flips on use — a chest stays blocking while its lid opens.
+// mark hover targets. Only doors use the open/closed collision toggle.
 //
 // This replaces an earlier heuristic that classified by collide Type==2
 // minus SBLightBlocker, which had no doc basis and misfired on walls.
@@ -272,7 +270,7 @@ func classifyInteraction(inst *objectInst, cat *objects.Object) {
 		inst.Interactive = true
 	}
 	inst.ToggleCollider = door
-	if door || chest {
+	if door {
 		inst.Open = !cat.HasS(objects.SClosed)
 	}
 	inst.Locked = cat.HasS(objects.SLocked)
