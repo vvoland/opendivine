@@ -565,22 +565,28 @@ func (g *Game) objectAtWorld(wx, wy float64, interactiveOnly bool) int {
 }
 
 func (g *Game) objectContainsWorld(in *objectInst, wx, wy float64) bool {
-	w, h := in.SpriteW, in.SpriteH
+	id, w, h := in.ObjID, in.SpriteW, in.SpriteH
+	x, y := float64(in.X), float64(in.Y-in.Elev)
+	// Keep a stable click target for flickering lights.
+	if f, ok := g.objectAnimationFrame(in); ok && in.state.Flags&objects.SLight == 0 {
+		id, w, h = int(f.ImageIndex), int(f.Width), int(f.Height)
+		x += float64(f.OffsetX)
+		y += float64(f.OffsetY)
+	}
+
 	if (w <= 0 || h <= 0) && g.objReader != nil {
-		if e, err := g.objReader.Entry(in.ObjID); err == nil {
+		if e, err := g.objReader.Entry(id); err == nil {
 			w = int(e.Width)
 			h = int(e.Height)
 		}
 	}
 	if w > 0 && h > 0 {
-		x := float64(in.X)
-		y := float64(in.Y - in.Elev)
 		if wx < x || wx >= x+float64(w) || wy < y || wy >= y+float64(h) {
 			return false
 		}
 
 		if (in.transforms() || in.breakable) && g.objReader != nil {
-			return g.spriteHit(in.ObjID, int(wx-x), int(wy-y))
+			return g.spriteHit(id, int(wx-x), int(wy-y))
 		}
 
 		return true
@@ -607,6 +613,7 @@ func (g *Game) toggleDoor(in *objectInst) {
 		return
 	}
 	in.Open = !in.Open
+
 	if in.Open {
 		g.objectSound(in.ObjID, nsound.Use)
 	} else {

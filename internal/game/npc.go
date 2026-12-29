@@ -170,6 +170,9 @@ func (n *npc) face(x, y float64) {
 	}
 }
 
+// Keep the interim 100 ms cadence until per-agent holds are known.
+const npcAnimationTicksPerFrame = 4
+
 func (g *Game) advanceNPCs() {
 	if g.heroScript.scripted && g.cutaway != nil {
 		g.stepNPC(&g.heroScript)
@@ -190,9 +193,8 @@ func (g *Game) advanceNPCs() {
 			c.AnimIdx, c.AnimTick = 0, 0
 		}
 
-		// Use the ambient animation cadence until per-agent holds are known.
 		c.AnimTick++
-		if c.AnimTick == objectAnimationTicksPerFrame {
+		if c.AnimTick == npcAnimationTicksPerFrame {
 			c.AnimIdx++
 			c.AnimTick = 0
 		}

@@ -46,8 +46,7 @@ func (g *Game) objectSprite(id int) *sprite {
 	return spr
 }
 
-// Test the stable base sprite rather than the flickering flame. Transparent
-// margins of wall torches otherwise steal clicks on the floor beneath them.
+// Transparent margins must not steal clicks on the floor beneath the sprite.
 func (g *Game) spriteHit(id, x, y int) bool {
 	if g.hitMasks == nil {
 		g.hitMasks = make(map[int]*cpacked.Cell)

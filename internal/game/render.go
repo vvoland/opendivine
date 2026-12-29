@@ -214,10 +214,6 @@ func (g *Game) Draw(screen *ebiten.Image) {
 		op.GeoM.Scale(g.zoom, g.zoom)
 		op.GeoM.Translate(sx, sy)
 
-		if in.ToggleCollider && in.Open {
-			// Mark passable doors until the open frame is wired.
-			op.ColorScale.ScaleAlpha(0.35)
-		}
 		screen.DrawImage(img, op)
 		objDrawn++
 	}

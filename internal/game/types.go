@@ -34,11 +34,9 @@ type objectInst struct {
 	X, Y, ObjID   int
 	Layer         int
 	// AnimationIndex selects an APacked world-object animation; -1 means the
-	// catalogue entry has no animation. AnimationFrame is the selected frame;
-	// AnimationTick counts the ticks spent showing it for ambient animations.
+	// catalogue entry has no animation.
 	AnimationIndex int32
 	AnimationFrame int
-	AnimationTick  int
 	SpriteW        int
 	SpriteH        int
 	// Elev is the precomputed Y offset.

@@ -111,11 +111,16 @@ func (g *Game) loadRegion(n int) error {
 					cat = &g.catalog.Entries[catID]
 				}
 
+				if inst.state.Flags&objects.SDoor != 0 && g.changedDoors[placement{n, ordinal}] {
+					inst.state.Flags ^= objects.SClosed
+				}
+
 				g.setObjectKind(&inst)
 
-				if inst.ToggleCollider && g.changedDoors[placement{n, ordinal}] {
-					inst.Open = !inst.Open
-					inst.state.Flags ^= objects.SClosed
+				if count := g.objectFrameCount(&inst); count > 0 {
+					if target, fixed := inst.animationTarget(count-1, cat.SBFlags); fixed {
+						inst.AnimationFrame = target
+					}
 				}
 			}
 
@@ -233,9 +238,10 @@ func (g *Game) stampObject(in *objectInst, mask uint16) collider {
 func (g *Game) setObjectKind(in *objectInst) {
 	cat := &g.catalog.Entries[in.ObjID]
 	in.AnimationIndex = cat.AnimationIndex
-	in.AnimationFrame, in.AnimationTick = 0, 0
+	in.AnimationFrame = 0
 	_, in.breakable = g.catalog.BreakTarget(in.ObjID)
 	classifyInteraction(in, cat, in.state)
+
 	questItem := g.talk.bindings != nil && len(g.talk.bindings.Carry[uint32(in.ObjID)]) > 0
 	// Potions have inventory art but no equipment record.
 	potion := cat.Class == 4 && cat.HasSB(objects.SBMakeFloating)

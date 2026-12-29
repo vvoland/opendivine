@@ -72,7 +72,7 @@ func TestPlayStartupNPCs(t *testing.T) {
 	seth, joram := seen["Seth"].actor, seen["Joram"].actor
 	first, still := seth.StandingSprite, joram.StandingSprite
 
-	for range objectAnimationTicksPerFrame {
+	for range npcAnimationTicksPerFrame {
 		g.advanceNPCs()
 	}
 
@@ -229,10 +229,12 @@ func TestPlayBasementObjects(t *testing.T) {
 	assert.Equal(t, candle.ObjID, 2354)
 	click(candle)
 	assert.Equal(t, candle.ObjID, 2329)
-	for range objectAnimationTicksPerFrame {
+	g.advanceObjectAnimations()
+	assert.Equal(t, candle.AnimationFrame, 1)
+	for range 10 {
 		g.advanceObjectAnimations()
 	}
-	assert.Assert(t, candle.AnimationFrame > 0)
+	assert.Equal(t, candle.AnimationFrame, 0)
 	click(candle)
 
 	barrel := find(9545, 58415)
@@ -242,7 +244,13 @@ func TestPlayBasementObjects(t *testing.T) {
 	p.click(9573, 58432)
 	assert.Equal(t, barrel.ObjID, 139)
 	assert.Assert(t, g.bag.container == barrel && barrel.Open)
+	g.advanceObjectAnimations()
+	img, _, _ := g.objectImage(*barrel)
+	assert.Assert(t, img == g.objectSprite(1475).img)
 	g.closeContainer()
+	g.advanceObjectAnimations()
+	img, _, _ = g.objectImage(*barrel)
+	assert.Assert(t, img == g.objectSprite(139).img)
 	g.setCombat(true)
 	p.click(9573, 58432)
 	assert.Assert(t, g.bag.container == barrel && barrel.Open && !barrel.locked())
@@ -296,6 +304,23 @@ func TestPlayBasementChest(t *testing.T) {
 	chest := g.bag.container
 	assert.Assert(t, chest != nil && chest.Open)
 	assert.Equal(t, chest.contents.Count, 1)
+	checkLid := func(id, dx, dy int) {
+		t.Helper()
+		img, x, y := g.objectImage(*chest)
+		assert.Assert(t, img == g.objectSprite(id).img, "expected chest sprite %d", id)
+		assert.Equal(t, x, dx)
+		assert.Equal(t, y, dy)
+	}
+	checkLid(182, 0, 0)
+	g.advanceObjectAnimations()
+	checkLid(183, -3, -15)
+	g.advanceObjectAnimations()
+	checkLid(184, -7, -25)
+	g.advanceObjectAnimations()
+	checkLid(184, -7, -25)
+	lidX, lidY := float64(chest.X+20), float64(chest.Y-chest.Elev-10)
+	assert.Assert(t, g.objectContainsWorld(chest, lidX, lidY))
+
 	// Original 1024x768 chest capture: the pile at (280,204) contains 25 gold.
 	g.Layout(1024, 768)
 	id, cursor := g.plateAt(280, 204)
@@ -305,6 +330,11 @@ func TestPlayBasementChest(t *testing.T) {
 	g.clickSheet(id, cursor) // empty slot
 	g.clickSheet(id, g.bag.art.close[id].pos)
 	assert.Assert(t, g.bag.container == nil && !chest.Open)
+	g.advanceObjectAnimations()
+	checkLid(183, -3, -15)
+	g.advanceObjectAnimations()
+	checkLid(182, 0, 0)
+	assert.Assert(t, !g.objectContainsWorld(chest, lidX, lidY))
 	assert.DeepEqual(t, sounds, []nsound.Key{
 		{Object: 182, Event: nsound.Use},
 		{Object: 773, Event: nsound.Move},
@@ -1017,13 +1047,14 @@ func TestPlayHerbDelivery(t *testing.T) {
 	g, err := New(Config{GamedataDir: "../../gamedata", PosX: 7328, PosY: 6000,
 		Class: "warm", Zoom: 1, Dir: -1, WalkFrame: -1, Slot: -1})
 	assert.NilError(t, err)
-	findDoor := func() *objectInst {
+	findDoor := func(x float64) *objectInst {
 		t.Helper()
-		i := g.objectAtWorld(7606, 5710, true)
+		i := g.objectAtWorld(x, 5710, true)
 		assert.Assert(t, i >= 0)
 		return &g.insts[i]
 	}
-	door := findDoor()
+	const closedX, openX = 7606, 7550
+	door := findDoor(closedX)
 	assert.Assert(t, door.locked())
 	p := playtest{t: t, game: g}
 	t.Cleanup(p.logFailure)
@@ -1072,7 +1103,7 @@ func TestPlayHerbDelivery(t *testing.T) {
 	g, err = loadGame(g.cfg, path)
 	assert.NilError(t, err)
 	p.game = g
-	door = findDoor()
+	door = findDoor(closedX)
 	g.clickWorld(7328, 5750)
 	for i := 0; i < 200 && !g.talk.Active(); i++ {
 		p.step(0, 0)
@@ -1093,6 +1124,19 @@ func TestPlayHerbDelivery(t *testing.T) {
 	assert.Assert(t, door.Open)
 	assert.Equal(t, george.actor.X, 7552.0)
 	assert.Equal(t, george.actor.Y, 5712.0)
+	// The bedroom door swings left through the edge-on pose. Its open
+	// sprite must be clickable and the empty doorway must not be.
+	checkSwing := func(ids ...int) {
+		t.Helper()
+		for _, id := range ids {
+			g.advanceObjectAnimations()
+			img, _, _ := g.objectImage(*door)
+			assert.Assert(t, img == g.objectSprite(id).img, "expected door sprite %d", id)
+		}
+	}
+	checkSwing(66, 64, 64)
+	assert.Assert(t, findDoor(openX) == door)
+	assert.Assert(t, !g.objectContainsWorld(door, closedX, 5710))
 	waitScene()
 	assert.Equal(t, george.actor.X, 7808.0)
 	assert.Equal(t, george.actor.Y, 5744.0)
@@ -1147,7 +1191,7 @@ func TestPlayHerbDelivery(t *testing.T) {
 	assert.Equal(t, g.player.X, x)
 	assert.Equal(t, g.player.Y, y)
 	assert.Equal(t, g.journal.status[9], uint32(1))
-	door = findDoor()
+	door = findDoor(openX)
 	assert.Assert(t, door.Open && !door.locked())
 	assert.Equal(t, g.sceneActor("George").actor.X, 7808.0)
 	assert.Assert(t, g.objectAtWorld(7980, 5683, true) >= 0)
@@ -1155,9 +1199,10 @@ func TestPlayHerbDelivery(t *testing.T) {
 
 	p.click(7744, 5760)
 	p.click(7640, 5760)
-	p.click(7606, 5710)
+	p.click(openX, 5710)
 	assert.Assert(t, !door.Open)
-	p.click(7606, 5710)
+	checkSwing(66, 65, 65)
+	p.click(closedX, 5710)
 	assert.Assert(t, door.Open)
 	p.click(7750, 5760)
 	g.clickWorld(7808, 5714)
