@@ -331,7 +331,7 @@ func (g *Game) drawInventory(screen *ebiten.Image) {
 			screen.DrawImage(im, op)
 		}
 	} else if inspect.count > 0 && hover == containerPlate {
-		g.drawObjectTip(screen, anchor, g.itemTip(&objectInst{ObjID: inspect.class}, nil, inspect.count), true)
+		g.drawObjectTip(screen, anchor, g.itemTip(&objectInst{ObjID: inspect.class}, nil, inspect.count, true), true)
 	} else if inspect.count > 0 {
 		g.drawObjectTip(screen, anchor, g.carriedTip(inspect), true)
 	} else if b.keyboard && len(b.visible) > 0 && slices.Contains(b.plates, bagPlate) {

@@ -37,16 +37,16 @@ func (g *Game) carriedTip(stack itemStack) []tipRow {
 		}
 	}
 
-	return g.itemTip(&objectInst{ObjID: stack.class}, condition, stack.count)
+	return g.itemTip(&objectInst{ObjID: stack.class}, condition, stack.count, true)
 }
 
 // The world hover formatter (div.exe 0x58a720) uses localized equipment
 // names for linked gear and localized object names for ordinary objects.
 func (g *Game) objectTip(in *objectInst) []tipRow {
-	return g.itemTip(in, g.condition(in), 1)
+	return g.itemTip(in, g.condition(in), 1, true)
 }
 
-func (g *Game) itemTip(in *objectInst, condition *itemCondition, count int) []tipRow {
+func (g *Game) itemTip(in *objectInst, condition *itemCondition, count int, detailed bool) []tipRow {
 	if g.catalog == nil || in.ObjID < 0 || in.ObjID >= len(g.catalog.Entries) {
 		return nil
 	}
@@ -111,6 +111,10 @@ func (g *Game) itemTip(in *objectInst, condition *itemCondition, count int) []ti
 
 		if obj.Weight != 0 {
 			add(402, weight)
+		}
+
+		if !detailed {
+			return lines
 		}
 
 		if eq.ArmorClass > 0 {

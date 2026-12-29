@@ -16,6 +16,8 @@ import (
 )
 
 func (g *Game) Update() error {
+	g.highlightTick = (g.highlightTick + 1) % highlightPeriod
+
 	if inpututil.IsKeyJustPressed(ebiten.KeyF3) {
 		g.showDebug = !g.showDebug
 	}
@@ -139,6 +141,15 @@ func (g *Game) Update() error {
 	held := inpututil.MouseButtonPressDuration(ebiten.MouseButtonLeft)
 	if panelInput {
 		held = 0
+	}
+
+	if held == 1 && ebiten.IsKeyPressed(ebiten.KeyAlt) {
+		if i := g.labelAt(g.objectLabels(), mx, my); i >= 0 {
+			g.steering, g.useRoute, g.strike = false, nil, nil
+			g.interactWithObject(&g.insts[i])
+
+			held = 0
+		}
 	}
 
 	running := g.mouseMove(mx, my, held)
@@ -378,7 +389,11 @@ func (g *Game) tryInteract(wx, wy float64) bool {
 	if best < 0 {
 		return false
 	}
-	in := &g.insts[best]
+
+	return g.interactWithObject(&g.insts[best])
+}
+
+func (g *Game) interactWithObject(in *objectInst) bool {
 	if g.strikeBlocked(in, int(g.player.X), int(g.player.Y)) {
 		g.routeToObject(in)
 		return true
@@ -550,10 +565,16 @@ func pointAABBDistance(px, py float64, box aabb) float64 {
 }
 
 func (g *Game) objectAtWorld(wx, wy float64, interactiveOnly bool) int {
+	return g.pickObject(wx, wy, func(in *objectInst) bool {
+		return !interactiveOnly || in.Interactive || g.canStrike(in)
+	})
+}
+
+func (g *Game) pickObject(wx, wy float64, eligible func(*objectInst) bool) int {
 	best := -1
 	for i := range g.insts {
 		in := &g.insts[i]
-		if in.hidden() || (interactiveOnly && !in.Interactive && !g.canStrike(in)) {
+		if in.hidden() || !eligible(in) {
 			continue
 		}
 		if !g.objectContainsWorld(in, wx, wy) {

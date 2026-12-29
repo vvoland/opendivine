@@ -86,6 +86,11 @@ func newGame(cfg Config, saved *saveGame) (*Game, error) {
 		return nil, fmt.Errorf("shroud shader: %w", err)
 	}
 
+	g.highlightShader, err = ebiten.NewShader(highlightSource)
+	if err != nil {
+		return nil, fmt.Errorf("highlight shader: %w", err)
+	}
+
 	fr, err := openImagelist(cfg.GamedataDir, assetid.Floors)
 	if err != nil {
 		return nil, fmt.Errorf("imagelist %d: %w", assetid.Floors, err)

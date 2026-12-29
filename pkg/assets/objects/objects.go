@@ -31,6 +31,8 @@ const (
 	SChest       = 1 << 10 // value: marks a chest/container
 	SLight       = 1 << 11 // value: light source
 	STransforms  = 1 << 12 // value: replacement catalogue entry on use
+	SWorldUse    = 1 << 13 // sb_wt_use: usable in the world
+	SUseOn       = 1 << 14 // sb_use_on
 	SMove        = 1 << 18 // movable object
 	SItemClass   = 1 << 19 // item class
 	SLocked      = 1 << 21 // bool: locked (hard gate until unlocked)

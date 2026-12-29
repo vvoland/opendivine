@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//kage:unit pixels
+
+package main
+
+var Tint vec3
+
+func Fragment(dst vec4, src vec2, color vec4) vec4 {
+	pixel := imageSrc0At(src)
+	return vec4(min(pixel.rgb + Tint*pixel.a, vec3(pixel.a)), pixel.a)
+}

@@ -4,11 +4,13 @@ package game
 
 import (
 	"bytes"
+	_ "embed"
 	"fmt"
 	"image"
 	"image/color"
 	"image/png"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -20,6 +22,7 @@ import (
 
 	"grono.dev/opendivine/internal/game/character"
 	"grono.dev/opendivine/internal/game/collision"
+	"grono.dev/opendivine/pkg/assets/objects"
 )
 
 func (g *Game) visibleShroud() *shroud {
@@ -43,20 +46,28 @@ func (g *Game) hoverObjectAt(wx, wy float64) int {
 	return g.objectAtWorld(wx, wy, false)
 }
 
-func (g *Game) worldTargetAt(mx, my int) int {
+func (g *Game) worldInputAt(mx, my int) bool {
 	if !g.showObjects || g.cutaway != nil || g.talk.Active() || g.journal.open || g.bag.drag != nil {
-		return -1
+		return false
 	}
 
 	if _, pt := g.plateAt(mx, my); pt.X >= 0 {
-		return -1
+		return false
 	}
 
 	if g.hud != nil {
 		_, _, _, pt := g.hudPosition(mx, my)
 		if pt.In(g.hud.back.Bounds()) {
-			return -1
+			return false
 		}
+	}
+
+	return true
+}
+
+func (g *Game) worldTargetAt(mx, my int) int {
+	if !g.worldInputAt(mx, my) {
+		return -1
 	}
 
 	wx, wy := g.screenToWorld(mx, my)
@@ -68,7 +79,84 @@ func (g *Game) worldTargetAt(mx, my int) int {
 		return -1
 	}
 
-	return g.objectAtWorld(wx, wy, true)
+	// 0x4a49e6: an object can have a description even without a click action.
+	if g.catalog == nil {
+		return g.objectAtWorld(wx, wy, true)
+	}
+
+	return g.pickObject(wx, wy, func(in *objectInst) bool {
+		return in.state.Flags&(objects.SMove|objects.SWorldUse|objects.SUseOn) != 0 ||
+			in.ObjID >= 0 && in.ObjID < len(g.catalog.Entries) && g.catalog.Entries[in.ObjID].HasSB(objects.SBShowInObjectBox)
+	})
+}
+
+//go:embed highlight.kage
+var highlightSource []byte
+
+// Wine captures of the bedside pulse show peaks about 470 ms apart and
+// eight red steps in RGB565. Apply the tint only to the sprite's pixels.
+const highlightPeriod = 19 // 40 Hz ticks
+
+// div.exe 0x583940 clips the line from the hero to the center of the
+// object's footprint in (x+y, y) space before measuring the distance.
+func (g *Game) inHighlightRange(in *objectInst) bool {
+	const reach = 64 // normal hover, 0x4a723f
+	if g.collide0 == nil || in.ObjID >= len(g.collide0.Records) {
+		return g.interactionDistance(in) <= reach
+	}
+
+	c := g.objectCube(in, 0)
+	x, y := int(g.player.X), int(g.player.Y)
+	u, v := x+y, y
+	half := c.Width / 2
+
+	centerX := c.X + (half+c.XExtent)/2
+	if half != c.XExtent {
+		centerX = c.X + (half+c.XExtent-1)/2
+	}
+
+	centerY := c.Y - half + half/2
+	du, dv := centerX+centerY-u, centerY-v
+
+	// 0x4f8290 clips the vertical coordinate first, using integer division.
+	if edge := min(c.Y, max(c.Y-half, v)); edge != v && dv != 0 {
+		u += (edge - v) * du / dv
+		v = edge
+	}
+
+	if edge := min(c.X+c.Y+c.XExtent, max(c.X+c.Y, u)); edge != u && du != 0 {
+		v += (edge - u) * dv / du
+		u = edge
+	}
+
+	// 0x40ecb0 truncates each term separately at the range boundary.
+	dx, dy := max(u-v-x, x-(u-v)), max(v-y, y-v)
+	hi, lo := max(dx, dy), min(dx, dy)
+
+	return hi+hi/32+hi/128+lo/4+lo/8+lo/64+lo/128 <= reach
+}
+
+func (g *Game) objectTint(in *objectInst) [3]float32 {
+	level := float64(min(g.highlightTick, highlightPeriod-g.highlightTick)) / (highlightPeriod / 2)
+	// 0x4a71b4..0x4a72cb passes equal green and blue intensities,
+	// reducing both from 0.5 to 0.125 outside the highlight radius.
+	red := float32(math.Round(8*level) / 31)
+
+	gb := red
+	if !g.inHighlightRange(in) {
+		gb /= 4
+	}
+
+	return [3]float32{red, gb, gb}
+}
+
+func tipSize(lines []tipRow, scale int) image.Point {
+	w := 0
+	for _, line := range lines {
+		w = max(w, line.font.width(line.text))
+	}
+
+	return image.Pt(w+12, len(lines)*11+10).Mul(scale)
 }
 
 func (g *Game) drawObjectTip(dst *ebiten.Image, cursor image.Point, lines []tipRow, carried bool) {
@@ -76,22 +164,20 @@ func (g *Game) drawObjectTip(dst *ebiten.Image, cursor image.Point, lines []tipR
 		return
 	}
 
-	w := 0
-	for _, line := range lines {
-		w = max(w, line.font.width(line.text))
+	k := int(uiScale(g.winW, g.winH))
+	size := tipSize(lines, k)
+	x := max(0, min(cursor.X, g.winW-size.X))
+
+	y := cursor.Y + 35*k
+	if carried || y+size.Y > g.winH {
+		y = max(0, cursor.Y-size.Y)
 	}
 
-	k := uiScale(g.winW, g.winH)
-	width := float64(w+12) * k
-	h := float64(len(lines)*11+10) * k
-	x := max(0, min(float64(cursor.X), float64(g.winW)-width))
+	drawTipBox(dst, image.Rectangle{Max: size}.Add(image.Pt(x, y)), lines, k)
+}
 
-	y := float64(cursor.Y) + 35*k
-	if carried || y+h > float64(g.winH) {
-		y = max(0, float64(cursor.Y)-h)
-	}
-
-	vector.FillRect(dst, float32(x), float32(y), float32(width), float32(h), color.NRGBA{0, 0, 0, 155}, false)
+func drawTipBox(dst *ebiten.Image, box image.Rectangle, lines []tipRow, k int) {
+	vector.FillRect(dst, float32(box.Min.X), float32(box.Min.Y), float32(box.Dx()), float32(box.Dy()), color.NRGBA{0, 0, 0, 155}, false)
 
 	for i, line := range lines {
 		offset := 5 + i*11
@@ -99,8 +185,8 @@ func (g *Game) drawObjectTip(dst *ebiten.Image, cursor image.Point, lines []tipR
 			offset = 3
 		}
 
-		left := x + float64((w+12)/2-line.font.width(line.text)/2)*k
-		line.font.leftScaled(dst, left, y+float64(offset)*k, k, line.text)
+		left := box.Min.X + (box.Dx()/k/2-line.font.width(line.text)/2)*k
+		line.font.leftScaled(dst, float64(left), float64(box.Min.Y+offset*k), float64(k), line.text)
 	}
 }
 
@@ -191,13 +277,25 @@ func (g *Game) Draw(screen *ebiten.Image) {
 
 	mx, my := ebiten.CursorPosition()
 	target := g.worldTargetAt(mx, my)
+
+	var labels []objectLabel
+	if ebiten.IsKeyPressed(ebiten.KeyAlt) {
+		labels = g.objectLabels()
+		if idx := g.labelAt(labels, mx, my); idx >= 0 {
+			target = idx
+		}
+	}
+
+	labelHover := false
 	objDrawn := 0
 
 	// drawInst emits a single objectInst (only if the sprite decoded), shared
 	// between the back-emit pass and the topo pass.
 	// Returns the world Y the engine would use for ordering (used by character
 	// interleave).
-	drawInst := func(in objectInst) {
+	drawInst := func(idx int) {
+		in := g.insts[idx]
+
 		img, offsetX, offsetY := g.objectImage(in)
 		if img == nil {
 			return
@@ -214,7 +312,15 @@ func (g *Game) Draw(screen *ebiten.Image) {
 		op.GeoM.Scale(g.zoom, g.zoom)
 		op.GeoM.Translate(sx, sy)
 
-		screen.DrawImage(img, op)
+		// 0x4a7196: only movable or world-usable objects light up.
+		if idx == target && in.state.Flags&(objects.SMove|objects.SWorldUse) != 0 {
+			highlight := &ebiten.DrawRectShaderOptions{GeoM: op.GeoM, Uniforms: map[string]any{"Tint": g.objectTint(&in)}}
+			highlight.Images[0] = img
+			screen.DrawRectShader(int(w), int(h), g.highlightShader, highlight)
+		} else {
+			screen.DrawImage(img, op)
+		}
+
 		objDrawn++
 	}
 
@@ -383,7 +489,7 @@ func (g *Game) Draw(screen *ebiten.Image) {
 				return
 			}
 
-			drawInst(g.insts[v.inst])
+			drawInst(v.inst)
 		}
 		for k := range visible {
 			emit(k)
@@ -519,11 +625,21 @@ func (g *Game) Draw(screen *ebiten.Image) {
 	if g.talk.Active() || (g.cutaway != nil && g.cutaway.playing != nil) {
 		g.drawDialog(screen)
 	} else if g.cutaway == nil {
+		for _, label := range labels {
+			if label.index == target && image.Pt(mx, my).In(label.box) {
+				label.lines = g.objectTip(&g.insts[target])
+				label.box.Max = label.box.Min.Add(tipSize(label.lines, label.scale))
+				labelHover = true
+			}
+
+			drawTipBox(screen, label.box, label.lines, label.scale)
+		}
+
 		if g.hud != nil && !g.journal.open {
 			g.drawHUD(screen)
 		}
 
-		if target >= 0 && g.bag.art != nil {
+		if target >= 0 && !labelHover && g.bag.art != nil {
 			in := &g.insts[target]
 			g.drawObjectTip(screen, image.Pt(mx, my), g.objectTip(in), false)
 		}

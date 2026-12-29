@@ -534,10 +534,28 @@ func TestPlayBedsidePotion(t *testing.T) {
 	assert.Assert(t, g.interactionDistance(in) > useReach)
 	g.Layout(1024, 768)
 	assert.Equal(t, g.worldTargetAt(762, 329), i)
+	// The original Alt label extends to the right of the bottle. Clicking
+	// the text targets the bottle, not the floor or furniture behind it.
+	labels := g.objectLabels()
+	assert.Equal(t, len(labels), 2)
+	assert.Assert(t, !g.objectContainsWorld(in, x+48, y))
+	bottle := g.labelAt(labels, 810, 329)
+	assert.Equal(t, bottle, i)
+	sandals := g.labelAt(labels, 676, 417)
+	assert.Assert(t, sandals >= 0 && sandals != i)
+	for _, label := range labels {
+		if label.index == sandals {
+			full := g.objectTip(&g.insts[sandals])
+			assert.Assert(t, len(full) > 3)
+			assert.DeepEqual(t, tipText(label.lines), tipText(full[:3]))
+		}
+	}
+
 	var sounds []nsound.Key
 	g.playSound = recordObjectSounds(&sounds)
 	lines := tipText(g.objectTip(in))
-	g.clickWorld(x, y)
+	assert.Assert(t, g.interactWithObject(&g.insts[bottle]))
+	assert.Assert(t, g.useRoute != nil && g.useRoute.target == in)
 	p.step(0, 0)
 	assert.Equal(t, len(g.bag.items), 0)
 	p.step(-1, 0)
@@ -553,6 +571,9 @@ func TestPlayBedsidePotion(t *testing.T) {
 	assert.DeepEqual(t, g.bag.items, []int{in.ObjID})
 	assert.DeepEqual(t, tipText(g.carriedTip(itemStack{class: in.ObjID, count: 1})), lines)
 	assert.Assert(t, in.taken)
+	for _, label := range g.objectLabels() {
+		assert.Assert(t, label.index != i)
+	}
 	assert.Check(t, g.worldTargetAt(512+int(x-g.camX), 384+int(y-g.camY)) != i)
 	assert.Assert(t, g.interactionDistance(in) <= useReach)
 }
