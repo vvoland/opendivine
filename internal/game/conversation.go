@@ -16,10 +16,11 @@ import (
 
 type conversation struct {
 	*dialogue.Session
-	bindings *story.DialogBindings
-	speaker  string
-	entries  *entryRules
-	plate    dialogPlate
+	bindings      *story.DialogBindings
+	speaker       string
+	entries       *entryRules
+	plate         dialogPlate
+	closeDisabled bool
 }
 
 func loadConversation(dir string) (conversation, error) {
@@ -81,15 +82,21 @@ func (g *Game) talkTo(name string) bool {
 
 func (g *Game) startDialog(name string, group uint32) bool {
 	c := &g.talk
-	if c.Active() || !c.Start(group) {
+	if c.Active() {
 		return false
 	}
 
+	// The greeting itself can raise dialogue events.
 	c.speaker = name
+
+	c.entries.group = group
+	if !c.Start(group) {
+		return false
+	}
+
 	c.plate.scroll = 0
 	c.plate.history = nil
 	c.plate.readingHistory = false
-	c.entries.group = group
 	g.hasDest = false
 	g.steering = false
 

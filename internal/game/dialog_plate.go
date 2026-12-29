@@ -50,7 +50,7 @@ func (g *Game) dialogPortrait(speaker string) *ebiten.Image {
 }
 
 func (p *dialogPlate) load(dir string) error {
-	images, err := creatorImages(dir, 8, 3, 241, 242, 243, 245, 246, 247, 252, 253, 254, 255, 256, 285, 286, 287, 297, 298, 299)
+	images, err := creatorImages(dir, 8, 3, 241, 242, 243, 244, 245, 246, 247, 252, 253, 254, 255, 256, 285, 286, 287, 297, 298, 299)
 	if err != nil {
 		return err
 	}
@@ -223,7 +223,9 @@ func (g *Game) closeDialog() {
 		return
 	}
 
-	g.talk.Close()
+	if !g.talk.closeDisabled {
+		g.talk.Close()
+	}
 }
 
 func (g *Game) clickDialogButton(mouse image.Point, rows int) bool {
@@ -242,7 +244,7 @@ func (g *Game) clickDialogButton(mouse image.Point, rows int) bool {
 	case mouse.In(dialogAction) && monologue:
 		g.clickPlateButton(254)
 		g.cutaway.playing.remaining = 0
-	case mouse.In(dialogAction):
+	case mouse.In(dialogAction) && (p.readingHistory || !g.talk.closeDisabled):
 		g.clickPlateButton(241)
 		g.closeDialog()
 	case mouse.In(dialogHistory) && !monologue:
@@ -359,7 +361,11 @@ func (g *Game) drawDialog(screen *ebiten.Image) {
 			button(245, dialogHistory)
 		}
 
-		button(241, dialogAction)
+		if g.talk.closeDisabled && !p.readingHistory {
+			blit(dst, p.images[244], dialogAction.Min.X, dialogAction.Min.Y)
+		} else {
+			button(241, dialogAction)
+		}
 	}
 
 	if portrait := g.dialogPortrait(speaker); portrait != nil {

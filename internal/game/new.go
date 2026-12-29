@@ -221,6 +221,7 @@ func newGame(cfg Config, saved *saveGame) (*Game, error) {
 	}
 
 	g.talk.OnClose = g.endConversation
+	g.talk.EventChanged = g.dialogEventChanged
 	g.talk.entries.Call = g.storyCall
 	g.talk.entries.Live["InRegion"] = g.inRegionFacts
 	g.talk.entries.Live["Sees"] = g.sightFacts

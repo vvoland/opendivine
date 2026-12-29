@@ -133,7 +133,12 @@ func (g *Game) bindQuestEvents() error {
 		return err
 	}
 
+	previous := g.talk.EventChanged
 	g.talk.EventChanged = func(id uint32, value bool) {
+		if previous != nil {
+			previous(id, value)
+		}
+
 		event, err := osiris.NewValue(osiris.TypeDialogEvent, id)
 		if err != nil {
 			log.Printf("dialogue event %d: %v", id, err)

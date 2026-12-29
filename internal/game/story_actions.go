@@ -35,6 +35,8 @@ func (g *Game) storyCall(name string, args []story.Value) {
 		if id, ok := e.dialogs[npcName]; ok {
 			g.startDialog(npcName, id)
 		}
+	case "DialogEnableCloseButton":
+		g.talk.closeDisabled = args[1].Bits == 0
 	case "SetDialogEvent":
 		if id, ok := e.Symbol(args[0]); ok {
 			g.talk.SetEvent(id, args[1].Bits != 0)

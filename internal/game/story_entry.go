@@ -65,7 +65,27 @@ func (e *entryRules) emit(name string, args ...story.Value) {
 	}
 }
 
+func (g *Game) dialogEventChanged(id uint32, value bool) {
+	e := g.talk.entries
+
+	flag, ok := e.Lookup(story.SymbolDialogEvent, id)
+	if !ok || !g.talk.Active() {
+		return
+	}
+
+	event := "DialogEventSet"
+	if !value {
+		event = "DialogEventCleared"
+	}
+
+	g.emitDialogEvent(event, flag)
+}
+
 func (g *Game) endConversation() {
+	g.emitDialogEvent("DialogEnds")
+}
+
+func (g *Game) emitDialogEvent(name string, extra ...story.Value) {
 	e := g.talk.entries
 	dialog, ok := e.Lookup(story.SymbolDialog, e.group)
 
@@ -74,8 +94,9 @@ func (g *Game) endConversation() {
 		return
 	}
 
-	e.emit("DialogEnds", dialog, e.actors["Hero"], speaker)
-	e.emit("DialogEnds", dialog)
+	args := append([]story.Value{dialog}, extra...)
+	e.emit(name, append(args, e.actors["Hero"], speaker)...)
+	e.emit(name, args...)
 }
 
 func (g *Game) sightFacts() [][]story.Value {

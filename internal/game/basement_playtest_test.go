@@ -588,6 +588,11 @@ func TestPlayBasementExit(t *testing.T) {
 			clicks = append(clicks, k)
 		}
 	}
+	// The story can forbid leaving a conversation, but not reading its log.
+	g.talk.EventChanged(453, true)
+	assert.Assert(t, !g.clickDialogButton(dialogAction.Min, 1))
+	g.closeDialog()
+	assert.Assert(t, g.talk.Active())
 	assert.Assert(t, g.clickDialogButton(dialogHistory.Min, 1))
 	assert.Assert(t, g.talk.plate.readingHistory)
 	assert.Assert(t, g.clickDialogButton(dialogAction.Min, 1))
@@ -605,6 +610,7 @@ func TestPlayBasementExit(t *testing.T) {
 	g.talk.Choose(1)
 	p.step(0, 0)
 	assert.Assert(t, !g.talk.Active())
+	assert.Assert(t, !g.talk.closeDisabled)
 	assert.Equal(t, len(g.journal.entries), 0)
 
 	// Crossing the threshold again must not restart the completed greeting.
