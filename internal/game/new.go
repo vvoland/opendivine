@@ -223,6 +223,7 @@ func newGame(cfg Config, saved *saveGame) (*Game, error) {
 	g.talk.OnClose = g.endConversation
 	g.talk.entries.Call = g.storyCall
 	g.talk.entries.Live["InRegion"] = g.inRegionFacts
+	g.talk.entries.Live["Sees"] = g.sightFacts
 
 	if saved != nil {
 		if err := g.restoreWorld(saved); err != nil {

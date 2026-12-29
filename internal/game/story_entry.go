@@ -78,6 +78,21 @@ func (g *Game) endConversation() {
 	e.emit("DialogEnds", dialog)
 }
 
+func (g *Game) sightFacts() [][]story.Value {
+	actors := g.talk.entries.actors
+
+	var rows [][]story.Value
+
+	for i := range g.npcs[g.region] {
+		n := &g.npcs[g.region][i]
+		if target, ok := actors[n.name]; ok && g.heroSees(n) {
+			rows = append(rows, []story.Value{actors["Hero"], target})
+		}
+	}
+
+	return rows
+}
+
 // Test current positions, not the previous tick's enter/leave order. One
 // teleport may cross several overlapping region boundaries at once.
 func (g *Game) inRegionFacts() [][]story.Value {

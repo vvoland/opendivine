@@ -1005,6 +1005,20 @@ func TestPlayHerbDelivery(t *testing.T) {
 	assert.Equal(t, g.talk.speaker, "George")
 	g.talk.Close()
 	assert.Assert(t, door.locked())
+	// George and the counter overlap here. The player is across the counter,
+	// outside object reach but still close enough to talk.
+	g.player.X, g.player.Y = 7328, 5748
+	assert.Equal(t, g.hoverObjectAt(7341, 5593), -1)
+	g.clickWorld(7341, 5593)
+	assert.Assert(t, g.talk.Active())
+	assert.Equal(t, g.talk.speaker, "George")
+	g.talk.Close()
+	// Both shop keys exist in the world but start invisible.
+	for _, pos := range [][2]float64{{7432, 5704}, {7499, 5659}} {
+		if i := g.objectAtWorld(pos[0], pos[1], false); i >= 0 {
+			assert.Assert(t, g.insts[i].ObjID != 817, "hidden key at %v", pos)
+		}
+	}
 	// Repeat the entrance from a save made after Tutamun left.
 	g, err = loadGame(g.cfg, path)
 	assert.NilError(t, err)
@@ -1041,9 +1055,35 @@ func TestPlayHerbDelivery(t *testing.T) {
 	p.click(7730, 5760)
 	waitScene()
 	p.click(7940, 5700)
+	assert.NilError(t, g.save(path))
 	g.clickWorld(7980, 5683)
 	assert.Equal(t, len(g.bag.items), 1)
 	assert.Equal(t, g.catalog.Entries[g.bag.items[0]].Name, "Drudanae")
+	assert.Assert(t, g.cutaway != nil && g.cutaway.playing != nil)
+	assert.Equal(t, g.cutaway.playing.speaker, "George")
+	assert.Equal(t, g.cutaway.playing.lines[0].Voice, uint32(484))
+	waitScene()
+	p.click(7750, 5760)
+	g.clickWorld(7808, 5714)
+	assert.Assert(t, g.talk.Active())
+	for i := 0; i < g.talk.ReplyCount(); i++ {
+		assert.Assert(t, g.talk.Reply(i).Index != 2482, "George still offers to accept the stolen plant")
+	}
+	g.talk.Close()
+
+	// Bring another Drudanae from the garden instead of taking his plant.
+	g, err = loadGame(g.cfg, path)
+	assert.NilError(t, err)
+	p.game = g
+	for i := range g.insts {
+		in := &g.insts[i]
+		if in.X == 4919 && in.Y == 3851 && in.ObjID == 3217 {
+			g.collect(in)
+			break
+		}
+	}
+	assert.Equal(t, len(g.bag.items), 1)
+	assert.Assert(t, g.cutaway == nil && !g.talk.Event(4023))
 	// An inventory refresh is not a request from the current speaker.
 	g.talk.SetEvent(203, false)
 	assert.Equal(t, len(g.bag.items), 1)
@@ -1061,7 +1101,7 @@ func TestPlayHerbDelivery(t *testing.T) {
 	door = findDoor()
 	assert.Assert(t, door.Open && !door.locked())
 	assert.Equal(t, g.sceneActor("George").actor.X, 7808.0)
-	g.clickWorld(7980, 5683)
+	assert.Assert(t, g.objectAtWorld(7980, 5683, true) >= 0)
 	assert.Equal(t, len(g.bag.items), 1)
 
 	p.click(7744, 5760)
@@ -1091,8 +1131,9 @@ func TestPlayHerbDelivery(t *testing.T) {
 	assert.Equal(t, g.journal.status[9], uint32(3))
 
 	assert.NilError(t, g.loadRegion(0))
-	assert.Equal(t, g.objectAtWorld(7980, 5683, true), -1)
-	assert.Assert(t, g.objectAtWorld(8004, 5659, true) >= 0)
+	assert.Assert(t, g.objectAtWorld(7980, 5683, true) >= 0)
+	// The alternate placement of the same herb is still invisible.
+	assert.Equal(t, g.objectAtWorld(8004, 5659, true), -1)
 }
 
 // The abandoned house reuses both sprites. Neither end should lead to Joram.

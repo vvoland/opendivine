@@ -36,6 +36,10 @@ func (g *Game) hoverObjectAt(wx, wy float64) int {
 		return -1
 	}
 
+	if g.dialogNPCAt(wx, wy) != "" {
+		return -1
+	}
+
 	return g.objectAtWorld(wx, wy, false)
 }
 
@@ -57,6 +61,10 @@ func (g *Game) worldTargetAt(mx, my int) int {
 
 	wx, wy := g.screenToWorld(mx, my)
 	if s := g.visibleShroud(); s != nil && s.opaqueAt(wx, wy) {
+		return -1
+	}
+
+	if g.dialogNPCAt(wx, wy) != "" {
 		return -1
 	}
 
@@ -284,7 +292,7 @@ func (g *Game) Draw(screen *ebiten.Image) {
 
 		for idx := range g.insts {
 			in := &g.insts[idx]
-			if in.taken {
+			if in.hidden() {
 				continue
 			}
 

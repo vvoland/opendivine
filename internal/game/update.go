@@ -187,7 +187,12 @@ func (g *Game) Update() error {
 func (g *Game) clickWorld(wx, wy float64) {
 	g.useRoute, g.strike = nil, nil
 
-	g.steering = !g.clickNPC(wx, wy) && !g.tryInteract(wx, wy)
+	if name := g.dialogNPCAt(wx, wy); name != "" {
+		g.talkTo(name)
+		return
+	}
+
+	g.steering = !g.tryInteract(wx, wy)
 	if g.steering {
 		g.destX, g.destY = wx, wy
 		g.hasDest = true
@@ -548,7 +553,7 @@ func (g *Game) objectAtWorld(wx, wy float64, interactiveOnly bool) int {
 	best := -1
 	for i := range g.insts {
 		in := &g.insts[i]
-		if in.taken || (interactiveOnly && !in.Interactive && !g.canStrike(in)) {
+		if in.hidden() || (interactiveOnly && !in.Interactive && !g.canStrike(in)) {
 			continue
 		}
 		if !g.objectContainsWorld(in, wx, wy) {

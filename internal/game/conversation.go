@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"grono.dev/opendivine/internal/game/mover"
 	"grono.dev/opendivine/pkg/assets/dialogue"
 	"grono.dev/opendivine/pkg/assets/story"
 )
@@ -125,24 +126,28 @@ func (g *Game) checkGreeting() {
 	}
 }
 
-func (g *Game) clickNPC(x, y float64) bool {
+func (g *Game) dialogNPCAt(x, y float64) string {
 	if g.talk.Session == nil {
-		return false
+		return ""
 	}
+
+	// div.exe 0x440753 rejects dialogue candidates at octagonal distance
+	// >= 0xc0. Object use has a separate, shorter reach.
+	const dialogRange = 192
 
 	for _, n := range g.npcs[g.region] {
 		c := n.actor
-		if math.Hypot(g.player.X-c.X, g.player.Y-c.Y) > useReach {
+		if mover.OctDistance(g.player.X-c.X, g.player.Y-c.Y) >= dialogRange {
 			continue
 		}
 
 		px := int(math.Floor(x-c.X)) + c.ClassAnchorX
 
 		py := int(math.Floor(y-c.Y)) + c.ClassAnchorY
-		if image.Pt(px, py).In(c.StandingSprite.Bounds()) && g.talkTo(n.name) {
-			return true
+		if _, ok := g.talk.bindings.Defaults[n.name]; ok && image.Pt(px, py).In(c.StandingSprite.Bounds()) {
+			return n.name
 		}
 	}
 
-	return false
+	return ""
 }

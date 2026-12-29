@@ -66,7 +66,7 @@ func (r *Runtime) rows(n *story.Node) ([][]story.Value, bool) {
 	return r.story.Databases[n.Database-1].Rows, true
 }
 
-func (r *Runtime) update(n *story.Node, args []story.Value, remove bool) {
+func (r *Runtime) update(n *story.Node, args []story.Value, remove bool, depth int) {
 	rows, ok := r.rows(n)
 	if !ok || r.Live[n.Name] != nil {
 		return
@@ -85,6 +85,11 @@ func (r *Runtime) update(n *story.Node, args []story.Value, remove bool) {
 	}
 
 	r.Changes[n.Database] = rows
+	// A newly asserted fact can itself be the first condition of a rule.
+	// Publish the row before firing so nested calls see it and deduplicate it.
+	if !remove {
+		r.forward(n, args, depth+1)
+	}
 }
 
 func (r *Runtime) Restore(active []uint32, changes map[uint32][][]story.Value) error {
@@ -180,7 +185,7 @@ func (r *Runtime) run(actions []story.Action, slots []story.Value, depth int) {
 			}
 		case story.FunctionDatabase:
 			if n != nil {
-				r.update(n, args, a.Negate)
+				r.update(n, args, a.Negate, depth)
 			}
 		case story.FunctionCall:
 			if !a.Negate && r.Call != nil {

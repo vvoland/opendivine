@@ -9,6 +9,7 @@ import (
 	"github.com/hajimehoshi/ebiten/v2"
 	"grono.dev/opendivine/pkg/assets/nsound"
 	"grono.dev/opendivine/pkg/assets/objects"
+	"grono.dev/opendivine/pkg/assets/story"
 )
 
 // Track removed placements separately from carried items. Handing an item
@@ -64,6 +65,14 @@ func (g *Game) collect(in *objectInst) {
 	g.equipItem(len(g.bag.items)-1, false)
 	g.syncCarried(in.ObjID)
 	g.objectSound(in.ObjID, nsound.Move)
+	// Osiris identifies the placement, not the inventory class. Refreshing
+	// the bag or restoring a save must not fire the pickup again.
+	if id, named := in.state.StoryID(); named && g.talk.entries != nil {
+		e := g.talk.entries
+		if object, ok := e.Lookup(story.SymbolObject, id); ok {
+			e.emit("NpcGetsObject", e.actors["Hero"], object)
+		}
+	}
 }
 
 func (g *Game) syncCarried(class int) {

@@ -38,6 +38,7 @@ const (
 	SWalkThrough = 1 << 24 // bool: never blocks movement
 	SClosed      = 1 << 25 // bool: starts closed
 	SPlayerBlock = 1 << 28 // bool: blocks the player specifically
+	SInvisible   = 1 << 29 // bool: hidden placement
 )
 
 // Static-behaviour bit indices in `Object.SBFlags`.

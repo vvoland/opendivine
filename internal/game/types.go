@@ -61,6 +61,8 @@ type objectInst struct {
 
 func (in *objectInst) locked() bool { return in.state.Flags&objects.SLocked != 0 }
 
+func (in *objectInst) hidden() bool { return in.taken || in.state.Flags&objects.SInvisible != 0 }
+
 func (in *objectInst) transforms() bool { return in.state.Flags&objects.STransforms != 0 }
 
 // collider is one object's stamp into the walkability grid (its cube
