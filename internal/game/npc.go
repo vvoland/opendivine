@@ -3,6 +3,7 @@
 package game
 
 import (
+	"image"
 	"log"
 	"math"
 	"os"
@@ -18,13 +19,16 @@ import (
 )
 
 type npc struct {
-	name    string
-	actor   *character.Character
-	data    *agentclass.NPC
-	sprites *npcSprites
-	facing  int // 0..15, north through west, south and east
-	wait    int
-	walk    *mover.Mover
+	name       string
+	actor      *character.Character
+	data       *agentclass.NPC
+	sprites    *npcSprites
+	facing     int // 0..15, north through west, south and east
+	wait       int
+	walk       *mover.Mover
+	storyFrame string
+	route      []image.Point
+	scripted   bool
 }
 
 type npcSprites struct {
@@ -34,13 +38,15 @@ type npcSprites struct {
 	images     map[int32]*ebiten.Image
 }
 
-func loadNPCs(dir string, sight *int) (map[int][]npc, error) {
+func loadNPCs(dir string, hero *npc) (map[int][]npc, error) {
 	data, err := os.ReadFile(filepath.Join(dir, "main", "startup", "data.000"))
 	if err != nil {
 		return nil, err
 	}
 
-	placements, err := agentclass.ReadAgents(data, sight)
+	var player agentclass.NPC
+
+	placements, err := agentclass.ReadAgentsWithHero(data, &player)
 	if err != nil {
 		return nil, err
 	}
@@ -73,6 +79,10 @@ func loadNPCs(dir string, sight *int) (map[int][]npc, error) {
 	}
 
 	worlds := make(map[int][]npc)
+
+	if hero != nil {
+		*hero = npc{name: player.Name, data: &player, sprites: sprites}
+	}
 
 	for i := range placements {
 		p := &placements[i]
@@ -151,11 +161,20 @@ func (n *npc) setFrame() {
 func (n *npc) face(x, y float64) {
 	dx, dy := x-n.actor.X, y-n.actor.Y
 	if dx != 0 || dy != 0 {
+		if n.data.ID == 0 {
+			n.actor.Face(dx, dy)
+			return
+		}
+
 		n.facing = (int(math.Round(math.Atan2(-dx, -dy)*8/math.Pi)) + 16) % 16
 	}
 }
 
 func (g *Game) advanceNPCs() {
+	if g.heroScript.scripted && g.cutaway != nil {
+		g.stepNPC(&g.heroScript)
+	}
+
 	actors := g.npcs[g.region]
 	for i := range actors {
 		n := &actors[i]

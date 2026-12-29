@@ -965,10 +965,56 @@ func TestPlayEquipment(t *testing.T) {
 func TestPlayHerbDelivery(t *testing.T) {
 	t.Parallel()
 
-	g, err := New(Config{GamedataDir: "../../gamedata", PosX: 7510, PosY: 5700,
+	g, err := New(Config{GamedataDir: "../../gamedata", PosX: 7328, PosY: 6000,
 		Class: "warm", Zoom: 1, Dir: -1, WalkFrame: -1, Slot: -1})
 	assert.NilError(t, err)
-	g.clickWorld(7456, 5650)
+	findDoor := func() *objectInst {
+		t.Helper()
+		i := g.objectAtWorld(7606, 5710, true)
+		assert.Assert(t, i >= 0)
+		return &g.insts[i]
+	}
+	door := findDoor()
+	assert.Assert(t, door.locked())
+	p := playtest{t: t, game: g}
+	t.Cleanup(p.logFailure)
+	waitScene := func() {
+		t.Helper()
+		for i := 0; i < 600 && g.cutaway != nil && !g.talk.Active(); i++ {
+			if g.cutaway.playing != nil {
+				g.cutaway.playing.remaining = 0
+			}
+			p.step(0, 0)
+		}
+		assert.Assert(t, g.cutaway == nil || g.talk.Active())
+	}
+	// Approach from outside. The argument and departure precede the shop greeting.
+	p.step(0, 0)
+	waitScene()
+	assert.Assert(t, g.talk.Active())
+	assert.Equal(t, g.talk.speaker, "Tutamun")
+	g.talk.Close()
+	waitScene()
+	path := filepath.Join(t.TempDir(), "quicksave.json")
+	assert.NilError(t, g.save(path))
+	g.clickWorld(7328, 5750)
+	for i := 0; i < 200 && !g.talk.Active(); i++ {
+		p.step(0, 0)
+	}
+	assert.Assert(t, g.talk.Active())
+	assert.Equal(t, g.talk.speaker, "George")
+	g.talk.Close()
+	assert.Assert(t, door.locked())
+	// Repeat the entrance from a save made after Tutamun left.
+	g, err = loadGame(g.cfg, path)
+	assert.NilError(t, err)
+	p.game = g
+	door = findDoor()
+	g.clickWorld(7328, 5750)
+	for i := 0; i < 200 && !g.talk.Active(); i++ {
+		p.step(0, 0)
+	}
+	assert.Assert(t, g.talk.Active())
 
 	for _, choice := range []int{1, 0, 0, 0} {
 		g.talk.Choose(choice)
@@ -976,15 +1022,24 @@ func TestPlayHerbDelivery(t *testing.T) {
 
 	assert.Assert(t, !g.talk.Active())
 	assert.Equal(t, g.journal.status[9], uint32(1))
-
-	p := playtest{t: t, game: g}
-	t.Cleanup(p.logFailure)
+	assert.Assert(t, !door.locked() && !door.Open)
+	george := g.sceneActor("George")
+	for i := 0; i < 300 && !door.Open; i++ {
+		p.step(0, 0)
+	}
+	assert.Assert(t, door.Open)
+	assert.Equal(t, george.actor.X, 7552.0)
+	assert.Equal(t, george.actor.Y, 5712.0)
+	waitScene()
+	assert.Equal(t, george.actor.X, 7808.0)
+	assert.Equal(t, george.actor.Y, 5744.0)
 	g.clickWorld(7980, 5683)
 	assert.Assert(t, g.hasDest && len(g.bag.items) == 0)
-	p.click(7560, 5744)
-	p.click(7606, 5710)
+	p.click(7470, 5760)
 	p.click(7570, 5804)
+	waitScene()
 	p.click(7730, 5760)
+	waitScene()
 	p.click(7940, 5700)
 	g.clickWorld(7980, 5683)
 	assert.Equal(t, len(g.bag.items), 1)
@@ -994,7 +1049,6 @@ func TestPlayHerbDelivery(t *testing.T) {
 	assert.Equal(t, len(g.bag.items), 1)
 	g.syncCarried(g.bag.items[0])
 	assert.Assert(t, !g.hasDest)
-	path := filepath.Join(t.TempDir(), "quicksave.json")
 	assert.NilError(t, g.save(path))
 	x, y := g.player.X, g.player.Y
 	g, err = loadGame(g.cfg, path)
@@ -1004,15 +1058,20 @@ func TestPlayHerbDelivery(t *testing.T) {
 	assert.Equal(t, g.player.X, x)
 	assert.Equal(t, g.player.Y, y)
 	assert.Equal(t, g.journal.status[9], uint32(1))
-	assert.Assert(t, g.insts[g.objectAtWorld(7606, 5710, true)].Open)
+	door = findDoor()
+	assert.Assert(t, door.Open && !door.locked())
+	assert.Equal(t, g.sceneActor("George").actor.X, 7808.0)
 	g.clickWorld(7980, 5683)
 	assert.Equal(t, len(g.bag.items), 1)
 
 	p.click(7744, 5760)
 	p.click(7640, 5760)
-	p.click(7520, 5760)
-	p.click(7498, 5666)
-	g.clickWorld(7456, 5650)
+	p.click(7606, 5710)
+	assert.Assert(t, !door.Open)
+	p.click(7606, 5710)
+	assert.Assert(t, door.Open)
+	p.click(7750, 5760)
+	g.clickWorld(7808, 5714)
 	assert.Assert(t, g.talk.Active())
 	assert.Equal(t, g.talk.Reply(0).Index, uint32(2482))
 	g.talk.Choose(0)

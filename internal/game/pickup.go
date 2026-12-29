@@ -37,29 +37,48 @@ func (g *Game) routeToObject(in *objectInst) bool {
 	const step = cellPx / 2 // walk grid, not the full map tile
 
 	start := image.Pt(int(g.player.X), int(g.player.Y))
+
+	steps, ok := g.walkRoute(start, playerMask, func(p image.Point) bool {
+		// Leave a cell of slack for the mover's discrete final leg.
+		return g.interactionDistanceAt(in, float64(p.X), float64(p.Y)) <= useReach-step && !g.strikeBlocked(in, p.X, p.Y)
+	})
+	if !ok {
+		return false
+	}
+
+	goal := start
+	if len(steps) > 0 {
+		goal = steps[0]
+	}
+
+	g.mover.Update(0, 0, false)
+	g.useRoute = &useRoute{target: in, strike: g.canStrike(in), steps: steps}
+	g.destX, g.destY, g.hasDest = float64(goal.X), float64(goal.Y), true
+
+	return true
+}
+
+func (g *Game) walkRoute(start image.Point, mask uint16, reached func(image.Point) bool) ([]image.Point, bool) {
+	const step = cellPx / 2
+
 	queue := []image.Point{start}
 	parent := map[image.Point]image.Point{start: start}
 	// Bound work for clicks on inaccessible objects.
 	for head := 0; head < len(queue) && head < 4096; head++ {
 		p := queue[head]
-		// Leave a cell of slack for the mover's discrete final leg.
-		if g.interactionDistanceAt(in, float64(p.X), float64(p.Y)) <= useReach-step && !g.strikeBlocked(in, p.X, p.Y) {
-			r := &useRoute{target: in, strike: g.canStrike(in)}
+		if reached(p) {
+			var steps []image.Point
 			for q := p; q != start; q = parent[q] {
-				r.steps = append(r.steps, q)
+				steps = append(steps, q)
 			}
 
-			g.mover.Update(0, 0, false)
-			g.useRoute = r
-			g.destX, g.destY, g.hasDest = float64(p.X), float64(p.Y), true
-
-			return true
+			return steps, true
 		}
 
 		u, v := collision.CellUV(p.X, p.Y)
 		for dir, d := range collision.Dir16 {
 			next := p.Add(image.Pt(step*(d.Du-d.Dv), step*d.Dv))
-			if _, seen := parent[next]; seen || !g.walkGrid.WalkableUV(u, v, dir, playerMask) {
+			if _, seen := parent[next]; seen || !g.walkGrid.WalkableUV(u, v, dir, mask) {
 				continue
 			}
 
@@ -68,7 +87,7 @@ func (g *Game) routeToObject(in *objectInst) bool {
 		}
 	}
 
-	return false
+	return nil, false
 }
 
 func (g *Game) approachObject() (float64, float64) {

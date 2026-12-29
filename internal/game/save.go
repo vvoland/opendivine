@@ -15,6 +15,7 @@ import (
 
 	"grono.dev/opendivine/pkg/assets/dialogue"
 	"grono.dev/opendivine/pkg/assets/objects"
+	"grono.dev/opendivine/pkg/assets/story"
 )
 
 // OpenDivine's own format. Never open an original game save for writing.
@@ -40,6 +41,9 @@ type saveGame struct {
 	Dialogue          dialogue.Progress
 	Greetings         []string // pending region names in older saves
 	ActiveGoals       []uint32
+	EnteredRegions    []string                   `json:",omitempty"`
+	StoryActors       []storyActorState          `json:",omitempty"`
+	StoryChanges      map[uint32][][]story.Value `json:",omitempty"`
 	Quests            []uint32
 	LatestQuest       int `json:",omitempty"` // one-based; zero for older saves
 	Status            map[uint32]uint32
@@ -48,9 +52,10 @@ type saveGame struct {
 
 type objectChange struct {
 	placement
-	Kind   int
-	Broken bool  `json:",omitempty"`
-	Looted []int `json:",omitempty"`
+	Kind     int
+	Broken   bool  `json:",omitempty"`
+	Unlocked bool  `json:",omitempty"`
+	Looted   []int `json:",omitempty"`
 }
 
 func (g *Game) recordObject(in *objectInst) {
@@ -61,6 +66,7 @@ func (g *Game) recordObject(in *objectInst) {
 	key := placement{g.region, in.ordinal}
 	change := g.changedObjects[key]
 	change.placement, change.Kind, change.Broken = key, in.ObjID, in.state.Flags&objects.SBroken != 0
+	change.Unlocked = in.ToggleCollider && !in.locked()
 	g.changedObjects[key] = change
 }
 
@@ -80,6 +86,10 @@ func (g *Game) restoreObject(in *objectInst, change objectChange) {
 
 	if change.Kind != in.ObjID || change.Broken {
 		g.replaceKind(in, change.Kind, change.Broken)
+	}
+
+	if change.Unlocked {
+		in.state.Flags &^= objects.SLocked
 	}
 
 	if in.contents != nil {
@@ -102,6 +112,14 @@ type savedActor struct {
 	PC, Facing int
 	Frozen     bool
 	Wait       int
+}
+
+// Persist the result of a scripted move, not an arbitrary program counter.
+// The game cannot save in the middle of a cutaway.
+type storyActorState struct {
+	Name           string
+	Region, Facing int
+	X, Y           float64
 }
 
 func snapshotActor(n *npc) savedActor {
@@ -135,8 +153,9 @@ func (g *Game) save(path string) error {
 		BagPositions: g.bag.positions,
 		Conditions:   g.bag.conditions,
 		Taken:        slices.Collect(maps.Keys(g.bag.taken)), Doors: slices.Collect(maps.Keys(g.changedDoors)),
-		Dialogue: g.talk.Progress(), ActiveGoals: slices.Sorted(maps.Keys(g.talk.entries.active)),
-		Quests: g.journal.entries, Status: g.journal.status,
+		Dialogue: g.talk.Progress(), ActiveGoals: slices.Sorted(maps.Keys(g.talk.entries.Active)),
+		StoryChanges: g.talk.entries.Changes,
+		Quests:       g.journal.entries, Status: g.journal.status,
 		LatestQuest: min(g.journal.latest+1, len(g.journal.entries)),
 	}
 	for _, change := range g.changedObjects {
@@ -149,6 +168,20 @@ func (g *Game) save(path string) error {
 	// An empty list means no remaining goals or greetings, unlike null.
 	if saved.ActiveGoals == nil {
 		saved.ActiveGoals = []uint32{}
+	}
+
+	for name, id := range g.talk.entries.regions {
+		if g.talk.entries.inside[id] {
+			saved.EnteredRegions = append(saved.EnteredRegions, name)
+		}
+	}
+
+	for world, actors := range g.npcs {
+		for _, n := range actors {
+			if n.scripted {
+				saved.StoryActors = append(saved.StoryActors, storyActorState{n.name, world, n.facing, n.actor.X, n.actor.Y})
+			}
+		}
 	}
 
 	if g.talk.entries.legacy {
@@ -355,18 +388,29 @@ func (g *Game) restoreWorld(s *saveGame) error {
 		}
 	}
 
-	if s.ActiveGoals != nil {
-		for id := range e.active {
-			if !slices.Contains(s.ActiveGoals, id) {
-				delete(e.active, id)
-			}
+	for _, name := range s.EnteredRegions {
+		if id, ok := e.regions[name]; ok {
+			e.inside[id] = true
 		}
 	}
 
-	return nil
+	return e.Restore(s.ActiveGoals, s.StoryChanges)
 }
 
 func (g *Game) restoreScenes(s *saveGame) error {
+	for _, state := range s.StoryActors {
+		actors := g.npcs[state.Region]
+
+		i := slices.IndexFunc(actors, func(n npc) bool { return n.name == state.Name })
+		if i < 0 || actors[i].scripted || state.X < 0 || state.X >= worldXPx || state.Y < 0 || state.Y >= worldYPx || state.Facing < 0 || state.Facing >= 16 {
+			return errors.New("invalid story actor")
+		}
+
+		n := &actors[i]
+		n.actor.X, n.actor.Y, n.facing, n.scripted = state.X, state.Y, state.Facing, true
+		n.setFrame()
+	}
+
 	for _, state := range s.Scenes {
 		i := slices.IndexFunc(g.scenes, func(scene exitScene) bool { return scene.id == state.ID })
 		if i < 0 || g.scenes[i].done {

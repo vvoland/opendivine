@@ -78,6 +78,18 @@ func ReadNPCs(data []byte) ([]NPC, error) {
 
 // ReadAgents also reports the hero's base sight in grid cells.
 func ReadAgents(data []byte, heroSight *int) ([]NPC, error) {
+	var hero NPC
+
+	npcs, err := ReadAgentsWithHero(data, &hero)
+	if heroSight != nil && hero.Name != "" {
+		*heroSight = hero.Sight
+	}
+
+	return npcs, err
+}
+
+// ReadAgentsWithHero also retains the player's scripted frames.
+func ReadAgentsWithHero(data []byte, hero *NPC) ([]NPC, error) {
 	start := bytes.Index(data, []byte(agentClassesMarker))
 	if start < 4 {
 		return nil, fmt.Errorf("agentclass: missing %s", agentClassesMarker)
@@ -130,8 +142,8 @@ func ReadAgents(data []byte, heroSight *int) ([]NPC, error) {
 			return nil, fmt.Errorf("agentclass: agent %d: %w", i, r.err)
 		}
 
-		if tag == 3 && npc.Name == "Hero" && heroSight != nil {
-			*heroSight = npc.Sight
+		if tag == 3 && npc.Name == "Hero" && hero != nil {
+			*hero = npc
 		}
 
 		if tag == 3 || hidden || class >= uint32(len(classes)) || len(classes[class][0]) == 0 {

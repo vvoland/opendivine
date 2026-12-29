@@ -233,7 +233,7 @@ func (g *Game) updateDialog() {
 	p.scroll = max(0, min(p.scroll, len(rows)-dialogRows))
 
 	action := click && mouse.In(dialogAction)
-	if g.cutaway != nil {
+	if g.cutaway != nil && g.cutaway.playing != nil {
 		if action || inpututil.IsKeyJustPressed(ebiten.KeySpace) || inpututil.IsKeyJustPressed(ebiten.KeyEnter) {
 			g.cutaway.playing.remaining = 0
 		}
@@ -310,7 +310,7 @@ func (g *Game) drawDialog(screen *ebiten.Image) {
 		blit(dst, p.images[id], box.Min.X, box.Min.Y)
 	}
 
-	if g.cutaway != nil {
+	if g.cutaway != nil && g.cutaway.playing != nil {
 		blit(dst, p.images[253], 7, 80)
 		button(254, dialogAction)
 	} else {

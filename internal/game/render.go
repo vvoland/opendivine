@@ -512,13 +512,9 @@ func (g *Game) Draw(screen *ebiten.Image) {
 		ebitenutil.DebugPrint(screen, msg.String())
 	}
 
-	if g.cutaway != nil {
-		if g.cutaway.playing != nil {
-			g.drawDialog(screen)
-		}
-	} else if g.talk.Active() {
+	if g.talk.Active() || (g.cutaway != nil && g.cutaway.playing != nil) {
 		g.drawDialog(screen)
-	} else {
+	} else if g.cutaway == nil {
 		if g.hud != nil && !g.journal.open {
 			g.drawHUD(screen)
 		}

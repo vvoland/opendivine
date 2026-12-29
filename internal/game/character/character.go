@@ -238,7 +238,7 @@ func (c *Character) Step(dx, dy float64, running bool) {
 	}
 
 	if moving {
-		c.face(dx, dy)
+		c.Face(dx, dy)
 	}
 
 	c.Moving = moving
@@ -279,7 +279,7 @@ func (c *Character) Footfall() bool {
 	return phase == frames/4 || phase == 3*frames/4
 }
 
-func (c *Character) face(dx, dy float64) {
+func (c *Character) Face(dx, dy float64) {
 	heading := math.Atan2(dy, dx) / (math.Pi / 4)
 	octant := math.Round(heading)
 	c.Dir = (int(octant) + 8) % 8
@@ -289,7 +289,7 @@ func (c *Character) face(dx, dy float64) {
 // Attack plays one punch or weapon swing and reports when it finishes.
 func (c *Character) Attack(dx, dy float64) bool {
 	c.Moving = false
-	c.face(dx, dy)
+	c.Face(dx, dy)
 	c.advance(2)
 	_, frames := c.layerSequence(0)
 

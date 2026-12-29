@@ -1,0 +1,161 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+package game
+
+import (
+	"log"
+	"math"
+	"strings"
+
+	"grono.dev/opendivine/pkg/assets/objects"
+	"grono.dev/opendivine/pkg/assets/story"
+)
+
+// Only engine calls reach this bridge. Scene scheduling, dialogue selection
+// and the distinction between opening and unlocking live in story procedures.
+func (g *Game) storyCall(name string, args []story.Value) {
+	e := g.talk.entries
+
+	if len(args) == 0 {
+		return
+	}
+
+	npcName := strings.TrimPrefix(args[0].Text, "NPC_")
+
+	switch name {
+	case "SetStill":
+		if args[0] == e.actors["Hero"] {
+			g.player.Step(0, 0, false)
+		}
+	case "SetDialog":
+		if id, ok := e.Symbol(args[1]); ok {
+			e.dialogs[npcName] = id
+		}
+	case "StartDialog":
+		if id, ok := e.dialogs[npcName]; ok {
+			g.startDialog(npcName, id)
+		}
+	case "SetDialogEvent":
+		if id, ok := e.Symbol(args[0]); ok {
+			g.talk.SetEvent(id, args[1].Bits != 0)
+		}
+	case "Unlock_Direct", "Open_Direct", "Close_Direct":
+		if id, ok := e.Symbol(args[0]); ok {
+			g.storyDoor(name, id)
+		}
+	case "StartScriptFrame_Direct":
+		n := g.storyActor(args[0])
+		if n == nil {
+			return
+		}
+
+		frame := args[1].Text
+		if id, ok := n.sprites.frames[frame]; ok && n.startFrame(id) {
+			n.storyFrame = frame
+			n.scripted = true
+		} else {
+			log.Printf("NPC %q: cannot start %q", n.name, frame)
+		}
+	case "SetLocation":
+		n := g.storyActor(args[0])
+
+		id, ok := e.Symbol(args[1])
+		if n == nil || n == &g.heroScript || !ok || g.locations == nil || int(id) >= len(g.locations.Records) {
+			return
+		}
+
+		loc := g.locations.Records[id]
+		if int(loc.V3) == g.region {
+			n.actor.X, n.actor.Y = float64(loc.V0), float64(loc.V1)
+			n.scripted = true
+		}
+	case "SceneIsRunning":
+
+		if args[1].Bits != 0 {
+			g.cutaway = &exitScene{scripted: true, hideShroud: e.hideShroud}
+		} else if g.cutaway != nil && g.cutaway.scripted {
+			g.finishScene(g.cutaway)
+		}
+	case "SetRenderShroud":
+		e.hideShroud = args[1].Bits == 0
+		if g.cutaway != nil && g.cutaway.scripted {
+			g.cutaway.hideShroud = e.hideShroud
+		}
+	case "CameraToNpc", "LockOnNpc":
+		if s := g.cutaway; s != nil && s.scripted {
+			s.target = g.storyActor(args[1])
+			if name == "CameraToNpc" {
+				s.cameraEvent = args[2].Text
+				s.cameraSpeed = float64(args[3].Bits)
+			}
+		}
+	case "StartMonologue":
+		g.storySpeech(args[1].Text)
+	}
+}
+
+func (g *Game) storyActor(v story.Value) *npc {
+	if v == g.talk.entries.actors["Hero"] && g.heroScript.data != nil {
+		return &g.heroScript
+	}
+
+	return g.sceneActor(strings.TrimPrefix(v.Text, "NPC_"))
+}
+
+func (g *Game) storyDoor(action string, id uint32) {
+	for i := range g.insts {
+		in := &g.insts[i]
+		if !in.ToggleCollider {
+			continue
+		}
+
+		if key, ok := in.state.StoryID(); !ok || key != id {
+			continue
+		}
+
+		if action == "Unlock_Direct" {
+			if in.locked() {
+				in.state.Flags &^= objects.SLocked
+				g.restampDoor(in)
+				g.recordObject(in)
+			}
+		} else if in.Open != (action == "Open_Direct") {
+			g.toggleDoor(in)
+		}
+	}
+}
+
+func (g *Game) stepStoryScene(s *exitScene) {
+	// Unsupported commands or blocked walks must not trap the player.
+	s.ticks++
+	if s.ticks > 30*engineTPS {
+		log.Print("unresolved story scene")
+		g.finishScene(s)
+
+		return
+	}
+
+	if s.target == nil {
+		return
+	}
+
+	x, y := s.target.actor.CameraTarget()
+	if s.cameraEvent == "" {
+		g.camX, g.camY = x, y
+		return
+	}
+
+	dx, dy := x-g.camX, y-g.camY
+	if d := math.Hypot(dx, dy); s.cameraSpeed > 0 && d > s.cameraSpeed {
+		g.camX += dx * s.cameraSpeed / d
+		g.camY += dy * s.cameraSpeed / d
+
+		return
+	}
+
+	g.camX, g.camY = x, y
+	label := s.cameraEvent
+	s.cameraEvent = ""
+
+	g.talk.entries.emit("CameraEvent", story.Value{Type: uint32(story.SymbolEngine), Text: "ENGINE_GAME"}, story.Value{Type: 3, Text: label})
+}

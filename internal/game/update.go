@@ -20,6 +20,11 @@ func (g *Game) Update() error {
 		g.showDebug = !g.showDebug
 	}
 
+	if g.talk.Active() {
+		g.updateDialog()
+		return nil
+	}
+
 	if g.cutaway != nil {
 		if g.cutaway.playing != nil {
 			g.updateDialog()
@@ -28,11 +33,6 @@ func (g *Game) Update() error {
 		g.advanceObjectAnimations()
 		g.stepMovement(0, 0, heroWalkSpeed)
 
-		return nil
-	}
-
-	if g.talk.Active() {
-		g.updateDialog()
 		return nil
 	}
 
@@ -622,6 +622,10 @@ func (g *Game) toggleDoor(in *objectInst) {
 		}
 	}
 
+	g.restampDoor(in)
+}
+
+func (g *Game) restampDoor(in *objectInst) {
 	if in.ColliderIdx >= 0 {
 		c := &g.colliders[in.ColliderIdx]
 		g.walkGrid.Unstamp(c.cube)

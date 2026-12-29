@@ -11,6 +11,7 @@ import (
 
 	"grono.dev/opendivine/internal/game/mover"
 	"grono.dev/opendivine/pkg/assets/agentclass"
+	"grono.dev/opendivine/pkg/assets/story"
 )
 
 type speech struct {
@@ -20,7 +21,20 @@ type speech struct {
 }
 
 func (g *Game) loadSpeech() {
-	if len(g.scenes) == 0 {
+	var names []string
+	for _, s := range g.scenes {
+		names = append(names, s.message)
+	}
+
+	for _, rule := range g.talk.bindings.Speech.Sight {
+		names = append(names, rule.Message)
+	}
+
+	g.loadMonologues(names...)
+}
+
+func (g *Game) loadMonologues(names ...string) {
+	if len(names) == 0 {
 		return
 	}
 
@@ -36,28 +50,36 @@ func (g *Game) loadSpeech() {
 		return
 	}
 
-	g.speeches = make(map[string][]agentclass.Speech)
+	if g.speeches == nil {
+		g.speeches = make(map[string][]agentclass.Speech)
+	}
 
-	load := func(name string) {
+	for _, name := range names {
 		if name == "" || g.speeches[name] != nil {
-			return
+			continue
 		}
 
 		lines, err := agentclass.ReadSpeech(startup, mono, name)
 		if err != nil {
 			log.Print(err)
-			return
+			continue
 		}
 
 		g.speeches[name] = lines
 	}
-	for _, s := range g.scenes {
-		load(s.message)
+}
+
+func (g *Game) storySpeech(name string) {
+	if g.speeches[name] == nil {
+		g.loadMonologues(name)
 	}
 
-	for _, rule := range g.talk.bindings.Speech.Sight {
-		load(rule.Message)
+	s := g.cutaway
+	if s == nil {
+		s = &exitScene{scripted: true, standalone: true}
 	}
+
+	g.beginSpeech(s, name)
 }
 
 func (g *Game) sceneActor(name string) *npc {
@@ -69,6 +91,18 @@ func (g *Game) sceneActor(name string) *npc {
 	}
 
 	return nil
+}
+
+func (g *Game) heroSees(n *npc) bool {
+	if n == nil || g.heroSight == 0 || g.walkGrid == nil {
+		return false
+	}
+
+	x, y := g.player.X, g.player.Y
+
+	const sightCell = cellPx / 2
+
+	return mover.OctDistance(n.actor.X-x, n.actor.Y-y) <= float64(g.heroSight*sightCell) && g.walkGrid.ClearSight(int(x), int(y), int(n.actor.X), int(n.actor.Y))
 }
 
 func (g *Game) checkSightScene() bool {
@@ -83,15 +117,7 @@ func (g *Game) checkSightScene() bool {
 				continue
 			}
 
-			n := g.sceneActor(rule.Seen)
-			if n == nil || g.heroSight == 0 || g.walkGrid == nil {
-				continue
-			}
-
-			x, y := g.player.X, g.player.Y
-
-			const sightCell = cellPx / 2 // sight uses the walk grid
-			if mover.OctDistance(n.actor.X-x, n.actor.Y-y) > float64(g.heroSight*sightCell) || !g.walkGrid.ClearSight(int(x), int(y), int(n.actor.X), int(n.actor.Y)) {
+			if !g.heroSees(g.sceneActor(rule.Seen)) {
 				continue
 			}
 
@@ -140,7 +166,10 @@ func (g *Game) showLine(s *exitScene) {
 		}
 	}
 
-	g.camX, g.camY = s.target.actor.CameraTarget()
+	if s.target != nil {
+		g.camX, g.camY = s.target.actor.CameraTarget()
+	}
+
 	log.Printf("scene %d: %s: %s", s.id, s.playing.speaker, line.Text)
 }
 
@@ -161,6 +190,26 @@ func (g *Game) stepSpeech(s *exitScene) {
 	}
 
 	line := p.lines[0]
+	if s.scripted {
+		p.lines = p.lines[1:]
+		if len(p.lines) == 0 {
+			s.playing = nil
+			if s.standalone {
+				g.finishScene(s)
+			}
+		}
+
+		if line.Event != "" {
+			g.talk.entries.emit("MonologueEvent", story.Value{Type: uint32(story.SymbolEngine), Text: "ENGINE_GAME"}, story.Value{Type: 3, Text: line.Event})
+		}
+
+		if s.playing == p {
+			g.showLine(s)
+		}
+
+		return
+	}
+
 	for _, act := range g.talk.bindings.Speech.Actions[line.Event] {
 		if act.Delay != 0 {
 			s.delay = act.Delay

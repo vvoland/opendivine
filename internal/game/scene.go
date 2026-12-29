@@ -5,22 +5,26 @@ package game
 import (
 	"log"
 
+	"grono.dev/opendivine/pkg/assets/agentclass"
 	"grono.dev/opendivine/pkg/assets/region"
 )
 
 type exitScene struct {
-	id, goal      uint32
-	from, through *region.Record
-	target        *npc
-	others        []*npc
-	frame, ticks  int
-	done          bool
-	message       string
-	playing       *speech
-	second        bool
-	delay         uint32
-	waiting       bool
-	hideShroud    bool
+	id, goal             uint32
+	from, through        *region.Record
+	target               *npc
+	others               []*npc
+	frame, ticks         int
+	done                 bool
+	message              string
+	playing              *speech
+	second               bool
+	delay                uint32
+	waiting              bool
+	hideShroud           bool
+	scripted, standalone bool
+	cameraEvent          string
+	cameraSpeed          float64
 }
 
 func (g *Game) bindScenes() {
@@ -80,12 +84,12 @@ func (g *Game) validScenePC(s *exitScene, n *npc, pc int) bool {
 	allowed := false
 
 	for i := 0; i < len(n.data.Program); {
-		cmd := npcInstruction(n.data.Program[i:])
+		cmd := agentclass.ScriptInstruction(n.data.Program[i:])
 		if cmd == nil {
 			return false
 		}
 
-		if cmd[0] == 78 {
+		if cmd[0] == agentclass.OpScriptFrameStart {
 			allowed = n == s.target && int(cmd[1]) == s.frame
 
 			for _, line := range lines {
@@ -99,7 +103,7 @@ func (g *Game) validScenePC(s *exitScene, n *npc, pc int) bool {
 			return allowed
 		}
 
-		if cmd[0] == 79 {
+		if cmd[0] == agentclass.OpScriptFrameEnd {
 			allowed = false
 		}
 
@@ -114,7 +118,7 @@ func (g *Game) validScenePC(s *exitScene, n *npc, pc int) bool {
 func (g *Game) checkExitScene(x, y float64) bool {
 	for i := range g.scenes {
 		s := &g.scenes[i]
-		if s.done || !g.talk.entries.active[s.goal] || int(s.from.WorldID) != g.region || !s.from.Contains(x, y) || s.from.Contains(g.player.X, g.player.Y) || !s.through.Contains(g.player.X, g.player.Y) {
+		if s.done || !g.talk.entries.Active[s.goal] || int(s.from.WorldID) != g.region || !s.from.Contains(x, y) || s.from.Contains(g.player.X, g.player.Y) || !s.through.Contains(g.player.X, g.player.Y) {
 			continue
 		}
 
@@ -148,18 +152,23 @@ func (g *Game) stepScene() {
 		return
 	}
 
+	if s.scripted {
+		g.stepStoryScene(s)
+		return
+	}
+
 	s.ticks++
 	p := s.target.data
 	// Hold the view until the script ends. A blocked walk or an unsupported
 	// command must never permanently lock the player out of the game.
 	if s.ticks > 10*engineTPS {
 		log.Printf("scene %d: timed out at script word %d", s.id, p.PC)
-	} else if p.PC+1 >= len(p.Program) || p.Program[p.PC] != 79 || int(p.Program[p.PC+1]) != s.frame {
+	} else if p.PC+1 >= len(p.Program) || p.Program[p.PC] != agentclass.OpScriptFrameEnd || int(p.Program[p.PC+1]) != s.frame {
 		g.camX, g.camY = s.target.actor.CameraTarget()
 		return
 	} else {
 		s.done = true
-		delete(g.talk.entries.active, s.goal)
+		delete(g.talk.entries.Active, s.goal)
 
 		if g.beginSpeech(s, s.message) {
 			return

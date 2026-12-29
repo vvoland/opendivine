@@ -90,6 +90,7 @@ type Game struct {
 	showDebug          bool
 	npcs               map[int][]npc // placed actors by world
 	heroSight          int
+	heroScript         npc
 	scenes             []exitScene
 	cutaway            *exitScene
 	speeches           map[string][]agentclass.Speech

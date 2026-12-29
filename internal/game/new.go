@@ -220,6 +220,10 @@ func newGame(cfg Config, saved *saveGame) (*Game, error) {
 		return nil, fmt.Errorf("load dialogue: %w", err)
 	}
 
+	g.talk.OnClose = g.endConversation
+	g.talk.entries.Call = g.storyCall
+	g.talk.entries.Live["InRegion"] = g.inRegionFacts
+
 	if saved != nil {
 		if err := g.restoreWorld(saved); err != nil {
 			return nil, err
@@ -230,8 +234,11 @@ func newGame(cfg Config, saved *saveGame) (*Game, error) {
 		return nil, err
 	}
 
-	if g.npcs, err = loadNPCs(cfg.GamedataDir, &g.heroSight); err != nil {
+	if g.npcs, err = loadNPCs(cfg.GamedataDir, &g.heroScript); err != nil {
 		log.Printf("NPCs: %v", err)
+	} else {
+		g.heroScript.actor = g.player
+		g.heroSight = g.heroScript.data.Sight
 	}
 
 	if g.locations, err = readLocations(cfg.GamedataDir); err != nil {

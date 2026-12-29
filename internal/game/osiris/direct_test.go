@@ -34,53 +34,35 @@ func TestDirectGreeting(t *testing.T) {
 
 	assert.Assert(t, goal != 0)
 
-	n := NewNetwork()
-	enabled := true
-	active := func(id uint32) bool { return enabled && id == goal }
+	r := NewRuntime(s)
 
 	var calls []string
 
-	deliver := func(id uint32, actions []story.Action) {
-		assert.Equal(t, id, goal)
-
-		for _, a := range actions {
-			calls = append(calls, a.Name, a.Arguments[0].Value.Text)
+	r.Call = func(name string, args []story.Value) {
+		if name == "Freeze" || name == "StartDialog" || name == "Unfreeze" {
+			calls = append(calls, name, args[0].Text)
 		}
 	}
-	h, err := n.BindDirect(s, "NpcEntersRegion", []Type{TypeNPC, TypeRegion}, active, deliver)
-	assert.NilError(t, err)
 
 	// World IDs come from actor placements and the region table, not node IDs.
-	hero := testValue(t, TypeNPC, 0)
-	other := testValue(t, TypeNPC, 3)
-	house := testValue(t, TypeRegion, 13)
-	table := testValue(t, TypeRegion, 29)
-	assert.NilError(t, n.AssertEvent(h, Tuple{hero, house}))
-	assert.NilError(t, n.AssertEvent(h, Tuple{other, table}))
-
-	enabled = false
-
-	assert.NilError(t, n.AssertEvent(h, Tuple{hero, table}))
+	hero, _ := r.Lookup(story.SymbolNPC, 0)
+	other, _ := r.Lookup(story.SymbolNPC, 3)
+	house, _ := r.Lookup(story.SymbolRegion, 13)
+	table, _ := r.Lookup(story.SymbolRegion, 29)
+	assert.NilError(t, r.Emit("NpcEntersRegion", hero, house))
+	assert.NilError(t, r.Emit("NpcEntersRegion", other, table))
+	delete(r.Active, goal)
+	assert.NilError(t, r.Emit("NpcEntersRegion", hero, table))
 	assert.Equal(t, len(calls), 0)
 
-	enabled = true
+	r.Active[goal] = true
+	assert.NilError(t, r.Emit("NpcEntersRegion", hero, table))
+	assert.DeepEqual(t, calls, []string{"Freeze", "NPC_Hero", "StartDialog", "NPC_Joram"})
 
-	assert.NilError(t, n.AssertEvent(h, Tuple{hero, table}))
-	assert.DeepEqual(t, calls, []string{"Hold", "NPC_Hero", "SetAndStartDialog", "NPC_Joram"})
-
-	var end []story.Action
-
-	ended, err := n.BindDirect(s, "DialogEnds", []Type{TypeDialog, TypeNPC, TypeNPC}, active, func(_ uint32, actions []story.Action) {
-		end = append(end, actions...)
-	})
-	assert.NilError(t, err)
-	dialog := testValue(t, TypeDialog, 159)
-	assert.NilError(t, n.AssertEvent(ended, Tuple{dialog, table, hero}))
-	assert.Equal(t, len(end), 0)
-	assert.NilError(t, n.AssertEvent(ended, Tuple{dialog, other, hero}))
-	assert.Equal(t, len(end), 3)
-	assert.Equal(t, end[0].Name, "EnableDefaultBehavior")
-	assert.Equal(t, end[1].Name, "Hold")
-	assert.Equal(t, end[1].Arguments[1].Value.Bits, uint32(0))
-	assert.Equal(t, end[2].Goal, int32(goal))
+	dialog, _ := r.Lookup(story.SymbolDialog, 159)
+	assert.Assert(t, r.Emit("DialogEnds", dialog, table, hero) != nil)
+	assert.Assert(t, r.Active[goal])
+	assert.NilError(t, r.Emit("DialogEnds", dialog, other, hero))
+	assert.Assert(t, !r.Active[goal])
+	assert.DeepEqual(t, calls[4:], []string{"Unfreeze", "NPC_Hero"})
 }

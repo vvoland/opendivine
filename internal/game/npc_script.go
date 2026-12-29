@@ -4,39 +4,14 @@ package game
 
 import (
 	"fmt"
+	"image"
 	"log"
 
 	"grono.dev/opendivine/internal/game/collision"
 	"grono.dev/opendivine/internal/game/mover"
+	"grono.dev/opendivine/pkg/assets/agentclass"
+	"grono.dev/opendivine/pkg/assets/story"
 )
-
-// Program words include operands, which can themselves equal a frame marker.
-// Walk only instruction boundaries (re_docs/npc-ai.md, widths at 0x64a7b0).
-// Recognizing a width does not mean we can execute the command.
-func npcInstruction(code []uint16) []uint16 {
-	if len(code) == 0 {
-		return nil
-	}
-
-	var width int
-
-	switch code[0] {
-	case 7, 12, 81, 82, 86, 90, 103, 106, 116:
-		width = 1
-	case 1, 2, 3, 13, 18, 23, 28, 78, 79, 85, 91, 92, 95, 98, 100, 107, 109, 111, 115, 119, 122:
-		width = 2
-	case 4, 8, 43, 80, 87, 88, 99, 101, 121:
-		width = 3
-	default:
-		return nil
-	}
-
-	if len(code) < width {
-		return nil
-	}
-
-	return code[:width]
-}
 
 func (g *Game) startNPCFrame(id int) error {
 	actors := g.npcs[g.region]
@@ -53,15 +28,15 @@ func (g *Game) startNPCFrame(id int) error {
 func (n *npc) startFrame(id int) bool {
 	p := n.data
 	for pc := 0; pc < len(p.Program); {
-		cmd := npcInstruction(p.Program[pc:])
+		cmd := agentclass.ScriptInstruction(p.Program[pc:])
 		if cmd == nil {
 			break
 		}
 
 		pc += len(cmd)
-		if cmd[0] == 78 && int(cmd[1]) == id {
+		if cmd[0] == agentclass.OpScriptFrameStart && int(cmd[1]) == id {
 			p.PC = pc
-			n.wait, n.walk = 0, nil
+			n.wait, n.walk, n.route = 0, nil, nil
 			log.Printf("NPC %q: start script frame %d", n.name, id)
 
 			return true
@@ -86,13 +61,13 @@ func (g *Game) stepNPC(n *npc) bool {
 			return false
 		}
 
-		cmd := npcInstruction(p.Program[p.PC:])
+		cmd := agentclass.ScriptInstruction(p.Program[p.PC:])
 		if cmd == nil {
 			return false
 		}
 
 		switch cmd[0] {
-		case 1: // set location (a transfer, unlike a walk)
+		case agentclass.OpSetLocation:
 			id := int(cmd[1])
 			if g.locations == nil || id >= len(g.locations.Records) {
 				return false
@@ -105,28 +80,38 @@ func (g *Game) stepNPC(n *npc) bool {
 
 			n.actor.X, n.actor.Y = float64(loc.V0), float64(loc.V1)
 			n.walk = nil
-		case 2: // move to location
-			return g.moveNPC(n, int(cmd[1]))
-		case 4: // fixed wait; don't guess at variable durations
+		case agentclass.OpMoveToLocation:
+			return g.moveNPC(n, cmd)
+		case agentclass.OpWait: // fixed wait; don't guess at variable durations
 			if cmd[1] != cmd[2] {
 				return false
 			}
 
 			n.wait = max(0, int(cmd[1])-1)
-		case 7: // jump to loop point
-			if p.Loop >= len(p.Program) || p.Program[p.Loop] != 12 || p.Loop+1 == p.PC {
+		case agentclass.OpJumpToLoopPoint:
+			if p.Loop >= len(p.Program) || p.Program[p.Loop] != agentclass.OpSetLoopPoint || p.Loop+1 == p.PC {
 				return false
 			}
 
 			p.PC = p.Loop + 1
 
 			continue
-		case 12:
+		case agentclass.OpSetLoopPoint:
 			p.Loop = p.PC
-			p.PC++
+			p.PC += len(cmd)
 
 			continue
-		case 95: // look at agent
+		case agentclass.OpScriptFrameEnd:
+			if frame := n.storyFrame; frame != "" && n.sprites.frames[frame] == int(cmd[1]) {
+				// Clear first: the callback can start a new frame on this actor.
+				n.storyFrame = ""
+				p.PC += len(cmd)
+				e := g.talk.entries
+				e.emit("NpcScriptFrameFinished", e.actors[n.name], story.Value{Type: 3, Text: frame})
+			}
+
+			return false
+		case agentclass.OpLookAtNPC:
 			id := int(cmd[1])
 			if id == 0 {
 				n.face(g.player.X, g.player.Y)
@@ -138,7 +123,7 @@ func (g *Game) stepNPC(n *npc) bool {
 					}
 				}
 			}
-		case 98: // look direction
+		case agentclass.OpLookDirection:
 			if cmd[1] < 16 {
 				n.facing = int(cmd[1])
 			}
@@ -154,7 +139,8 @@ func (g *Game) stepNPC(n *npc) bool {
 	return false
 }
 
-func (g *Game) moveNPC(n *npc, id int) bool {
+func (g *Game) moveNPC(n *npc, cmd []uint16) bool {
+	id := int(cmd[1])
 	if g.locations == nil || id >= len(g.locations.Records) || n.data.WalkSpeed == 0 {
 		return false
 	}
@@ -168,8 +154,8 @@ func (g *Game) moveNPC(n *npc, id int) bool {
 
 	x, y := float64(loc.V0), float64(loc.V1)
 	if c.X == x && c.Y == y {
-		n.data.PC += 2
-		n.walk = nil
+		n.data.PC += len(cmd)
+		n.walk, n.route = nil, nil
 
 		return false
 	}
@@ -178,14 +164,33 @@ func (g *Game) moveNPC(n *npc, id int) bool {
 		n.walk = mover.New(g.walkGrid, collision.MoverMask, c.X, c.Y, float64(n.data.WalkSpeed))
 	}
 
+	if i := len(n.route) - 1; i >= 0 {
+		x, y = float64(n.route[i].X), float64(n.route[i].Y)
+	}
+
 	dx, dy := n.walk.Walk(x, y)
 	if dx == 0 && dy == 0 {
-		// A blocked step is not arrival. Retry after the world changes.
+		// A blocked step is not arrival. A detour may initially lead away
+		// from the destination, which the greedy walker cannot do.
+		if n.storyFrame != "" {
+			goal := image.Pt(int(loc.V0), int(loc.V1))
+			n.route, _ = g.walkRoute(image.Pt(int(c.X), int(c.Y)), collision.MoverMask, func(p image.Point) bool { return p == goal })
+		}
+
 		return false
 	}
 
+	if len(n.route) > 0 && !n.walk.Moving() {
+		n.route = n.route[:len(n.route)-1]
+	}
+
+	wasSeen := n.storyFrame != "" && g.heroSees(n)
 	n.face(n.walk.X, n.walk.Y)
 	c.X, c.Y = n.walk.X, n.walk.Y
+	if wasSeen && !g.heroSees(n) {
+		e := g.talk.entries
+		e.emit("NpcDoesNotSee", e.actors["Hero"], e.actors[n.name])
+	}
 
 	return true
 }

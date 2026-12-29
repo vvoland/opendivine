@@ -60,12 +60,10 @@ func loadConversation(dir string) (conversation, error) {
 		return conversation{}, err
 	}
 
-	entries, err := bindEntries(bindings.Story)
+	entries, err := bindEntries(bindings.Story, session)
 	if err != nil {
 		return conversation{}, err
 	}
-
-	session.OnClose = entries.end
 
 	c := conversation{Session: session, bindings: bindings, entries: entries}
 	if err := c.plate.load(dir); err != nil {
@@ -76,10 +74,13 @@ func loadConversation(dir string) (conversation, error) {
 }
 
 func (g *Game) talkTo(name string) bool {
-	c := &g.talk
+	group, ok := g.talk.bindings.Defaults[name]
+	return ok && g.startDialog(name, group)
+}
 
-	group, ok := c.bindings.Defaults[name]
-	if !ok || !c.Start(group) {
+func (g *Game) startDialog(name string, group uint32) bool {
+	c := &g.talk
+	if c.Active() || !c.Start(group) {
 		return false
 	}
 
@@ -87,7 +88,7 @@ func (g *Game) talkTo(name string) bool {
 	c.plate.scroll = 0
 	c.plate.history = nil
 	c.plate.readingHistory = false
-	c.entries.group, c.entries.speaker = group, name
+	c.entries.group = group
 	g.hasDest = false
 	g.steering = false
 
@@ -95,7 +96,7 @@ func (g *Game) talkTo(name string) bool {
 }
 
 func (g *Game) checkGreeting() {
-	if g.talk.Session == nil || g.hasDest || g.mover.Moving() || g.namedRegions[g.region] == nil {
+	if g.talk.Session == nil || g.talk.Active() || g.namedRegions[g.region] == nil {
 		return
 	}
 
@@ -112,7 +113,13 @@ func (g *Game) checkGreeting() {
 		}
 
 		e.inside[id] = inside
-		if inside && e.enter(r.Name, id, g.talkTo) {
+		// Exit triggers still belong to checkExitScene.
+		if !inside {
+			continue
+		}
+		e.emit("NpcEntersRegion", e.actors["Hero"], id)
+
+		if g.talk.Active() || g.cutaway != nil {
 			return
 		}
 	}

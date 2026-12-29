@@ -27,6 +27,12 @@ type State struct {
 	values []byte
 }
 
+// StoryID resolves the sb_osiris property of a named placement.
+func (s State) StoryID() (uint32, bool) {
+	id, ok := s.word(1 << 8)
+	return uint32(id), ok
+}
+
 // Unlike the header, packed values are MSB-first (div.exe 0x5918b0).
 func (s State) word(flag uint32) (int, bool) {
 	widths := [...]int{2, 1, 1, 2, 2, 2, 2, 0, 2, 0, 2, 1, 2, 0, 0, 0, 2, 1, 0, 2, 2, 0, 0, 2, 0, 0, 2, 2, 0, 0, 2, 2}
