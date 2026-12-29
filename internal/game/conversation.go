@@ -23,7 +23,7 @@ type conversation struct {
 	closeDisabled bool
 }
 
-func loadConversation(dir string) (conversation, error) {
+func loadConversation(dir string, ui *plateAssets) (conversation, error) {
 	startup := filepath.Join(dir, "main", "startup")
 	locale := localizationDir(dir)
 
@@ -68,7 +68,7 @@ func loadConversation(dir string) (conversation, error) {
 	}
 
 	c := conversation{Session: session, bindings: bindings, entries: entries}
-	if err := c.plate.load(dir); err != nil {
+	if err := c.plate.load(dir, ui); err != nil {
 		return conversation{}, fmt.Errorf("load dialogue plate: %w", err)
 	}
 
@@ -95,6 +95,7 @@ func (g *Game) startDialog(name string, group uint32) bool {
 	}
 
 	c.plate.scroll = 0
+	c.plate.drag.active = false
 	c.plate.history = nil
 	c.plate.readingHistory = false
 	g.hasDest = false

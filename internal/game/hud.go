@@ -3,37 +3,22 @@
 package game
 
 import (
-	"errors"
 	"fmt"
 	"image"
 	"image/color"
 	"math"
-	"os"
-	"regexp"
-	"strconv"
-	"strings"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 	"github.com/hajimehoshi/ebiten/v2/vector"
-	"grono.dev/opendivine/pkg/assets/gametext"
-	"grono.dev/opendivine/pkg/assets/nsound"
-	"grono.dev/opendivine/pkg/assets/soundcmp"
+	"grono.dev/opendivine/pkg/assets/bmg"
 )
-
-type hudButton struct {
-	pos                        image.Point
-	area                       image.Rectangle
-	normal, highlight, pressed *ebiten.Image
-	tip                        string
-	click                      nsound.Key
-}
 
 type hud struct {
 	back, panel *ebiten.Image
-	buttons     [12]hudButton
-	plateClicks map[int]nsound.Key
-	combat      hudButton
+	buttons     [12]plateButton
+	labels      map[uint32]string
+	combat      plateButton
 	bars        [4]*ebiten.Image
 	barLabels   [4]string
 	positions   [4]image.Point
@@ -49,189 +34,49 @@ var hudControls = [...]string{
 	8: "Pause", 10: "Diary", 11: "Fight",
 }
 
-var clickSound = regexp.MustCompile(`clicksound\s*\(2,\s*(\d+),\s*0,\s*(\d+)\)`)
-
-func buttonSound(block string) nsound.Key {
-	m := clickSound.FindStringSubmatch(block)
-	if m == nil {
-		return nsound.Key{}
-	}
-
-	object, _ := strconv.Atoi(m[1])
-	event, _ := strconv.Atoi(m[2])
-
-	return nsound.Key{Domain: nsound.UI, Object: object, Event: nsound.Event(event)}
-}
-
-// These plates share image list 8 and reuse the same normal button cells
-// across forms. Only read the sound declared inside each button's block.
-func loadPlateClicks(archive *soundcmp.Archive) (map[int]nsound.Key, error) {
-	clicks := make(map[int]nsound.Key)
-	button := regexp.MustCompile(`(?s)begin button\b(.*?)end button`)
-	normal := regexp.MustCompile(`normal image list 8 index (\d+)`)
-
-	for _, name := range []string{"dialogpl", "inventpl", "statuspl", "diary"} {
-		data, err := archive.Read("bmg/" + name + ".bmg")
-		if err != nil {
-			return nil, err
-		}
-
-		for _, block := range button.FindAllString(string(data), -1) {
-			m := normal.FindStringSubmatch(block)
-
-			key := buttonSound(block)
-			if m == nil || key.Domain != nsound.UI {
-				continue
-			}
-
-			id, _ := strconv.Atoi(m[1])
-			clicks[id] = key
-		}
-	}
-
-	return clicks, nil
-}
-
-func (g *Game) clickPlateButton(id int) {
-	if g.hud == nil || g.playSound == nil {
-		return
-	}
-
-	if key, ok := g.hud.plateClicks[id]; ok {
-		g.playSound(key)
-	}
-}
-
-func loadHUD(dir string) (*hud, error) {
-	f, err := os.Open(dir + "/dat/flat.cmp")
-	if err != nil {
+func loadHUD(ui *plateAssets, labels map[uint32]string) (*hud, error) {
+	h := &hud{labels: labels}
+	if err := h.font.load(ui.dir + "/fonts/fontn3.fnt"); err != nil {
 		return nil, err
 	}
-	defer f.Close()
 
-	archive, err := soundcmp.Open(f)
+	forms := ui.forms["energyplate"]
+	form := forms["Energy Slot Plate Slot Form"]
+
+	back, err := ui.button(form.Child("button", -1))
 	if err != nil {
 		return nil, err
 	}
 
-	data, err := archive.Read("bmg/energyplate.bmg")
-	if err != nil {
-		return nil, err
-	}
-
-	text, err := os.ReadFile(localizationDir(dir) + "/text.cmp")
-	if err != nil {
-		return nil, err
-	}
-
-	labels, err := gametext.UI(text)
-	if err != nil {
-		return nil, err
-	}
-
-	h := new(hud)
-
-	h.plateClicks, err = loadPlateClicks(archive)
-	if err != nil {
-		return nil, err
-	}
-
-	if err = h.font.load(dir + "/fonts/fontn3.fnt"); err != nil {
-		return nil, err
-	}
-
-	art, err := openImagelist(dir, 8)
-	if err != nil {
-		return nil, err
-	}
-
-	decode := func(list, id int) (*ebiten.Image, error) {
-		if list != 8 {
-			return nil, fmt.Errorf("invalid HUD image list %d", list)
-		}
-
-		cell, err := art.DecodeCell(id)
-		if err != nil {
-			return nil, fmt.Errorf("decode image list %d cell %d: %w", list, id, err)
-		}
-
-		return ebitenImageFromObject(cell), nil
-	}
-	_, form, _ := strings.Cut(string(data), `name "Energy Slot Plate Slot Form"`)
-	form, _, _ = strings.Cut(form, "end form")
-	num := func(s string) int { v, _ := strconv.Atoi(s); return v }
-
-	back := regexp.MustCompile(`normal image list (\d+) index (\d+)`).FindStringSubmatch(form)
-	if back == nil {
-		return nil, errors.New("missing HUD backdrop")
-	}
-
-	h.back, err = decode(num(back[1]), num(back[2]))
-	if err != nil {
-		return nil, err
-	}
-
+	h.back = back.normal
 	h.panel = ebiten.NewImageWithOptions(h.back.Bounds(), nil)
-
-	pos := map[int]image.Point{}
-	for _, m := range regexp.MustCompile(`custom id (\d+) end custom position \((\d+),\s*(\d+)\)`).FindAllStringSubmatch(form, -1) {
-		pos[num(m[1])] = image.Pt(num(m[2]), num(m[3]))
-	}
-
-	states := regexp.MustCompile(`(normal|pressed|highlight)\s+list (\d+)\s+index (\d+)`)
-	tip := regexp.MustCompile(`tooltip\s+(\d+)`)
-	area := regexp.MustCompile(`area\s*\((\d+),\s*(\d+)\)\s*-\s*\((\d+),\s*(\d+)\)`)
 
 	for id, name := range hudControls {
 		if name == "" {
 			continue
 		}
 
-		_, block, _ := strings.Cut(string(data), `name "Energy Slot Plate `+name+` Button"`)
-		block, _, _ = strings.Cut(block, "end clipbutton")
-		a, t := area.FindStringSubmatch(block), tip.FindStringSubmatch(block)
+		slot := form.Child("custom", id)
 
-		p, ok := pos[id]
-		if !ok || a == nil || t == nil {
+		c := forms["Energy Slot Plate "+name+" Button"]
+		if slot == nil || c == nil || c.Area.Empty() || c.Tooltip == 0 {
 			return nil, fmt.Errorf("missing HUD control %s", name)
 		}
 
-		b := &h.buttons[id]
-		b.pos, b.tip = p, labels[uint32(num(t[1]))]
-		b.click = buttonSound(block)
-
-		// The form locates the visible clip, not the top of the icon.
-		clip := image.Rect(num(a[1]), num(a[2]), num(a[3]), num(a[4]))
-		b.pos = p.Sub(clip.Min)
-		b.area = clip.Add(b.pos)
-
-		for _, m := range states.FindAllStringSubmatch(block, -1) {
-			list, cell := num(m[2]), num(m[3])
-
-			im, err := decode(list, cell)
-			if err != nil {
-				return nil, err
-			}
-
-			switch m[1] {
-			case "normal":
-				b.normal = im
-			case "pressed":
-				b.pressed = im
-			case "highlight":
-				b.highlight = im
-			}
+		b, err := ui.button(c)
+		if err != nil {
+			return nil, err
 		}
+		// The slot locates the clip, not the top of the icon.
+		b.pos = slot.Pos.Sub(c.Area.Min)
+		b.area = c.Area.Add(b.pos)
 
-		if b.normal == nil || b.pressed == nil || b.highlight == nil {
-			return nil, fmt.Errorf("missing HUD artwork for %s", name)
-		}
-
+		h.buttons[id] = b
 		if name == "Fight" {
-			// The BMG only declares the dove. Combat replaces it with the bloody sword.
-			h.combat = *b
+			// Only the dove is declared in the BMG.
+			h.combat = b
 			for i, state := range []**ebiten.Image{&h.combat.normal, &h.combat.highlight, &h.combat.pressed} {
-				*state, err = decode(8, 415+i)
+				*state, err = ui.image(bmg.Cell{List: 8, Index: 415 + i})
 				if err != nil {
 					return nil, err
 				}
@@ -242,14 +87,14 @@ func loadHUD(dir string) (*hud, error) {
 	h.barLabels = [4]string{labels[656], labels[657], labels[658], labels[660]}
 
 	for i, id := range []int{137, 138, 182, 184} {
-		var ok bool
-
-		h.positions[i], ok = pos[[]int{12, 13, 14, 16}[i]]
-		if !ok {
+		slot := form.Child("custom", []int{12, 13, 14, 16}[i])
+		if slot == nil {
 			return nil, fmt.Errorf("missing HUD bar %d", i)
 		}
 
-		h.bars[i], err = decode(8, id)
+		h.positions[i] = slot.Pos
+
+		h.bars[i], err = ui.image(bmg.Cell{List: 8, Index: id})
 		if err != nil {
 			return nil, err
 		}
@@ -302,9 +147,7 @@ func (g *Game) updateHUD() bool {
 		}
 
 		// div.exe 0x45b701: the button plays its click, not the hotkey.
-		if g.playSound != nil && b.click.Domain == nsound.UI {
-			g.playSound(b.click)
-		}
+		g.clickPlateButton(b)
 
 		switch hudControls[i] {
 		case "Chest", "Statistics", "Inventory":
@@ -374,7 +217,7 @@ func (g *Game) drawHUD(dst *ebiten.Image) {
 
 		im := b.normal
 		if pt.In(b.area) {
-			tip = b.tip
+			tip = h.labels[b.tip]
 
 			im = b.highlight
 			if ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft) {
@@ -419,12 +262,20 @@ func (g *Game) drawHUD(dst *ebiten.Image) {
 		h.font.leftScaled(dst, float64(g.winW)-float64(60+h.font.width(paused)/2)*k, 5*k, k, paused)
 	}
 
-	if tip != "" {
-		mx, my := ebiten.CursorPosition()
-		w := float64(h.font.width(tip)+12) * k
-		left := max(0, min(float64(mx)-w/2, float64(g.winW)-w))
-		top := max(0, float64(my)-25*k)
-		vector.FillRect(dst, float32(left), float32(top), float32(w), float32(20*k), color.NRGBA{0, 0, 0, 225}, false)
-		h.font.leftScaled(dst, left+6*k, top+2*k, k, tip)
+	g.drawUITip(dst, tip)
+}
+
+func (g *Game) drawUITip(dst *ebiten.Image, tip string) {
+	if tip == "" {
+		return
 	}
+
+	k := uiScale(g.winW, g.winH)
+	f := &g.hud.font
+	mx, my := ebiten.CursorPosition()
+	w := float64(f.width(tip)+12) * k
+	left := max(0, min(float64(mx)-w/2, float64(g.winW)-w))
+	top := max(0, float64(my)-25*k)
+	vector.FillRect(dst, float32(left), float32(top), float32(w), float32(20*k), color.NRGBA{0, 0, 0, 225}, false)
+	f.leftScaled(dst, left+6*k, top+2*k, k, tip)
 }

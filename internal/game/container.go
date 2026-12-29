@@ -62,9 +62,7 @@ func (g *Game) containerBox(item objects.ContainerItem) image.Rectangle {
 }
 
 func (g *Game) drawContainer(cursor image.Point) itemStack {
-	g.sheetButton(209, image.Pt(297, 15), cursor, false)
-	g.sheetButton(213, image.Pt(297, 189), cursor, false)
-	blit(g.bag.panel, g.bag.art.images[291], 297, 42)
+	g.bag.art.containerScroll.bar(1, 1, 0).draw(g.bag.panel, cursor, false)
 
 	var inspect itemStack
 

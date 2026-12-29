@@ -147,6 +147,7 @@ func (g *Game) beginSpeech(s *exitScene, name string) bool {
 
 func (g *Game) showLine(s *exitScene) {
 	g.talk.plate.scroll = 0
+	g.talk.plate.drag.active = false
 
 	line := s.playing.lines[0]
 	for _, n := range g.npcs[g.region] {

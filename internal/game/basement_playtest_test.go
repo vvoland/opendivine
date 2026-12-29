@@ -303,7 +303,7 @@ func TestPlayBasementChest(t *testing.T) {
 	g.clickSheet(id, cursor)
 	assert.Equal(t, chest.contents.Count, 0)
 	g.clickSheet(id, cursor) // empty slot
-	g.clickSheet(id, closeButtons[id])
+	g.clickSheet(id, g.bag.art.close[id].pos)
 	assert.Assert(t, g.bag.container == nil && !chest.Open)
 	assert.DeepEqual(t, sounds, []nsound.Key{
 		{Object: 182, Event: nsound.Use},
@@ -431,7 +431,7 @@ func TestPlayScaledControls(t *testing.T) {
 		my := size.h - int((367-30)*size.scale)
 		id, pt := g.plateAt(mx, my)
 		assert.Equal(t, id, bagPlate)
-		assert.Assert(t, pt.In(tabBox(1)))
+		assert.Assert(t, pt.In(g.bag.art.tabs[1].area))
 
 		// Check the center of the combat button after resizing the window.
 		hud := g.hud.back.Bounds().Size()
@@ -448,7 +448,7 @@ func TestPlayScaledControls(t *testing.T) {
 	g.clickSheet(bagPlate, image.Pt(103, 30))
 	g.clickSheet(bagPlate, image.Pt(305, 155)) // track, not an arrow
 	g.clickSheet(bagPlate, image.Pt(305, 65))
-	g.clickSheet(bagPlate, closeButtons[bagPlate])
+	g.clickSheet(bagPlate, g.bag.art.close[bagPlate].pos)
 	assert.DeepEqual(t, sounds, []nsound.Key{
 		{Domain: nsound.UI, Object: 6, Event: 2},
 		{Domain: nsound.UI, Event: 3},
@@ -589,6 +589,8 @@ func TestPlayBasementExit(t *testing.T) {
 		}
 	}
 	// The story can forbid leaving a conversation, but not reading its log.
+	dialogAction := g.talk.plate.dual.action.area
+	dialogHistory := g.talk.plate.dual.history.area
 	g.talk.EventChanged(453, true)
 	assert.Assert(t, !g.clickDialogButton(dialogAction.Min, 1))
 	g.closeDialog()
@@ -603,8 +605,14 @@ func TestPlayBasementExit(t *testing.T) {
 	})
 
 	// The short route through the greeting: leave, thank him, goodbye.
-	g.talk.Choose(2)
+	g.chooseReply(2)
 	assert.Equal(t, g.talk.Answer().Index, uint32(7228))
+	assert.Assert(t, g.clickDialogButton(dialogHistory.Min, 1))
+	_, logRows := g.dialogText()
+	assert.Assert(t, logRows[0].yellow && !logRows[2].yellow)
+	assert.Equal(t, logRows[2].text, "Take care.")
+	assert.Assert(t, !g.clickDialogButton(dialogHistory.Min, len(logRows)))
+	g.closeDialog()
 	g.talk.Choose(0)
 	assert.Equal(t, g.talk.Answer().Index, uint32(7234))
 	g.talk.Choose(1)
@@ -668,11 +676,11 @@ func TestPlayBasementExit(t *testing.T) {
 	p.step(0, 0)
 	clicks = nil
 	assert.Assert(t, !g.clickDialogButton(dialogHistory.Min, 1))
-	assert.Assert(t, !g.clickDialogButton(dialogDown.Min, 1))
+	assert.Assert(t, !g.clickDialogButton(g.talk.plate.mono.down.pos, 1))
 	assert.Equal(t, len(clicks), 0)
 	for _, want := range []string{"mv_329", "mv_330", "mv_331"} {
 		assert.Equal(t, voice, want)
-		assert.Assert(t, g.clickDialogButton(dialogAction.Min, 1))
+		assert.Assert(t, g.clickDialogButton(g.talk.plate.mono.action.pos, 1))
 		assert.DeepEqual(t, clicks, []nsound.Key{{Domain: nsound.UI, Object: 4, Event: 1}})
 		clicks = nil
 
@@ -848,13 +856,15 @@ func TestPlayJournal(t *testing.T) {
 
 	const dir = "../../gamedata"
 
-	c, err := loadConversation(dir)
+	ui, err := loadPlateAssets(dir)
+	assert.NilError(t, err)
+	c, err := loadConversation(dir, ui)
 	assert.NilError(t, err)
 
 	g := Game{talk: c}
 	g.npcs, err = loadNPCs(dir, nil)
 	assert.NilError(t, err)
-	assert.NilError(t, g.loadJournal(dir))
+	assert.NilError(t, g.loadJournal(dir, ui))
 	assert.Assert(t, g.talkTo("Joram"))
 	assert.Equal(t, g.sceneActor(g.talk.speaker).data.Portrait, 146)
 	portrait := g.dialogPortrait(g.talk.speaker)

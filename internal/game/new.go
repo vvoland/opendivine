@@ -199,14 +199,19 @@ func newGame(cfg Config, saved *saveGame) (*Game, error) {
 		s.Stamina = s.MaxStamina
 	}
 	// World item tooltips use the inventory fonts before any plate opens.
+	ui, err := loadPlateAssets(g.gameDir)
+	if err != nil {
+		return nil, err
+	}
+
 	art := new(sheetArt)
-	if err := art.load(g.gameDir); err != nil {
+	if err := art.load(g.gameDir, ui); err != nil {
 		return nil, fmt.Errorf("load inventory artwork: %w", err)
 	}
 
 	g.bag.art = art
 
-	if g.hud, err = loadHUD(cfg.GamedataDir); err != nil {
+	if g.hud, err = loadHUD(ui, art.labels); err != nil {
 		return nil, fmt.Errorf("load HUD: %w", err)
 	}
 
@@ -216,7 +221,7 @@ func newGame(cfg Config, saved *saveGame) (*Game, error) {
 		}
 	}
 
-	if g.talk, err = loadConversation(cfg.GamedataDir); err != nil {
+	if g.talk, err = loadConversation(cfg.GamedataDir, ui); err != nil {
 		return nil, fmt.Errorf("load dialogue: %w", err)
 	}
 
@@ -254,7 +259,7 @@ func newGame(cfg Config, saved *saveGame) (*Game, error) {
 	g.bindScenes()
 	g.loadSpeech()
 
-	if err := g.loadJournal(cfg.GamedataDir); err != nil {
+	if err := g.loadJournal(cfg.GamedataDir, ui); err != nil {
 		return nil, fmt.Errorf("load journal: %w", err)
 	}
 

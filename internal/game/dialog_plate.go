@@ -16,15 +16,44 @@ import (
 
 // DualDialog and Monologue share the frame and scroll track in dialogpl.bmg.
 type dialogPlate struct {
-	images         map[int]*ebiten.Image
-	portraitBank   *cpacked.Reader
-	portraits      map[int]*ebiten.Image
-	panel          *ebiten.Image
-	white, yellow  plateFont
-	scroll         int
-	history        []string
-	readingHistory bool
+	dual, log, mono dialogForm
+	portraitBank    *cpacked.Reader
+	portraits       map[int]*ebiten.Image
+	panel           *ebiten.Image
+	white, yellow   plateFont
+	scroll          int
+	history         []dialogTurn
+	readingHistory  bool
+	replyScroll     int
+	drag            scrollDrag
 }
+
+type dialogTurn struct {
+	answer, reply string
+}
+
+type dialogForm struct {
+	back, cover, action, history, trade plateButton
+	portrait                            image.Point
+	scrollControl
+}
+
+func (g *Game) dialogForm() *dialogForm {
+	p := &g.talk.plate
+	if g.cutaway != nil && g.cutaway.playing != nil {
+		return &p.mono
+	}
+
+	if p.readingHistory {
+		return &p.log
+	}
+
+	return &p.dual
+}
+
+const dialogLineHeight = 16
+
+func (f *dialogForm) rows() int { return max(1, f.content.Dy()/dialogLineHeight-1) }
 
 func (g *Game) dialogPortrait(speaker string) *ebiten.Image {
 	p := &g.talk.plate
@@ -49,13 +78,44 @@ func (g *Game) dialogPortrait(speaker string) *ebiten.Image {
 	return portrait
 }
 
-func (p *dialogPlate) load(dir string) error {
-	images, err := creatorImages(dir, 8, 3, 241, 242, 243, 244, 245, 246, 247, 252, 253, 254, 255, 256, 285, 286, 287, 297, 298, 299)
-	if err != nil {
-		return err
-	}
+func (p *dialogPlate) load(dir string, ui *plateAssets) error {
+	var err error
 
-	p.images = images
+	for name, f := range map[string]*dialogForm{"DualDialog": &p.dual, "DialogLog": &p.log, "Monologue": &p.mono} {
+		form := ui.forms["dialogpl"][name]
+		if err := f.scrollControl.load(ui, form.Child("subwindow", -1)); err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+
+		for _, c := range form.Children {
+			switch c.Kind {
+			case "custom":
+				f.portrait = c.Pos
+			case "button":
+				b, err := ui.button(c)
+				if err != nil {
+					return err
+				}
+
+				switch {
+				case c.ID < 0 && f.back.normal == nil:
+					f.back = b
+				case c.ID < 0:
+					f.cover = b
+				case f == &p.dual && c.ID == 0:
+					f.trade = b
+				case f == &p.dual && c.ID == 1:
+					f.history = b
+				case f == &p.dual && c.ID == 2, f == &p.log && c.ID == 99, f == &p.mono && c.ID == 0:
+					f.action = b
+				}
+			}
+		}
+
+		if f.back.normal == nil || f.action.normal == nil || f != &p.dual && f.cover.normal == nil || f == &p.dual && (f.trade.disabled == nil || f.action.disabled == nil || f.history.normal == nil) {
+			return fmt.Errorf("incomplete %s form", name)
+		}
+	}
 
 	p.portraitBank, err = openImagelist(dir, assetid.PortraitsAndSkills)
 	if err != nil {
@@ -64,7 +124,7 @@ func (p *dialogPlate) load(dir string) error {
 
 	p.portraits = make(map[int]*ebiten.Image)
 
-	p.panel = ebiten.NewImageWithOptions(images[3].Bounds(), nil)
+	p.panel = ebiten.NewImageWithOptions(p.dual.back.normal.Bounds(), nil)
 	if err := p.white.load(dir + "/fonts/dialog_white.fnt"); err != nil {
 		return err
 	}
@@ -147,20 +207,21 @@ func (f *plateFont) wrap(text string, width int) []string {
 }
 
 type dialogRow struct {
-	text  string
-	reply int // one-based, zero for speech
+	text   string
+	reply  int // one-based, zero for speech
+	yellow bool
 }
-
-const dialogRows = 10
 
 func (g *Game) dialogText() (string, []dialogRow) {
 	c := &g.talk
 
 	var rows []dialogRow
 
+	width := g.dialogForm().content.Dx()
+
 	add := func(text string, reply int) {
-		for _, s := range c.plate.white.wrap(text, 440) {
-			rows = append(rows, dialogRow{s, reply})
+		for _, s := range c.plate.white.wrap(text, width) {
+			rows = append(rows, dialogRow{text: s, reply: reply})
 		}
 	}
 
@@ -172,11 +233,22 @@ func (g *Game) dialogText() (string, []dialogRow) {
 	}
 
 	if c.plate.readingHistory {
-		for _, line := range c.plate.history {
-			add(line, 0)
+		answer := func(text string) {
+			for _, s := range c.plate.yellow.wrap(text, width) {
+				rows = append(rows, dialogRow{text: s, yellow: true})
+			}
+		}
+		for _, turn := range c.plate.history {
+			answer(turn.answer)
+
+			rows = append(rows, dialogRow{})
+
+			add(turn.reply, 0)
+
+			rows = append(rows, dialogRow{})
 		}
 
-		add(c.speaker+": "+c.Answer().Text, 0)
+		answer(c.Answer().Text)
 
 		return c.speaker, rows
 	}
@@ -196,29 +268,26 @@ func (g *Game) dialogText() (string, []dialogRow) {
 	return c.speaker, rows
 }
 
-func (p *dialogPlate) replyAt(rows []dialogRow, mouse image.Point) int {
-	if !mouse.In(image.Rect(94, 44, 536, 44+16*dialogRows)) {
+func (f *dialogForm) replyAt(rows []dialogRow, mouse image.Point, scroll int) int {
+	if !mouse.In(f.content) || mouse.Y < f.content.Min.Y+dialogLineHeight {
 		return 0
 	}
 
-	i := p.scroll + (mouse.Y-44)/16
-	if i >= len(rows) {
+	line := (mouse.Y-f.content.Min.Y)/dialogLineHeight - 1
+
+	i := scroll + line
+	if line >= f.rows() || i >= len(rows) {
 		return 0
 	}
 
 	return rows[i].reply
 }
 
-var dialogAction = image.Rect(17, 179, 77, 212)
-var dialogHistory = image.Rect(17, 136, 77, 169)
-var dialogUp = image.Rect(547, 16, 566, 42)
-var dialogDown = image.Rect(547, 188, 566, 214)
-
 func (g *Game) closeDialog() {
 	p := &g.talk.plate
 	if p.readingHistory {
 		p.readingHistory = false
-		p.scroll = 0
+		p.scroll = p.replyScroll
 
 		return
 	}
@@ -232,25 +301,33 @@ func (g *Game) clickDialogButton(mouse image.Point, rows int) bool {
 	p := &g.talk.plate
 
 	monologue := g.cutaway != nil && g.cutaway.playing != nil
+
+	f := g.dialogForm()
 	switch {
-	case mouse.In(dialogUp) && p.scroll > 0:
-		g.clickPlateButton(285)
+	case mouse.In(f.track) && rows > f.rows():
+		bar := f.bar(rows, f.rows(), p.scroll)
+		if !p.drag.start(bar, mouse) {
+			p.scroll = bar.position(mouse.Y - bar.thumb.Dy()/2)
+		}
+	case mouse.In(f.up.area) && p.scroll > 0:
+		g.clickPlateButton(f.up)
 
 		p.scroll--
-	case mouse.In(dialogDown) && p.scroll+dialogRows < rows:
-		g.clickPlateButton(297)
+	case mouse.In(f.down.area) && p.scroll+f.rows() < rows:
+		g.clickPlateButton(f.down)
 
 		p.scroll++
-	case mouse.In(dialogAction) && monologue:
-		g.clickPlateButton(254)
+	case mouse.In(f.action.area) && monologue:
+		g.clickPlateButton(f.action)
 		g.cutaway.playing.remaining = 0
-	case mouse.In(dialogAction) && (p.readingHistory || !g.talk.closeDisabled):
-		g.clickPlateButton(241)
+	case mouse.In(f.action.area) && (p.readingHistory || !g.talk.closeDisabled):
+		g.clickPlateButton(f.action)
 		g.closeDialog()
-	case mouse.In(dialogHistory) && !monologue:
-		g.clickPlateButton(245)
+	case mouse.In(f.history.area):
+		g.clickPlateButton(f.history)
 
-		p.readingHistory = !p.readingHistory
+		p.readingHistory = true
+		p.replyScroll = p.scroll
 		p.scroll = 0
 	default:
 		return false
@@ -261,9 +338,21 @@ func (g *Game) clickDialogButton(mouse image.Point, rows int) bool {
 
 func (g *Game) updateDialog() {
 	p := &g.talk.plate
+	f := g.dialogForm()
 	_, rows := g.dialogText()
 
 	mouse := plateCursor(platePlacement(g.winW, g.winH, p.panel, true))
+	if p.drag.active {
+		if !ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft) || !ebiten.IsFocused() {
+			p.drag.active = false
+			return
+		}
+
+		bar := f.bar(len(rows), f.rows(), p.scroll)
+		p.scroll = bar.position(mouse.Y - p.drag.offset)
+
+		return
+	}
 
 	click := inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft)
 	if click && g.clickDialogButton(mouse, len(rows)) {
@@ -278,7 +367,7 @@ func (g *Game) updateDialog() {
 		p.scroll++
 	}
 
-	p.scroll = max(0, min(p.scroll, len(rows)-dialogRows))
+	p.scroll = max(0, min(p.scroll, len(rows)-f.rows()))
 
 	if g.cutaway != nil && g.cutaway.playing != nil {
 		if inpututil.IsKeyJustPressed(ebiten.KeySpace) || inpututil.IsKeyJustPressed(ebiten.KeyEnter) {
@@ -298,7 +387,7 @@ func (g *Game) updateDialog() {
 	}
 
 	for i := range max(1, g.talk.ReplyCount()) {
-		if (i < 9 && inpututil.IsKeyJustPressed(ebiten.Key1+ebiten.Key(i))) || (click && p.replyAt(rows, mouse) == i+1) {
+		if (i < 9 && inpututil.IsKeyJustPressed(ebiten.Key1+ebiten.Key(i))) || (click && f.replyAt(rows, mouse, p.scroll) == i+1) {
 			p.scroll = 0
 
 			if g.talk.ReplyCount() == 0 {
@@ -314,58 +403,46 @@ func (g *Game) updateDialog() {
 
 func (g *Game) chooseReply(i int) {
 	c := &g.talk
-
-	name := g.cfg.HeroName
-	if name == "" {
-		name = ">"
-	} else {
-		name += ":"
-	}
-
-	c.plate.history = append(c.plate.history, c.speaker+": "+c.Answer().Text, name+" "+c.Reply(i).Text, "")
+	c.plate.history = append(c.plate.history, dialogTurn{answer: c.Answer().Text, reply: c.Reply(i).Text})
 	c.Choose(i)
 }
 
 func (g *Game) drawDialog(screen *ebiten.Image) {
 	p := &g.talk.plate
-
+	f := g.dialogForm()
 	speaker, rows := g.dialogText()
-
 	m := platePlacement(g.winW, g.winH, p.panel, true)
 	mouse := plateCursor(m)
 	dst := p.panel
 	dst.Clear()
-	blit(dst, p.images[3], 0, 0)
+	f.back.draw(dst, mouse, false)
 
-	button := func(id int, box image.Rectangle) {
-		if mouse.In(box) {
-			if ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft) {
-				id++
-			} else {
-				id += 2
-			}
+	var tip string
+
+	button := func(b plateButton) {
+		b.draw(dst, mouse, false)
+
+		if mouse.In(b.area) {
+			tip = g.hud.labels[b.tip]
 		}
+	}
+	heading := speaker
 
-		blit(dst, p.images[id], box.Min.X, box.Min.Y)
+	if f == &p.dual {
+		blit(dst, f.trade.disabled, f.trade.pos.X, f.trade.pos.Y)
+		button(f.history)
+	} else {
+		f.cover.draw(dst, mouse, false)
+
+		if f == &p.log {
+			heading = g.hud.labels[655] + " " + speaker
+		}
 	}
 
-	if g.cutaway != nil && g.cutaway.playing != nil {
-		blit(dst, p.images[253], 7, 80)
-		button(254, dialogAction)
+	if f == &p.dual && g.talk.closeDisabled {
+		blit(dst, f.action.disabled, f.action.pos.X, f.action.pos.Y)
 	} else {
-		blit(dst, p.images[252], 17, 93)
-
-		if p.readingHistory {
-			blit(dst, p.images[246], dialogHistory.Min.X, dialogHistory.Min.Y)
-		} else {
-			button(245, dialogHistory)
-		}
-
-		if g.talk.closeDisabled && !p.readingHistory {
-			blit(dst, p.images[244], dialogAction.Min.X, dialogAction.Min.Y)
-		} else {
-			button(241, dialogAction)
-		}
+		button(f.action)
 	}
 
 	if portrait := g.dialogPortrait(speaker); portrait != nil {
@@ -373,29 +450,25 @@ func (g *Game) drawDialog(screen *ebiten.Image) {
 		size := portrait.Bounds().Size()
 		op := &ebiten.DrawImageOptions{}
 		op.GeoM.Scale(-1, 1)
-		op.GeoM.Translate(float64(17+(59-size.X)/2+size.X), float64(17+(59-size.Y)/2))
+		op.GeoM.Translate(float64(f.portrait.X+(59-size.X)/2+size.X), float64(f.portrait.Y+(59-size.Y)/2))
 		dst.DrawImage(portrait, op)
 	}
 
-	p.yellow.left(dst, 95, 24, speaker)
+	x, y := f.content.Min.X, f.content.Min.Y
+	p.yellow.left(dst, x, y, heading)
+	bar := f.bar(len(rows), f.rows(), p.scroll)
+	bar.draw(dst, mouse, p.drag.active)
 
-	if p.scroll > 0 {
-		button(285, dialogUp)
-	}
-
-	if len(rows) > p.scroll+dialogRows {
-		button(297, dialogDown)
-	}
-
-	hover := p.replyAt(rows, mouse)
-	for i, row := range rows[p.scroll:min(len(rows), p.scroll+dialogRows)] {
+	hover := f.replyAt(rows, mouse, p.scroll)
+	for i, row := range rows[p.scroll:min(len(rows), p.scroll+f.rows())] {
 		font := &p.white
-		if row.reply != 0 && row.reply == hover {
+		if row.yellow || row.reply != 0 && row.reply == hover {
 			font = &p.yellow
 		}
 
-		font.left(dst, 95, 46+16*i, row.text)
+		font.left(dst, x, y+(i+1)*dialogLineHeight, row.text)
 	}
 
 	screen.DrawImage(dst, &ebiten.DrawImageOptions{GeoM: m})
+	g.drawUITip(screen, tip)
 }

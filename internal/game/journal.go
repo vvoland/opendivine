@@ -4,7 +4,6 @@ package game
 
 import (
 	"fmt"
-	"image"
 	"log"
 	"os"
 	"path/filepath"
@@ -28,12 +27,12 @@ type journal struct {
 	hideCompleted        bool
 	open, unread         bool
 	panel, paper         *ebiten.Image
-	buttons              map[int]*ebiten.Image
+	close, filter, jump  plateButton
 	heading, ink, notice plateFont
 	scroll               int
 }
 
-func (g *Game) loadJournal(dir string) error {
+func (g *Game) loadJournal(dir string, ui *plateAssets) error {
 	f, err := os.Open(filepath.Join(dir, "dat", "global.cmp"))
 	if err != nil {
 		return err
@@ -61,21 +60,23 @@ func (g *Game) loadJournal(dir string) error {
 		return err
 	}
 
-	return g.journal.loadArt(dir)
+	return g.journal.loadArt(dir, ui)
 }
 
-func (j *journal) loadArt(dir string) error {
-	// DiaryMainPlate640 in diary.bmg uses the parchment in list 12.
-	pages, err := creatorImages(dir, 12, 2)
+func (j *journal) loadArt(dir string, ui *plateAssets) error {
+	form := ui.forms["diary"]["DiaryMainPlate640"]
+
+	back, err := ui.button(form.Child("button", -1))
 	if err != nil {
 		return err
 	}
 
-	j.paper = pages[2]
-
-	j.buttons, err = creatorImages(dir, 8, 352, 353, 354, 635, 636, 637, 643, 644, 645)
-	if err != nil {
-		return err
+	j.paper = back.normal
+	for callback, b := range map[int]*plateButton{6: &j.close, 8: &j.filter, 9: &j.jump} {
+		*b, err = ui.button(form.Child("button", callback))
+		if err != nil {
+			return err
+		}
 	}
 
 	for font, name := range map[*plateFont]string{&j.heading: "diary_head_640", &j.ink: "fontblack2", &j.notice: "fontgo2"} {
@@ -188,10 +189,6 @@ func (j *journal) record(id, status uint32) {
 	j.unread = true
 }
 
-var journalClose = image.Rect(559, 431, 620, 461)
-var journalFilter = image.Rect(320, 422, 367, 469)
-var journalJump = image.Rect(375, 422, 422, 469)
-
 // Keep page and latest in the unfiltered list so filtering never changes
 // quest order or the identity of the last updated quest.
 func (j *journal) selectPage(step int) {
@@ -249,17 +246,17 @@ func (g *Game) updateJournal() bool {
 	switch {
 	case inpututil.IsKeyJustPressed(ebiten.KeyEscape):
 		j.open = false
-	case click && mouse.In(journalClose):
-		g.clickPlateButton(352)
+	case click && mouse.In(j.close.area):
+		g.clickPlateButton(j.close)
 
 		j.open = false
-	case click && mouse.In(journalFilter):
-		g.clickPlateButton(635)
+	case click && mouse.In(j.filter.area):
+		g.clickPlateButton(j.filter)
 
 		j.hideCompleted = !j.hideCompleted
 		j.selectPage(0)
-	case click && mouse.In(journalJump):
-		g.clickPlateButton(643)
+	case click && mouse.In(j.jump.area):
+		g.clickPlateButton(j.jump)
 		j.jumpLatest()
 	case inpututil.IsKeyJustPressed(ebiten.KeyLeft):
 		j.selectPage(-1)
@@ -294,18 +291,9 @@ func (j *journal) draw(screen *ebiten.Image, w, h int) {
 	blit(dst, j.paper, 0, 0)
 
 	mouse := plateCursor(m)
-	button := func(id int, box image.Rectangle, pressed bool) {
-		if pressed || (mouse.In(box) && ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft)) {
-			id += 2
-		} else if mouse.In(box) {
-			id++
-		}
-
-		blit(dst, j.buttons[id], box.Min.X, box.Min.Y)
-	}
-	button(352, journalClose, false)
-	button(635, journalFilter, j.hideCompleted)
-	button(643, journalJump, false)
+	j.close.draw(dst, mouse, false)
+	j.filter.draw(dst, mouse, j.hideCompleted)
+	j.jump.draw(dst, mouse, false)
 	j.heading.center(dst, 310, 40, "JOURNAL")
 
 	page, total := 0, 0

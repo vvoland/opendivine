@@ -5,17 +5,14 @@ package game
 import (
 	"encoding/binary"
 	"errors"
-	"fmt"
 	"image"
 	"os"
-	"regexp"
-	"strconv"
 
 	"github.com/hajimehoshi/ebiten/v2"
 
+	"grono.dev/opendivine/pkg/assets/bmg"
 	"grono.dev/opendivine/pkg/assets/cpacked"
 	"grono.dev/opendivine/pkg/assets/gametext"
-	"grono.dev/opendivine/pkg/assets/soundcmp"
 )
 
 func (f *plateFont) center(dst *ebiten.Image, x, y int, text string) {
@@ -26,48 +23,60 @@ type sheetArt struct {
 	yellow                            plateFont
 	gold, normal, red                 plateFont
 	small, title, gray, health, magic plateFont
-	images                            map[int]*ebiten.Image
+	close                             [4]plateButton
+	bagScroll, containerScroll        scrollControl
 	stats                             [30]image.Point
 	labels                            map[uint32]string
 	objectNames, equipmentNames       map[uint32]string
 	background                        [4]*ebiten.Image
-	tabs                              [5]int
+	tabs                              []plateButton
 	icons                             map[int]*ebiten.Image
 	equipmentList                     *cpacked.Reader
 }
 
-func (a *sheetArt) load(dir string) error {
-	flat, err := os.Open(dir + "/dat/flat.cmp")
-	if err != nil {
+func (a *sheetArt) load(dir string, ui *plateAssets) error {
+	forms := ui.forms["inventpl"]
+
+	bag, container := forms["NPC Inventory Plate"], forms["Object Inventory Plate"]
+	for i, form := range []*bmg.Control{ui.forms["statuspl"]["StatusPlate Close Button"], ui.forms["shieldpl"][""], bag, container} {
+		closeButton, err := ui.button(form.Child("button", 99))
+		if err != nil {
+			return err
+		}
+
+		a.close[i] = closeButton
+	}
+
+	if err := a.bagScroll.load(ui, forms["NPC Inventory Items"]); err != nil {
 		return err
 	}
-	defer flat.Close()
 
-	archive, err := soundcmp.Open(flat)
-	if err != nil {
+	if err := a.containerScroll.load(ui, forms["Object Inventory Items"]); err != nil {
 		return err
 	}
 
-	layout, err := archive.Read("bmg/inventpl.bmg")
-	if err != nil {
-		return err
+	tab := bag.Child("tab", -1)
+
+	list := tab.Child("list", -1)
+	if list == nil || list.XSpacing <= 0 || list.YSpacing <= 0 {
+		return errors.New("missing inventory tabs")
 	}
 
-	buttons := regexp.MustCompile(`normal\s+image list 8 index (\d+)`).FindAllSubmatch(layout, 6)
-	if len(buttons) != 6 {
-		return errors.New("missing inventory controls")
+	pos := tab.Pos.Add(list.Pos)
+	for _, c := range list.Children {
+		b, err := ui.button(c)
+		if err != nil {
+			return err
+		}
+
+		b.pos = pos
+		b.area = image.Rect(0, 0, list.XSpacing, list.YSpacing).Add(pos)
+		a.tabs = append(a.tabs, b)
+		pos.X += list.XSpacing + list.InterX
 	}
 
-	inventory, _ := strconv.Atoi(string(buttons[0][1]))
-
-	form := regexp.MustCompile(`(?s)name "Object Inventory Plate".*?normal\s+image list 8 index (\d+)`).FindSubmatch(layout)
-	if form == nil {
-		return errors.New("missing object inventory plate")
-	}
-
-	container, _ := strconv.Atoi(string(form[1]))
-	for i := range a.tabs {
-		a.tabs[i], _ = strconv.Atoi(string(buttons[i+1][1]))
+	if len(a.tabs) != 5 {
+		return errors.New("missing inventory categories")
 	}
 
 	text, err := os.ReadFile(localizationDir(dir) + "/text.cmp")
@@ -108,28 +117,22 @@ func (a *sheetArt) load(dir string) error {
 		}
 	}
 
-	r, err := openImagelist(dir, 8)
-	if err != nil {
-		return err
-	}
-
-	a.images = make(map[int]*ebiten.Image)
-
-	ids := []int{2, 186, 291, inventory, container}
-	for _, id := range append(a.tabs[:], 197, 209, 213) {
-		ids = append(ids, id, id+1, id+2)
-	}
-
-	for _, id := range ids {
-		cell, err := r.DecodeCell(id)
+	for id, form := range map[plate]*bmg.Control{bagPlate: bag, containerPlate: container} {
+		back, err := ui.button(form.Child("button", -1))
 		if err != nil {
-			return fmt.Errorf("decode image list 8 cell %d: %w", id, err)
+			return err
 		}
 
-		a.images[id] = ebitenImageFromObject(cell)
+		a.background[id] = back.normal
+	}
+	// The status and equipment backgrounds are not form buttons.
+	for id, index := range map[plate]int{statusPlate: 186, gearPlate: 2} {
+		a.background[id], err = ui.image(bmg.Cell{List: 8, Index: index})
+		if err != nil {
+			return err
+		}
 	}
 
-	a.background = [4]*ebiten.Image{statusPlate: a.images[186], gearPlate: a.images[2], bagPlate: a.images[inventory], containerPlate: a.images[container]}
 	a.icons = make(map[int]*ebiten.Image)
 
 	a.equipmentList, err = openImagelist(dir, 5)

@@ -30,6 +30,7 @@ type inventory struct {
 	selected   int
 	keyboard   bool
 	drag       *itemDrag
+	scrollDrag scrollDrag
 	positions  map[int]image.Point // item index -> center on its inventory page
 	stacks     []itemStack
 	panel      *ebiten.Image

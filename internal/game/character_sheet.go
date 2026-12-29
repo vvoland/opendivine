@@ -39,15 +39,6 @@ const (
 	containerPlate
 )
 
-var closeButtons = [...]image.Point{
-	statusPlate: {81, 322}, gearPlate: {149, 323}, bagPlate: {135, 265}, containerPlate: {135, 225},
-}
-
-var bagArrows = [...]struct {
-	cell int
-	pos  image.Point
-}{{209, image.Pt(297, 55)}, {213, image.Pt(297, 229)}}
-
 // Default offsets measured at 1024×768. Keep the two lower windows
 // anchored to the bottom center and equipment near the top left.
 func (g *Game) platePosition(id plate) (x, y, scale float64) {
@@ -95,11 +86,6 @@ func (g *Game) itemTab(class int) int {
 	return category
 }
 
-func tabBox(i int) image.Rectangle {
-	x := 13 + i*62
-	return image.Rect(x, 13, x+58, 49)
-}
-
 func (g *Game) showTab(tab int) {
 	b := &g.bag
 	b.tab, b.selected = tab, 0
@@ -142,8 +128,30 @@ func (g *Game) openOrClosePlate(id plate) {
 	g.togglePlate(id)
 }
 
+func (b *inventory) scrollBar() scrollBar {
+	pages := max(1, (len(b.visible)+pageSize-1)/pageSize)
+	return b.art.bagScroll.bar(pages, 1, b.selected/pageSize)
+}
+
 func (g *Game) updateInventory() bool {
 	b := &g.bag
+	if b.scrollDrag.active {
+		if !ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft) || !ebiten.IsFocused() || !slices.Contains(b.plates, bagPlate) {
+			b.scrollDrag.active = false
+			return true
+		}
+
+		x, y, scale := g.platePosition(bagPlate)
+
+		var placement ebiten.GeoM
+		placement.Scale(scale, scale)
+		placement.Translate(x, y)
+		cursor := plateCursor(placement)
+		b.selected = pageSize * b.scrollBar().position(cursor.Y-b.scrollDrag.offset)
+
+		return true
+	}
+
 	for _, key := range plateKeys {
 		if g.controls.pressed(key.action) {
 			g.openOrClosePlate(key.plate)
@@ -203,8 +211,8 @@ func (g *Game) updateInventory() bool {
 func (g *Game) clickSheet(id plate, cursor image.Point) {
 	b := &g.bag
 
-	if cursor.In(b.art.images[197].Bounds().Add(closeButtons[id])) {
-		g.clickPlateButton(197)
+	if closeButton := b.art.close[id]; cursor.In(closeButton.area) {
+		g.clickPlateButton(closeButton)
 
 		if id == containerPlate {
 			g.closeContainer()
@@ -231,25 +239,29 @@ func (g *Game) clickSheet(id plate, cursor image.Point) {
 		return
 	}
 
-	for i, cell := range b.art.tabs {
-		if cursor.In(tabBox(i)) {
-			g.clickPlateButton(cell)
+	for i, tab := range b.art.tabs {
+		if cursor.In(tab.area) {
+			g.clickPlateButton(tab)
 			g.showTab(i + 1)
 
 			return
 		}
 	}
 
-	if cursor.In(image.Rect(296, 55, 318, 255)) {
-		for _, arrow := range bagArrows {
-			if cursor.In(b.art.images[arrow.cell].Bounds().Add(arrow.pos)) {
-				g.clickPlateButton(arrow.cell)
-			}
-		}
+	bar := b.scrollBar()
+	switch {
+	case cursor.In(bar.up.area):
+		g.clickPlateButton(bar.up)
 
-		if cursor.Y < 155 {
+		b.selected -= pageSize
+	case cursor.In(bar.down.area):
+		g.clickPlateButton(bar.down)
+
+		b.selected += pageSize
+	case cursor.In(bar.track) && !b.scrollDrag.start(bar, cursor):
+		if cursor.Y < bar.thumb.Min.Y {
 			b.selected -= pageSize
-		} else {
+		} else if cursor.Y >= bar.thumb.Max.Y {
 			b.selected += pageSize
 		}
 	}
@@ -298,7 +310,7 @@ func (g *Game) drawInventory(screen *ebiten.Image) {
 			}
 		}
 
-		g.sheetButton(197, closeButtons[id], cursor, false)
+		a.close[id].draw(p, cursor, false)
 
 		x, y, k := g.platePosition(id)
 		op := &ebiten.DrawImageOptions{}
@@ -330,36 +342,16 @@ func (g *Game) drawInventory(screen *ebiten.Image) {
 	}
 }
 
-func (g *Game) sheetButton(id int, pos, cursor image.Point, selected bool) {
-	a := g.bag.art
-	if cursor.In(a.images[id].Bounds().Add(pos)) {
-		if ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft) {
-			id++
-		} else {
-			id += 2
-		}
-	} else if selected {
-		id++
-	}
-
-	blit(g.bag.panel, a.images[id], pos.X, pos.Y)
-}
-
 func (g *Game) drawBag(cursor image.Point) itemStack {
 	b := &g.bag
 	a, p := b.art, b.panel
 
-	for i, id := range a.tabs {
-		g.sheetButton(id, tabBox(i).Min, cursor, b.tab == i+1)
-	}
-
-	for _, arrow := range bagArrows {
-		g.sheetButton(arrow.cell, arrow.pos, cursor, false)
+	for i, tab := range a.tabs {
+		tab.draw(p, cursor, b.tab == i+1)
 	}
 
 	page := b.selected / pageSize
-	pages := max(1, (len(b.visible)+pageSize-1)/pageSize)
-	blit(p, a.images[291], 297, 82+page*132/max(1, pages-1))
+	b.scrollBar().draw(p, cursor, b.scrollDrag.active)
 
 	var inspect itemStack
 
