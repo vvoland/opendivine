@@ -43,6 +43,11 @@ var closeButtons = [...]image.Point{
 	statusPlate: {81, 322}, gearPlate: {149, 323}, bagPlate: {135, 265}, containerPlate: {135, 225},
 }
 
+var bagArrows = [...]struct {
+	cell int
+	pos  image.Point
+}{{209, image.Pt(297, 55)}, {213, image.Pt(297, 229)}}
+
 // Default offsets measured at 1024×768. Keep the two lower windows
 // anchored to the bottom center and equipment near the top left.
 func (g *Game) platePosition(id plate) (x, y, scale float64) {
@@ -199,6 +204,8 @@ func (g *Game) clickSheet(id plate, cursor image.Point) {
 	b := &g.bag
 
 	if cursor.In(b.art.images[197].Bounds().Add(closeButtons[id])) {
+		g.clickPlateButton(197)
+
 		if id == containerPlate {
 			g.closeContainer()
 		} else {
@@ -224,8 +231,9 @@ func (g *Game) clickSheet(id plate, cursor image.Point) {
 		return
 	}
 
-	for i := range b.art.tabs {
+	for i, cell := range b.art.tabs {
 		if cursor.In(tabBox(i)) {
+			g.clickPlateButton(cell)
 			g.showTab(i + 1)
 
 			return
@@ -233,6 +241,12 @@ func (g *Game) clickSheet(id plate, cursor image.Point) {
 	}
 
 	if cursor.In(image.Rect(296, 55, 318, 255)) {
+		for _, arrow := range bagArrows {
+			if cursor.In(b.art.images[arrow.cell].Bounds().Add(arrow.pos)) {
+				g.clickPlateButton(arrow.cell)
+			}
+		}
+
 		if cursor.Y < 155 {
 			b.selected -= pageSize
 		} else {
@@ -339,8 +353,9 @@ func (g *Game) drawBag(cursor image.Point) itemStack {
 		g.sheetButton(id, tabBox(i).Min, cursor, b.tab == i+1)
 	}
 
-	g.sheetButton(209, image.Pt(297, 55), cursor, false)
-	g.sheetButton(213, image.Pt(297, 229), cursor, false)
+	for _, arrow := range bagArrows {
+		g.sheetButton(arrow.cell, arrow.pos, cursor, false)
+	}
 
 	page := b.selected / pageSize
 	pages := max(1, (len(b.visible)+pageSize-1)/pageSize)

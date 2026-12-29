@@ -32,6 +32,7 @@ type hudButton struct {
 type hud struct {
 	back, panel *ebiten.Image
 	buttons     [12]hudButton
+	plateClicks map[int]nsound.Key
 	combat      hudButton
 	bars        [4]*ebiten.Image
 	barLabels   [4]string
@@ -46,6 +47,59 @@ type hud struct {
 var hudControls = [...]string{
 	0: "Inventory", 1: "Chest", 2: "Statistics",
 	8: "Pause", 10: "Diary", 11: "Fight",
+}
+
+var clickSound = regexp.MustCompile(`clicksound\s*\(2,\s*(\d+),\s*0,\s*(\d+)\)`)
+
+func buttonSound(block string) nsound.Key {
+	m := clickSound.FindStringSubmatch(block)
+	if m == nil {
+		return nsound.Key{}
+	}
+
+	object, _ := strconv.Atoi(m[1])
+	event, _ := strconv.Atoi(m[2])
+
+	return nsound.Key{Domain: nsound.UI, Object: object, Event: nsound.Event(event)}
+}
+
+// These plates share image list 8 and reuse the same normal button cells
+// across forms. Only read the sound declared inside each button's block.
+func loadPlateClicks(archive *soundcmp.Archive) (map[int]nsound.Key, error) {
+	clicks := make(map[int]nsound.Key)
+	button := regexp.MustCompile(`(?s)begin button\b(.*?)end button`)
+	normal := regexp.MustCompile(`normal image list 8 index (\d+)`)
+
+	for _, name := range []string{"dialogpl", "inventpl", "statuspl", "diary"} {
+		data, err := archive.Read("bmg/" + name + ".bmg")
+		if err != nil {
+			return nil, err
+		}
+
+		for _, block := range button.FindAllString(string(data), -1) {
+			m := normal.FindStringSubmatch(block)
+
+			key := buttonSound(block)
+			if m == nil || key.Domain != nsound.UI {
+				continue
+			}
+
+			id, _ := strconv.Atoi(m[1])
+			clicks[id] = key
+		}
+	}
+
+	return clicks, nil
+}
+
+func (g *Game) clickPlateButton(id int) {
+	if g.hud == nil || g.playSound == nil {
+		return
+	}
+
+	if key, ok := g.hud.plateClicks[id]; ok {
+		g.playSound(key)
+	}
 }
 
 func loadHUD(dir string) (*hud, error) {
@@ -76,6 +130,12 @@ func loadHUD(dir string) (*hud, error) {
 	}
 
 	h := new(hud)
+
+	h.plateClicks, err = loadPlateClicks(archive)
+	if err != nil {
+		return nil, err
+	}
+
 	if err = h.font.load(dir + "/fonts/fontn3.fnt"); err != nil {
 		return nil, err
 	}
@@ -120,7 +180,6 @@ func loadHUD(dir string) (*hud, error) {
 
 	states := regexp.MustCompile(`(normal|pressed|highlight)\s+list (\d+)\s+index (\d+)`)
 	tip := regexp.MustCompile(`tooltip\s+(\d+)`)
-	click := regexp.MustCompile(`clicksound\s*\(2,\s*(\d+),\s*0,\s*(\d+)\)`)
 	area := regexp.MustCompile(`area\s*\((\d+),\s*(\d+)\)\s*-\s*\((\d+),\s*(\d+)\)`)
 
 	for id, name := range hudControls {
@@ -139,9 +198,7 @@ func loadHUD(dir string) (*hud, error) {
 
 		b := &h.buttons[id]
 		b.pos, b.tip = p, labels[uint32(num(t[1]))]
-		if m := click.FindStringSubmatch(block); m != nil {
-			b.click = nsound.Key{Domain: nsound.UI, Object: num(m[1]), Event: nsound.Event(num(m[2]))}
-		}
+		b.click = buttonSound(block)
 
 		// The form locates the visible clip, not the top of the icon.
 		clip := image.Rect(num(a[1]), num(a[2]), num(a[3]), num(a[4]))

@@ -442,6 +442,18 @@ func TestPlayScaledControls(t *testing.T) {
 		_, _, _, pt = g.hudPosition(mx, my)
 		assert.Assert(t, pt.In(button))
 	}
+
+	var sounds []nsound.Key
+	g.playSound = func(k nsound.Key) { sounds = append(sounds, k) }
+	g.clickSheet(bagPlate, image.Pt(103, 30))
+	g.clickSheet(bagPlate, image.Pt(305, 155)) // track, not an arrow
+	g.clickSheet(bagPlate, image.Pt(305, 65))
+	g.clickSheet(bagPlate, closeButtons[bagPlate])
+	assert.DeepEqual(t, sounds, []nsound.Key{
+		{Domain: nsound.UI, Object: 6, Event: 2},
+		{Domain: nsound.UI, Event: 3},
+		{Domain: nsound.UI, Event: 2},
+	})
 }
 
 func TestPlayPanelsKeepWalking(t *testing.T) {
@@ -570,6 +582,21 @@ func TestPlayBasementExit(t *testing.T) {
 	assert.Equal(t, g.talk.Answer().Index, uint32(7194))
 	assert.Assert(t, len(g.talk.Answer().Text) > 0)
 
+	var clicks []nsound.Key
+	g.playSound = func(k nsound.Key) {
+		if k.Domain == nsound.UI {
+			clicks = append(clicks, k)
+		}
+	}
+	assert.Assert(t, g.clickDialogButton(dialogHistory.Min, 1))
+	assert.Assert(t, g.talk.plate.readingHistory)
+	assert.Assert(t, g.clickDialogButton(dialogAction.Min, 1))
+	assert.Assert(t, !g.talk.plate.readingHistory && g.talk.Active())
+	assert.DeepEqual(t, clicks, []nsound.Key{
+		{Domain: nsound.UI, Object: 4, Event: 17},
+		{Domain: nsound.UI, Event: 2},
+	})
+
 	// The short route through the greeting: leave, thank him, goodbye.
 	g.talk.Choose(2)
 	assert.Equal(t, g.talk.Answer().Index, uint32(7228))
@@ -633,9 +660,15 @@ func TestPlayBasementExit(t *testing.T) {
 	assert.Equal(t, voice, "mv_328")
 	voice = ""
 	p.step(0, 0)
+	clicks = nil
+	assert.Assert(t, !g.clickDialogButton(dialogHistory.Min, 1))
+	assert.Assert(t, !g.clickDialogButton(dialogDown.Min, 1))
+	assert.Equal(t, len(clicks), 0)
 	for _, want := range []string{"mv_329", "mv_330", "mv_331"} {
 		assert.Equal(t, voice, want)
-		scene.playing.remaining = 0
+		assert.Assert(t, g.clickDialogButton(dialogAction.Min, 1))
+		assert.DeepEqual(t, clicks, []nsound.Key{{Domain: nsound.UI, Object: 4, Event: 1}})
+		clicks = nil
 
 		p.step(0, 0)
 	}

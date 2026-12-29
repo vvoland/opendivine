@@ -220,7 +220,8 @@ func (j *journal) jumpLatest() {
 	j.scroll = 0
 }
 
-func (j *journal) update(w, h int) bool {
+func (g *Game) updateJournal() bool {
+	j := &g.journal
 	if j.panel == nil {
 		return false
 	}
@@ -236,17 +237,24 @@ func (j *journal) update(w, h int) bool {
 		return false
 	}
 
-	mouse := plateCursor(platePlacement(w, h, j.panel, false))
+	mouse := plateCursor(platePlacement(g.winW, g.winH, j.panel, false))
 	click := inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft)
 
 	_, wheel := ebiten.Wheel()
 	switch {
-	case inpututil.IsKeyJustPressed(ebiten.KeyEscape), click && mouse.In(journalClose):
+	case inpututil.IsKeyJustPressed(ebiten.KeyEscape):
+		j.open = false
+	case click && mouse.In(journalClose):
+		g.clickPlateButton(352)
+
 		j.open = false
 	case click && mouse.In(journalFilter):
+		g.clickPlateButton(635)
+
 		j.hideCompleted = !j.hideCompleted
 		j.selectPage(0)
 	case click && mouse.In(journalJump):
+		g.clickPlateButton(643)
 		j.jumpLatest()
 	case inpututil.IsKeyJustPressed(ebiten.KeyLeft):
 		j.selectPage(-1)

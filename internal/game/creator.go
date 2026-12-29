@@ -17,6 +17,7 @@ import (
 	"grono.dev/opendivine/pkg/assets/apacked"
 	"grono.dev/opendivine/pkg/assets/assetid"
 	"grono.dev/opendivine/pkg/assets/gametext"
+	"grono.dev/opendivine/pkg/assets/nsound"
 )
 
 const heroNameLimit = 16
@@ -294,12 +295,43 @@ func (c *creator) hoveredSlot(cursor image.Point) int {
 	return hover
 }
 
+func (c *creator) clickButton(id int) {
+	if c.menu.music == nil {
+		return
+	}
+
+	// The selector's arrows share a class, unlike the in-game scrollbars
+	// (div.exe button playback at 0x451f50).
+	key := nsound.Key{Domain: nsound.UI}
+
+	switch id {
+	case assetid.ConfirmButton:
+		key.Event = 14
+	case assetid.CancelButton:
+		key.Event = 15
+	case assetid.PrevPortraitButton, assetid.NextPortraitButton, assetid.EasierButton, assetid.HarderButton:
+		key.Object, key.Event = 2, 7
+	default:
+		return
+	}
+
+	c.menu.music.PlayEffect(key)
+}
+
 func (c *creator) Update() (Screen, error) {
 	c.ticks++
 	cursor := image.Pt(ebiten.CursorPosition())
 	click := inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft)
 
-	pressed := func(id int) bool { return click && cursor.In(c.buttons[id].Bounds().Add(creatorButtons[id])) }
+	pressed := func(id int) bool {
+		if !click || !cursor.In(c.buttons[id].Bounds().Add(creatorButtons[id])) || c.disabled(id) {
+			return false
+		}
+
+		c.clickButton(id)
+
+		return true
+	}
 	if pressed(assetid.CancelButton) || inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
 		c.sounds.stop()
 		return c.menu, nil
@@ -425,6 +457,12 @@ func (c *creator) Draw(dst *ebiten.Image) {
 	}
 }
 
+func (c *creator) disabled(id int) bool {
+	return id == assetid.ConfirmButton && (c.slot < 0 || strings.TrimSpace(c.name) == "") ||
+		id == assetid.EasierButton && c.difficulty == difficultyEasy ||
+		id == assetid.HarderButton && c.difficulty == difficultyHard
+}
+
 func (c *creator) drawControls(dst *ebiten.Image) {
 	cursor := image.Pt(ebiten.CursorPosition())
 
@@ -434,9 +472,7 @@ func (c *creator) drawControls(dst *ebiten.Image) {
 		}
 
 		switch {
-		case id == assetid.ConfirmButton && (c.slot < 0 || strings.TrimSpace(c.name) == ""),
-			id == assetid.EasierButton && c.difficulty == difficultyEasy,
-			id == assetid.HarderButton && c.difficulty == difficultyHard:
+		case c.disabled(id):
 			id += assetid.ButtonDisabled
 		case cursor.In(c.buttons[id].Bounds().Add(p)):
 			// Only Start stores the hover sprite before the pressed sprite.

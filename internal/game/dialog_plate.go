@@ -214,6 +214,49 @@ var dialogHistory = image.Rect(17, 136, 77, 169)
 var dialogUp = image.Rect(547, 16, 566, 42)
 var dialogDown = image.Rect(547, 188, 566, 214)
 
+func (g *Game) closeDialog() {
+	p := &g.talk.plate
+	if p.readingHistory {
+		p.readingHistory = false
+		p.scroll = 0
+
+		return
+	}
+
+	g.talk.Close()
+}
+
+func (g *Game) clickDialogButton(mouse image.Point, rows int) bool {
+	p := &g.talk.plate
+
+	monologue := g.cutaway != nil && g.cutaway.playing != nil
+	switch {
+	case mouse.In(dialogUp) && p.scroll > 0:
+		g.clickPlateButton(285)
+
+		p.scroll--
+	case mouse.In(dialogDown) && p.scroll+dialogRows < rows:
+		g.clickPlateButton(297)
+
+		p.scroll++
+	case mouse.In(dialogAction) && monologue:
+		g.clickPlateButton(254)
+		g.cutaway.playing.remaining = 0
+	case mouse.In(dialogAction):
+		g.clickPlateButton(241)
+		g.closeDialog()
+	case mouse.In(dialogHistory) && !monologue:
+		g.clickPlateButton(245)
+
+		p.readingHistory = !p.readingHistory
+		p.scroll = 0
+	default:
+		return false
+	}
+
+	return true
+}
+
 func (g *Game) updateDialog() {
 	p := &g.talk.plate
 	_, rows := g.dialogText()
@@ -221,40 +264,34 @@ func (g *Game) updateDialog() {
 	mouse := plateCursor(platePlacement(g.winW, g.winH, p.panel, true))
 
 	click := inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft)
+	if click && g.clickDialogButton(mouse, len(rows)) {
+		return
+	}
 
 	_, wheel := ebiten.Wheel()
 	switch {
-	case wheel > 0 || inpututil.IsKeyJustPressed(ebiten.KeyUp) || click && mouse.In(dialogUp):
+	case wheel > 0 || inpututil.IsKeyJustPressed(ebiten.KeyUp):
 		p.scroll--
-	case wheel < 0 || inpututil.IsKeyJustPressed(ebiten.KeyDown) || click && mouse.In(dialogDown):
+	case wheel < 0 || inpututil.IsKeyJustPressed(ebiten.KeyDown):
 		p.scroll++
 	}
 
 	p.scroll = max(0, min(p.scroll, len(rows)-dialogRows))
 
-	action := click && mouse.In(dialogAction)
 	if g.cutaway != nil && g.cutaway.playing != nil {
-		if action || inpututil.IsKeyJustPressed(ebiten.KeySpace) || inpututil.IsKeyJustPressed(ebiten.KeyEnter) {
+		if inpututil.IsKeyJustPressed(ebiten.KeySpace) || inpututil.IsKeyJustPressed(ebiten.KeyEnter) {
 			g.cutaway.playing.remaining = 0
 		}
 
 		return
 	}
 
-	leave := action || inpututil.IsKeyJustPressed(ebiten.KeyEscape)
-	if (click && mouse.In(dialogHistory)) || (leave && p.readingHistory) {
-		p.readingHistory = !p.readingHistory
-		p.scroll = 0
-
+	if inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
+		g.closeDialog()
 		return
 	}
 
 	if p.readingHistory {
-		return
-	}
-
-	if leave {
-		g.talk.Close()
 		return
 	}
 

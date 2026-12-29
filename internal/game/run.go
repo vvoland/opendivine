@@ -13,6 +13,7 @@ import (
 	"grono.dev/opendivine/internal/game/audio"
 	"grono.dev/opendivine/internal/game/mainmenu"
 	"grono.dev/opendivine/pkg/assets/assetid"
+	"grono.dev/opendivine/pkg/assets/nsound"
 	"grono.dev/opendivine/pkg/assets/tga"
 )
 
@@ -184,6 +185,11 @@ func (s *menuScreen) Update() (Screen, error) {
 	case mainmenu.ActionQuit:
 		return ScreenQuit, nil
 	case mainmenu.ActionNewGame:
+		if s.music != nil {
+			// div.exe 0x4680ff: New Game has its own sound class.
+			s.music.PlayEffect(nsound.Key{Domain: nsound.UI, Object: 1, Event: 2})
+		}
+
 		c, err := newCreator(s)
 		if err != nil {
 			return nil, fmt.Errorf("character creation: %w", err)
