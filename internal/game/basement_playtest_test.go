@@ -14,8 +14,12 @@ import (
 	"testing"
 
 	"gotest.tools/v3/assert"
+	"grono.dev/opendivine/internal/game/character"
+	"grono.dev/opendivine/internal/game/collision"
 	"grono.dev/opendivine/pkg/assets/agentclass"
+	"grono.dev/opendivine/pkg/assets/dialogue"
 	"grono.dev/opendivine/pkg/assets/nsound"
+	"grono.dev/opendivine/pkg/assets/story"
 	"grono.dev/opendivine/pkg/skill"
 )
 
@@ -40,7 +44,21 @@ func TestPlayStartupNPCs(t *testing.T) {
 		assert.Assert(t, c != nil && c.StandingSprite != nil, "missing %s", name)
 	}
 
-	assert.Assert(t, seen["Hero"].actor == nil && seen["Simon"].actor == nil)
+	assert.Assert(t, seen["Hero"].actor == nil)
+	simon := seen["Simon"]
+	assert.Assert(t, simon.actor != nil && simon.data.Hidden)
+	x, y := simon.actor.X, simon.actor.Y
+	observer := &Game{player: &character.Character{X: x, Y: y + 32}, npcs: map[int][]npc{0: {simon}}, walkGrid: collision.NewGrid(), heroSight: 4}
+	observer.talk.Session = &dialogue.Session{}
+	observer.talk.bindings = &story.DialogBindings{Defaults: map[string]uint32{"Simon": 1}}
+	assert.Assert(t, !simon.inView(x-64, y-128, x+64, y+32) && !observer.heroSees(&simon))
+	assert.Equal(t, observer.dialogNPCAt(x, y-10), "")
+	assert.Assert(t, simon.startFrame(117))
+	for range 3 {
+		observer.stepNPC(&simon)
+	}
+	assert.Assert(t, simon.inView(x-64, y-128, x+64, y+32) && observer.heroSees(&simon))
+	assert.Equal(t, observer.dialogNPCAt(x, y-10), "Simon")
 	assert.Assert(t, seen["George"].actor.StandingSprite != seen["Joram"].actor.StandingSprite)
 
 	// These named foot positions correspond to the startup cells. Using
