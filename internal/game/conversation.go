@@ -154,6 +154,10 @@ func (g *Game) dialogNPCAt(x, y float64) string {
 	const dialogRange = 192
 
 	for _, n := range g.npcs[g.region] {
+		if n.data.Hidden {
+			continue
+		}
+
 		c := n.actor
 		if mover.OctDistance(g.player.X-c.X, g.player.Y-c.Y) >= dialogRange {
 			continue

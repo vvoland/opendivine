@@ -120,6 +120,7 @@ type storyActorState struct {
 	Name           string
 	Region, Facing int
 	X, Y           float64
+	Visible        *bool `json:",omitempty"`
 }
 
 func snapshotActor(n *npc) savedActor {
@@ -179,7 +180,8 @@ func (g *Game) save(path string) error {
 	for world, actors := range g.npcs {
 		for _, n := range actors {
 			if n.scripted {
-				saved.StoryActors = append(saved.StoryActors, storyActorState{n.name, world, n.facing, n.actor.X, n.actor.Y})
+				visible := !n.data.Hidden
+				saved.StoryActors = append(saved.StoryActors, storyActorState{Name: n.name, Region: world, Facing: n.facing, X: n.actor.X, Y: n.actor.Y, Visible: &visible})
 			}
 		}
 	}
@@ -408,6 +410,10 @@ func (g *Game) restoreScenes(s *saveGame) error {
 
 		n := &actors[i]
 		n.actor.X, n.actor.Y, n.facing, n.scripted = state.X, state.Y, state.Facing, true
+		if state.Visible != nil {
+			n.data.Hidden = !*state.Visible
+		}
+
 		n.setFrame()
 	}
 

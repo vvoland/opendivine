@@ -103,6 +103,10 @@ func loadNPCs(dir string, hero *npc) (map[int][]npc, error) {
 }
 
 func (n *npc) inView(minX, minY, maxX, maxY float64) bool {
+	if n.data.Hidden {
+		return false
+	}
+
 	c := n.actor
 	left, top := c.X-float64(c.ClassAnchorX), c.Y-float64(c.ClassAnchorY)
 

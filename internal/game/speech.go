@@ -94,7 +94,7 @@ func (g *Game) sceneActor(name string) *npc {
 }
 
 func (g *Game) heroSees(n *npc) bool {
-	if n == nil || g.heroSight == 0 || g.walkGrid == nil {
+	if n == nil || n.data.Hidden || g.heroSight == 0 || g.walkGrid == nil {
 		return false
 	}
 

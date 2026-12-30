@@ -78,6 +78,11 @@ func TestReadNPCs(t *testing.T) {
 		ID: 17, WalkSpeed: 4, Idle: []int{43, 50}, Walk: []int{51},
 		PC: 2, Loop: 1, Program: []uint16{103, 12, 86, 7}}})
 
+	actors, err := ReadAgentsWithHero(data.Bytes(), nil)
+	assert.NilError(t, err)
+	assert.Equal(t, len(actors), 2)
+	assert.Assert(t, actors[0].Hidden && !actors[1].Hidden)
+
 	_, err = ReadNPCs(data.Bytes()[:data.Len()-100])
 	assert.Assert(t, err != nil)
 }

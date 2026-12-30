@@ -1098,6 +1098,9 @@ func TestPlayHerbDelivery(t *testing.T) {
 	assert.Equal(t, g.talk.speaker, "Tutamun")
 	g.talk.Close()
 	waitScene()
+	// The departure callback starts the final frame on the next tick.
+	p.step(0, 0)
+	assert.Assert(t, g.sceneActor("Tutamun").data.Hidden)
 	path := filepath.Join(t.TempDir(), "quicksave.json")
 	assert.NilError(t, g.save(path))
 	g.clickWorld(7328, 5750)
@@ -1129,6 +1132,7 @@ func TestPlayHerbDelivery(t *testing.T) {
 	// Repeat the entrance from a save made after Tutamun left.
 	g, err = loadGame(g.cfg, path)
 	assert.NilError(t, err)
+	assert.Assert(t, g.sceneActor("Tutamun").data.Hidden)
 	p.game = g
 	door = findDoor(closedX)
 	g.clickWorld(7328, 5750)

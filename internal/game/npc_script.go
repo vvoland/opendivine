@@ -116,6 +116,9 @@ func (g *Game) stepNPC(n *npc) bool {
 			}
 
 			return false
+		case agentclass.OpVisible:
+			// 0x4349df toggles the same hidden bit as the saved agent.
+			p.Hidden = cmd[1] == 0
 		case agentclass.OpLookAtNPC:
 			id := int(cmd[1])
 			if id == 0 {

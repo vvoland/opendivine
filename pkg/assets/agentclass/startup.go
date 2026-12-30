@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 )
 
 const agentsMarker = "AgentsV0.935 25-02-2002"
@@ -57,7 +58,7 @@ func heroStats(data []byte) *HeroStats {
 	}
 }
 
-// NPC is a placed, visible agent with a standing animation in apackedi.0.
+// NPC is a placed agent with a standing animation in apackedi.0.
 // Name identifies the instance, not necessarily its animation class.
 type NPC struct {
 	Name          string
@@ -65,6 +66,7 @@ type NPC struct {
 	ID, WalkSpeed int
 	Portrait      int // CPacked.3 cell
 	Sight         int
+	Hidden        bool
 	Idle, Walk    []int // north through west to south; mirror for east
 	Program       []uint16
 	PC, Loop      int
@@ -85,10 +87,11 @@ func ReadAgents(data []byte, heroSight *int) ([]NPC, error) {
 		*heroSight = hero.Sight
 	}
 
-	return npcs, err
+	return slices.DeleteFunc(npcs, func(n NPC) bool { return n.Hidden }), err
 }
 
-// ReadAgentsWithHero also retains the player's scripted frames.
+// ReadAgentsWithHero retains the player's scripted frames and hidden actors
+// that scripts can reveal later.
 func ReadAgentsWithHero(data []byte, hero *NPC) ([]NPC, error) {
 	start := bytes.Index(data, []byte(agentClassesMarker))
 	if start < 4 {
@@ -146,10 +149,11 @@ func ReadAgentsWithHero(data []byte, hero *NPC) ([]NPC, error) {
 			*hero = npc
 		}
 
-		if tag == 3 || hidden || class >= uint32(len(classes)) || len(classes[class][0]) == 0 {
+		if tag == 3 || class >= uint32(len(classes)) || len(classes[class][0]) == 0 {
 			continue
 		}
 
+		npc.Hidden = hidden
 		npc.Idle, npc.Walk = classes[class][0], classes[class][1]
 		npcs = append(npcs, npc)
 	}
