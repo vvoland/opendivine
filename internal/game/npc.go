@@ -182,7 +182,24 @@ const npcAnimationTicksPerFrame = 4
 
 func (g *Game) advanceNPCs() {
 	if g.heroScript.scripted && g.cutaway != nil {
-		g.stepNPC(&g.heroScript)
+		n := &g.heroScript
+		x, y := g.player.X, g.player.Y
+
+		moving := g.stepNPC(n)
+		if moving || x != g.player.X || y != g.player.Y {
+			// The script owns a separate mover. Resume player control at
+			// the new feet position rather than at the start of the scene.
+			g.mover = mover.New(g.walkGrid, playerMask, g.player.X, g.player.Y, heroWalkSpeed)
+			n.action = 0
+		}
+
+		if n.action != 0 {
+			if g.player.ScriptAction(n.action) && !n.loopAction {
+				n.action = 0
+			}
+		} else {
+			g.player.Step(g.player.X-x, g.player.Y-y, n.data.Running)
+		}
 	}
 
 	actors := g.npcs[g.region]
@@ -230,7 +247,7 @@ func (g *Game) advanceNPCs() {
 }
 
 func (n *npc) setAction(slot int, loop bool) {
-	if slot >= len(n.data.Actions) || len(n.data.Actions[slot]) == 0 {
+	if slot >= len(n.data.Actions) || n.data.ID != 0 && len(n.data.Actions[slot]) == 0 {
 		return
 	}
 

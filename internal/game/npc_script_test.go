@@ -84,6 +84,26 @@ func TestNPCApproach(t *testing.T) {
 	assert.Equal(t, n.facing, 12)
 }
 
+func TestScriptedHeroRun(t *testing.T) {
+	t.Parallel()
+
+	player := &character.Character{X: 512, Y: 512, ForceSlot: -1}
+	g := &Game{player: player, walkGrid: collision.NewGrid(), cutaway: &exitScene{}}
+	g.heroScript = npc{actor: player, scripted: true, data: &agentclass.NPC{WalkSpeed: 4, Program: []uint16{agentclass.OpRunning, 1, agentclass.OpMoveToNPCInRange, 1, 1}}}
+	g.npcs = map[int][]npc{0: {{actor: &character.Character{X: 640, Y: 512, Frozen: true}, data: &agentclass.NPC{ID: 1}}}}
+	g.advanceNPCs()
+	g.advanceNPCs()
+	assert.Assert(t, player.Moving && player.AnimSlot == 12)
+
+	for range 24 {
+		g.advanceNPCs()
+	}
+
+	assert.Assert(t, !player.Moving && player.AnimSlot == 0)
+	assert.Equal(t, player.X, 608.0)
+	assert.Equal(t, g.mover.X, player.X)
+}
+
 func TestNPCApproachDestination(t *testing.T) {
 	t.Parallel()
 

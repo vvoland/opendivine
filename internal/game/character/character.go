@@ -296,6 +296,16 @@ func (c *Character) Attack(dx, dy float64) bool {
 	return c.AnimIdx >= frames
 }
 
+// ScriptAction plays a stationary action with the hero's equipped layers.
+// Report completion after the last frame has been displayed.
+func (c *Character) ScriptAction(slot int) bool {
+	c.Moving = false
+	c.advance(slot)
+	_, frames := c.layerSequence(0)
+
+	return c.AnimIdx >= frames
+}
+
 func (c *Character) advance(slot int) {
 	if c.AnimSlot != slot {
 		c.AnimSlot = slot
