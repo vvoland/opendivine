@@ -84,6 +84,25 @@ func TestNPCApproach(t *testing.T) {
 	assert.Equal(t, n.facing, 12)
 }
 
+func TestNPCPlayback(t *testing.T) {
+	t.Parallel()
+	// Different class flags hold the same pose for one, two or four ticks.
+	for flags, ticks := range map[byte]int{0: 1, 1: 2, 2: 4} {
+		var actor character.Character
+		for range ticks - 1 {
+			actor.AdvancePlayback(flags)
+		}
+
+		assert.Equal(t, actor.AnimIdx, 0)
+		actor.AdvancePlayback(flags)
+		assert.Equal(t, actor.AnimIdx, 1)
+	}
+
+	actor := character.Character{AnimIdx: 3}
+	assert.Equal(t, actor.PlaybackFrame(3, 0x10), 1)
+	assert.Equal(t, actor.PlaybackFrame(3, 0), 0)
+}
+
 func TestScriptedHeroRun(t *testing.T) {
 	t.Parallel()
 

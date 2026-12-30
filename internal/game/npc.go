@@ -129,7 +129,19 @@ func (n *npc) setFrame() {
 	id := n.animationID()
 	s := n.sprites
 
-	frame, ok := s.animations.Frame(id, c.AnimIdx)
+	if id < 0 || id >= len(s.animations.Records) {
+		return
+	}
+
+	frames := int(s.animations.Records[id].FrameCount)
+	if n.action != 0 && !n.loopAction && c.AnimIdx >= frames {
+		n.setAction(0, false)
+		n.setFrame()
+
+		return
+	}
+
+	frame, ok := s.animations.Frame(id, c.PlaybackFrame(frames, n.data.Playback[n.action]))
 	if !ok || frame.ImageBank != 1 || frame.ImageIndex < 0 {
 		return
 	}
@@ -177,9 +189,6 @@ func (n *npc) face(x, y float64) {
 	}
 }
 
-// Keep the interim 100 ms cadence until per-agent holds are known.
-const npcAnimationTicksPerFrame = 4
-
 func (g *Game) advanceNPCs() {
 	if g.heroScript.scripted && g.cutaway != nil {
 		n := &g.heroScript
@@ -211,6 +220,9 @@ func (g *Game) advanceNPCs() {
 			continue
 		}
 
+		// A new action selected this tick must show its first frame.
+		c.AdvancePlayback(n.data.Playback[n.action])
+
 		moving := g.stepNPC(n)
 		if c.Moving != moving {
 			c.Moving = moving
@@ -226,19 +238,6 @@ func (g *Game) advanceNPCs() {
 
 			if slot != n.action {
 				n.setAction(slot, true)
-			}
-		}
-
-		c.AnimTick++
-		if c.AnimTick == npcAnimationTicksPerFrame {
-			c.AnimIdx++
-			c.AnimTick = 0
-
-			if n.action != 0 && !n.loopAction {
-				id := n.animationID()
-				if id < 0 || id >= len(n.sprites.animations.Records) || c.AnimIdx >= int(n.sprites.animations.Records[id].FrameCount) {
-					n.setAction(0, false)
-				}
 			}
 		}
 

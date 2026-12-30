@@ -314,8 +314,11 @@ func (c *Character) advance(slot int) {
 		return
 	}
 
-	// 0x4486d0: 20-direction sequences bypass the smooth-mode gate.
-	flags := c.playbackFlags()
+	c.AdvancePlayback(c.playbackFlags())
+}
+
+// AdvancePlayback applies the class action's hold flags (div.exe 0x4486d0).
+func (c *Character) AdvancePlayback(flags byte) {
 	if flags&4 != 0 {
 		return
 	}
@@ -357,7 +360,12 @@ func (c *Character) layerFrame(li int) int {
 		return -1
 	}
 
-	return start + pingPongOrLoop(c.AnimIdx, frames, c.playbackFlags()&0x10 != 0)
+	return start + c.PlaybackFrame(frames, c.playbackFlags())
+}
+
+// PlaybackFrame resolves the current frame of a repeating action.
+func (c *Character) PlaybackFrame(frames int, flags byte) int {
+	return pingPongOrLoop(c.AnimIdx, frames, flags&0x10 != 0)
 }
 
 func (c *Character) layerSequence(li int) (int, int) {

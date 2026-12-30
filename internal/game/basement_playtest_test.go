@@ -84,6 +84,8 @@ func TestPlayStartupNPCs(t *testing.T) {
 	assert.Assert(t, !richard.Mirrored)
 
 	player.X += 128
+	// Compare the same idle phase on both sides, even on a fast sequence.
+	richard.AnimIdx, richard.AnimTick = 0, 0
 
 	g.advanceNPCs()
 	assert.Assert(t, richard.Mirrored && richard.StandingSprite == west)
@@ -91,7 +93,7 @@ func TestPlayStartupNPCs(t *testing.T) {
 	seth, joram := seen["Seth"].actor, seen["Joram"].actor
 	first, still := seth.StandingSprite, joram.StandingSprite
 
-	for range npcAnimationTicksPerFrame {
+	for i := 0; i < 4 && seth.StandingSprite == first; i++ {
 		g.advanceNPCs()
 	}
 
@@ -116,13 +118,16 @@ func TestPlayNPCActions(t *testing.T) {
 	for _, op := range []uint16{agentclass.OpChangeAction, agentclass.OpLoopingAction} {
 		n.data.Program, n.data.PC = []uint16{op, 16}, 0
 		g.advanceNPCs()
+		assert.Equal(t, n.actor.AnimIdx, 0)
+		assert.Equal(t, n.actor.AnimTick, 0)
 		first := n.actor.StandingSprite
 		assert.Assert(t, first != idle)
 		frames := int(n.sprites.animations.Records[n.animationID()].FrameCount)
 		assert.Assert(t, frames > 0)
-		for range frames * npcAnimationTicksPerFrame {
+		for i := 0; i < frames*4 && n.action != 0 && n.actor.AnimIdx < frames; i++ {
 			g.advanceNPCs()
 		}
+		assert.Equal(t, n.action != 0, op == agentclass.OpLoopingAction)
 		assert.Equal(t, n.actor.StandingSprite == first, op == agentclass.OpLoopingAction)
 	}
 }
