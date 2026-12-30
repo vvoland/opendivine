@@ -119,6 +119,23 @@ func (g *Game) stepNPC(n *npc) bool {
 		case agentclass.OpVisible:
 			// 0x4349df toggles the same hidden bit as the saved agent.
 			p.Hidden = cmd[1] == 0
+		case agentclass.OpSetSight:
+			p.Sight = int(cmd[1])
+			if n == &g.heroScript {
+				g.heroSight = p.Sight
+			}
+		case agentclass.OpEvent:
+			// 0x434b0b queues NpcScriptEvent(NPC, INTEGER). Advance before
+			// dispatch: an event can redirect this actor to another frame.
+			p.PC += len(cmd)
+
+			if e := g.talk.entries; e != nil {
+				if actor, ok := e.actors[n.name]; ok {
+					e.emit("NpcScriptEvent", actor, story.Value{Type: 1, Bits: uint32(int16(cmd[1]))})
+				}
+			}
+
+			return false
 		case agentclass.OpLookAtNPC:
 			id := int(cmd[1])
 			if id == 0 {

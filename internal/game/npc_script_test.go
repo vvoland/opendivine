@@ -7,22 +7,35 @@ import (
 
 	"gotest.tools/v3/assert"
 
+	"grono.dev/opendivine/internal/game/osiris"
 	"grono.dev/opendivine/pkg/assets/agentclass"
+	"grono.dev/opendivine/pkg/assets/story"
 )
 
-func TestNPCFrameBoundaries(t *testing.T) {
+func TestNPCScriptEvent(t *testing.T) {
 	t.Parallel()
 
-	// The wait operands resemble a frame header. Only frame 9 is real.
-	p := &agentclass.NPC{Program: []uint16{4, 78, 8, 78, 9, 98, 3, 79, 9, 98, 12}}
-	g := &Game{npcs: map[int][]npc{0: {{data: p}}}}
-	assert.Assert(t, g.startNPCFrame(8) != nil)
-	assert.NilError(t, g.startNPCFrame(9))
+	actor := story.Value{Type: uint32(story.SymbolNPC), Text: "NPC_Visitor"}
+	args := []story.Argument{{Variable: true, Slot: 0}, {Variable: true, Slot: 1}}
+	signature := story.Signature{ParameterTypes: []uint32{actor.Type, 1}}
+	s := &story.Story{Network: &story.Network{Tables: &story.Tables{Functions: []story.Function{
+		{ID: 1, Type: story.FunctionEvent, Name: "NpcScriptEvent", Signature: signature},
+		{Type: story.FunctionCall, Name: "Respond", Signature: signature},
+	}}, Adaptors: []story.Adaptor{{Projection: []byte{0, 1}}}, Nodes: []story.Node{
+		{Kind: story.NodeEvent, Name: "NpcScriptEvent", Arity: 2, Edges: []story.Edge{{Target: 2, Goal: 1}}},
+		{Kind: story.NodeRule, Inputs: []story.Input{{Parent: 1, Adaptor: 1}}, Rule: &story.Rule{Actions: []story.Action{{Name: "Respond", Arguments: args}}}},
+	}}, Goals: []story.Goal{{ID: 1}}}
+	g := &Game{}
+	n := &npc{name: "Visitor", data: &agentclass.NPC{Hidden: true, Program: []uint16{agentclass.OpEvent, 7, agentclass.OpScriptFrameStart, 2, agentclass.OpVisible, 1, agentclass.OpScriptFrameEnd, 2}}}
+	e := &entryRules{Runtime: osiris.NewRuntime(s), actors: map[string]story.Value{"Visitor": actor}}
+	g.talk.entries = e
 
-	n := &g.npcs[0][0]
-	for range 4 {
-		g.stepNPC(n)
-	}
+	var got []story.Value
 
-	assert.Equal(t, n.facing, 3)
+	e.Call = func(_ string, values []story.Value) { got = values; assert.Assert(t, n.startFrame(2)) }
+
+	g.stepNPC(n)
+	assert.DeepEqual(t, got, []story.Value{actor, {Type: 1, Bits: 7}})
+	g.stepNPC(n)
+	assert.Assert(t, !n.data.Hidden)
 }
