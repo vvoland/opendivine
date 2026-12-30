@@ -7,6 +7,7 @@ import (
 	"image"
 	"log"
 
+	"grono.dev/opendivine/internal/game/character"
 	"grono.dev/opendivine/internal/game/collision"
 	"grono.dev/opendivine/internal/game/mover"
 	"grono.dev/opendivine/pkg/assets/agentclass"
@@ -82,6 +83,10 @@ func (g *Game) stepNPC(n *npc) bool {
 			n.walk = nil
 		case agentclass.OpMoveToLocation:
 			return g.moveNPC(n, cmd)
+		case agentclass.OpMoveToNPC, agentclass.OpMoveToNPCInRange, agentclass.OpFollowNPC:
+			return g.approachNPC(n, cmd)
+		case agentclass.OpRunning:
+			p.Running = cmd[1] != 0 && !p.CannotRun
 		case agentclass.OpWait: // fixed wait; don't guess at variable durations
 			if cmd[1] != cmd[2] {
 				return false
@@ -137,16 +142,8 @@ func (g *Game) stepNPC(n *npc) bool {
 
 			return false
 		case agentclass.OpLookAtNPC:
-			id := int(cmd[1])
-			if id == 0 {
-				n.face(g.player.X, g.player.Y)
-			} else {
-				for _, other := range g.npcs[g.region] {
-					if other.data.ID == id {
-						n.face(other.actor.X, other.actor.Y)
-						break
-					}
-				}
+			if target := g.scriptTarget(int(cmd[1])); target != nil {
+				n.face(target.X, target.Y)
 			}
 		case agentclass.OpLookDirection:
 			if cmd[1] < 16 {
@@ -164,6 +161,50 @@ func (g *Game) stepNPC(n *npc) bool {
 	return false
 }
 
+func (g *Game) scriptTarget(id int) *character.Character {
+	if id == 0 {
+		return g.player
+	}
+
+	for _, other := range g.npcs[g.region] {
+		if other.data.ID == id {
+			return other.actor
+		}
+	}
+
+	return nil
+}
+
+func (g *Game) approachNPC(n *npc, cmd []uint16) bool {
+	target := g.scriptTarget(int(cmd[1]))
+	if target == nil || n.data.WalkSpeed == 0 {
+		return false
+	}
+
+	// 0x4330f2 uses half the actor's sight; 0x433394 uses the explicit
+	// distance. Both are in 32-pixel walk cells, not 64-pixel floor tiles.
+	const step = cellPx / 2
+
+	radius := max(step, n.data.Sight*step/2)
+	if cmd[0] == agentclass.OpMoveToNPCInRange {
+		radius = max(step, int(cmd[2])*step)
+	}
+
+	if cmd[0] == agentclass.OpFollowNPC {
+		// 0x42849d: catch up at a run, then walk again on arrival.
+		radius = 128
+
+		distance := mover.OctDistance(target.X-n.actor.X, target.Y-n.actor.Y)
+		if distance <= 128 {
+			n.data.Running = false
+		} else if distance >= 256 && !n.data.CannotRun {
+			n.data.Running = true
+		}
+	}
+
+	return g.walkNPC(n, cmd, target.X, target.Y, float64(radius))
+}
+
 func (g *Game) moveNPC(n *npc, cmd []uint16) bool {
 	id := int(cmd[1])
 	if g.locations == nil || id >= len(g.locations.Records) || n.data.WalkSpeed == 0 {
@@ -175,10 +216,12 @@ func (g *Game) moveNPC(n *npc, cmd []uint16) bool {
 		return false
 	}
 
-	c := n.actor
+	return g.walkNPC(n, cmd, float64(loc.V0), float64(loc.V1), 0)
+}
 
-	x, y := float64(loc.V0), float64(loc.V1)
-	if c.X == x && c.Y == y {
+func (g *Game) walkNPC(n *npc, cmd []uint16, x, y, radius float64) bool {
+	c := n.actor
+	if (n.walk == nil || !n.walk.Moving()) && mover.OctDistance(c.X-x, c.Y-y) <= radius {
 		n.data.PC += len(cmd)
 		n.walk, n.route = nil, nil
 
@@ -186,9 +229,15 @@ func (g *Game) moveNPC(n *npc, cmd []uint16) bool {
 	}
 	// A region reload can replace the grid between legs.
 	if n.walk == nil || !n.walk.Moving() {
-		n.walk = mover.New(g.walkGrid, collision.MoverMask, c.X, c.Y, float64(n.data.WalkSpeed))
+		speed := n.data.WalkSpeed
+		if n.data.Running {
+			speed *= 2
+		}
+
+		n.walk = mover.New(g.walkGrid, collision.MoverMask, c.X, c.Y, float64(speed))
 	}
 
+	goalX, goalY := x, y
 	if i := len(n.route) - 1; i >= 0 {
 		x, y = float64(n.route[i].X), float64(n.route[i].Y)
 	}
@@ -197,9 +246,10 @@ func (g *Game) moveNPC(n *npc, cmd []uint16) bool {
 	if dx == 0 && dy == 0 {
 		// A blocked step is not arrival. A detour may initially lead away
 		// from the destination, which the greedy walker cannot do.
-		if n.storyFrame != "" {
-			goal := image.Pt(int(loc.V0), int(loc.V1))
-			n.route, _ = g.walkRoute(image.Pt(int(c.X), int(c.Y)), collision.MoverMask, func(p image.Point) bool { return p == goal })
+		if n.storyFrame != "" && len(n.route) == 0 {
+			n.route, _ = g.walkRoute(image.Pt(int(c.X), int(c.Y)), collision.MoverMask, func(p image.Point) bool {
+				return mover.OctDistance(float64(p.X)-goalX, float64(p.Y)-goalY) <= radius
+			})
 		}
 
 		return false

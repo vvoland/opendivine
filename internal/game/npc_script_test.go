@@ -7,6 +7,8 @@ import (
 
 	"gotest.tools/v3/assert"
 
+	"grono.dev/opendivine/internal/game/character"
+	"grono.dev/opendivine/internal/game/collision"
 	"grono.dev/opendivine/internal/game/osiris"
 	"grono.dev/opendivine/pkg/assets/agentclass"
 	"grono.dev/opendivine/pkg/assets/story"
@@ -38,4 +40,28 @@ func TestNPCScriptEvent(t *testing.T) {
 	assert.DeepEqual(t, got, []story.Value{actor, {Type: 1, Bits: 7}})
 	g.stepNPC(n)
 	assert.Assert(t, !n.data.Hidden)
+}
+
+func TestNPCApproach(t *testing.T) {
+	t.Parallel()
+
+	g := &Game{walkGrid: collision.NewGrid(), player: &character.Character{X: 704, Y: 512}}
+	n := &npc{actor: &character.Character{X: 512, Y: 512}, data: &agentclass.NPC{ID: 1, WalkSpeed: 4, Program: []uint16{
+		agentclass.OpRunning, 1, agentclass.OpRunning, 1,
+		agentclass.OpMoveToNPCInRange, 0, 2,
+		agentclass.OpRunning, 0, agentclass.OpLookAtNPC, 0,
+	}}}
+	g.stepNPC(n)
+	g.stepNPC(n)
+	g.stepNPC(n)
+	assert.Equal(t, n.actor.X, 520.0)
+
+	g.player.X += 64
+	for range 50 {
+		g.stepNPC(n)
+	}
+
+	assert.Assert(t, n.actor.X < g.player.X && g.player.X-n.actor.X <= 64)
+	assert.Assert(t, !n.data.Running)
+	assert.Equal(t, n.facing, 12)
 }

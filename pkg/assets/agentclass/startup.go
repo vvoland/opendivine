@@ -61,15 +61,16 @@ func heroStats(data []byte) *HeroStats {
 // NPC is a placed agent with a standing animation in apackedi.0.
 // Name identifies the instance, not necessarily its animation class.
 type NPC struct {
-	Name          string
-	X, Y, Region  int
-	ID, WalkSpeed int
-	Portrait      int // CPacked.3 cell
-	Sight         int
-	Hidden        bool
-	Idle, Walk    []int // north through west to south; mirror for east
-	Program       []uint16
-	PC, Loop      int
+	Name               string
+	X, Y, Region       int
+	ID, WalkSpeed      int
+	Portrait           int // CPacked.3 cell
+	Sight              int
+	Hidden             bool
+	Running, CannotRun bool
+	Idle, Walk         []int // north through west to south; mirror for east
+	Program            []uint16
+	PC, Loop           int
 }
 
 // ReadNPCs follows the class references in the startup Agents block.
@@ -300,6 +301,13 @@ func (r *startupReader) readAgent(tag uint32) (NPC, uint32, bool) {
 	}
 
 	npc.WalkSpeed = int(body[0x217-4])
+	// The live speed byte already includes the running multiplier (0x4283b0).
+	npc.Running = field(0x220)&0x08000000 != 0
+
+	npc.CannotRun = field(0x220)&0x40000000 != 0
+	if npc.Running {
+		npc.WalkSpeed /= 2
+	}
 
 	class := r.word()
 	if field(0x25c) != 0 {
