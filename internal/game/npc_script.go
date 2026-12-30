@@ -198,7 +198,7 @@ func (g *Game) approachNPC(n *npc, cmd []uint16) bool {
 
 	radius := n.data.Sight * step / 2
 	if cmd[0] == agentclass.OpMoveToNPCInRange {
-		radius = int(cmd[2]) * step
+		radius = int(int16(cmd[2])) * step
 	}
 
 	if cmd[0] == agentclass.OpFollowNPC {
@@ -213,10 +213,8 @@ func (g *Game) approachNPC(n *npc, cmd []uint16) bool {
 		return g.walkNPC(n, cmd, target.X, target.Y, 128)
 	}
 
-	// 0x5719f0 projects onto the actor's side of the target and searches
-	// for an unblocked destination there. This is not a stopping radius:
-	// an actor already too close must step back. Keep the chosen cell
-	// until the target moves, even when a detour changes the approach angle.
+	// Keep the chosen cell until the target moves, even when a detour
+	// changes the approach angle.
 	pos := image.Pt(int(target.X), int(target.Y))
 	if n.approach == nil || n.approach.target != pos {
 		if n.walk != nil && n.walk.Moving() {
@@ -245,33 +243,47 @@ func (g *Game) approachCell(from, target image.Point, radius int) (image.Point, 
 	const step = cellPx / 2
 
 	angle := math.Atan2(float64(from.Y-target.Y), float64(from.X-target.X))
-	ideal := target.Add(image.Pt(int(math.Round(float64(radius)*math.Cos(angle))), int(math.Round(float64(radius)*math.Sin(angle)))))
-	// Keep the mover's subcell origin; NPC feet can be half a cell lower
-	// than the corresponding player coordinates.
-	u, v := collision.CellUV(from.X, from.Y)
-	gu, gv := collision.CellUV(ideal.X, ideal.Y)
+	ideal := image.Pt(int(float64(target.X)+float64(radius)*math.Cos(angle)), int(float64(target.Y)+float64(radius)*math.Sin(angle)))
+	// 0x5719f0 expands from the target in UV order (0x655010). When an
+	// open neighbour is outside the radius, the *current* cell competes
+	// for the closest match to the projected point.
+	u, v := collision.CellUV(target.X, target.Y)
+	start := image.Pt((u-v)*step, v*step)
+	queue := []image.Point{start}
+	seen := map[image.Point]bool{start: true}
+	directions := [...]image.Point{{step, -step}, {step, 0}, {-step, step}, {-step, 0}}
+	best, distance := start, math.MaxInt
 
-	goal := from.Add(image.Pt((gu-u-gv+v)*step, (gv-v)*step))
-	if !g.walkGrid.Blocked(goal.X, goal.Y, collision.MoverMask) {
-		return goal, true
-	}
-	// If the projection is blocked, prefer the nearest reachable point
-	// to it, not the first cell inside the target's radius.
-	best := image.Point{}
-	distance := math.Inf(1)
+	for i := 0; i < len(queue); i++ {
+		p := queue[i]
+		for _, d := range directions {
+			next := p.Add(d)
+			if next.X < 0 || next.X >= worldXPx || next.Y < 0 || next.Y >= worldYPx ||
+				seen[next] || g.walkGrid.Blocked(next.X, next.Y, collision.MoverMask) {
+				continue
+			}
 
-	for _, d := range collision.Dir16 {
-		p := goal.Add(image.Pt((d.Du-d.Dv)*step, d.Dv*step))
-		if p == target && radius > 0 || g.walkGrid.Blocked(p.X, p.Y, collision.MoverMask) {
-			continue
+			if approachDistance(next.Sub(target)) < radius {
+				seen[next] = true
+				queue = append(queue, next)
+			} else if score := approachDistance(p.Sub(ideal)); score < distance {
+				best, distance = p, score
+			}
 		}
-
-		if score := mover.OctDistance(float64(p.X-ideal.X), float64(p.Y-ideal.Y)); score < distance {
-			best, distance = p, score
-		}
 	}
 
-	return best, !math.IsInf(distance, 1)
+	// Keep the mover's subcell offset so a complete leg can land here.
+	u, v = collision.CellUV(from.X, from.Y)
+
+	return best.Add(from.Sub(image.Pt((u-v)*step, v*step))), distance != math.MaxInt
+}
+
+// The search at 0x571be6 truncates each term before comparing to the radius.
+func approachDistance(delta image.Point) int {
+	x, y := max(delta.X, -delta.X), max(delta.Y, -delta.Y)
+	hi, lo := max(x, y), min(x, y)
+
+	return hi + hi>>5 + hi>>7 + lo>>2 + lo>>3 + lo>>6 + lo>>7
 }
 
 func (g *Game) moveNPC(n *npc, cmd []uint16) bool {

@@ -79,7 +79,7 @@ func TestNPCApproach(t *testing.T) {
 		g.stepNPC(n)
 	}
 
-	assert.Equal(t, g.player.X-n.actor.X, 64.0)
+	assert.Equal(t, g.player.X-n.actor.X, 32.0)
 	assert.Assert(t, !n.data.Running)
 	assert.Equal(t, n.facing, 12)
 }
@@ -131,7 +131,7 @@ func TestScriptedHeroRun(t *testing.T) {
 	}
 
 	assert.Assert(t, !player.Moving && player.AnimSlot == 0)
-	assert.Equal(t, player.X, 608.0)
+	assert.Equal(t, player.X, 640.0)
 	assert.Equal(t, g.mover.X, player.X)
 }
 
@@ -143,7 +143,11 @@ func TestNPCApproachDestination(t *testing.T) {
 	goal, ok := g.approachCell(from, target, 0)
 	assert.Assert(t, ok)
 	assert.Equal(t, goal, target)
-	g.walkGrid.Stamp(collision.Cube{X: 640, Y: 512, Mask: collision.MaskStatic})
 	goal, ok = g.approachCell(from, target, 64)
-	assert.Assert(t, ok && goal != target && !g.walkGrid.Blocked(goal.X, goal.Y, collision.MoverMask))
+	assert.Assert(t, ok)
+	assert.Equal(t, goal, image.Pt(672, 512))
+	g.walkGrid.Stamp(collision.Cube{X: goal.X, Y: goal.Y, Mask: collision.MaskStatic})
+	goal, ok = g.approachCell(from, target, 64)
+	assert.Assert(t, ok)
+	assert.Equal(t, goal, image.Pt(672, 544))
 }
