@@ -3,6 +3,7 @@
 package game
 
 import (
+	"image"
 	"testing"
 
 	"gotest.tools/v3/assert"
@@ -78,7 +79,20 @@ func TestNPCApproach(t *testing.T) {
 		g.stepNPC(n)
 	}
 
-	assert.Assert(t, n.actor.X < g.player.X && g.player.X-n.actor.X <= 64)
+	assert.Equal(t, g.player.X-n.actor.X, 64.0)
 	assert.Assert(t, !n.data.Running)
 	assert.Equal(t, n.facing, 12)
+}
+
+func TestNPCApproachDestination(t *testing.T) {
+	t.Parallel()
+
+	g := &Game{walkGrid: collision.NewGrid()}
+	from, target := image.Pt(512, 512), image.Pt(704, 512)
+	goal, ok := g.approachCell(from, target, 0)
+	assert.Assert(t, ok)
+	assert.Equal(t, goal, target)
+	g.walkGrid.Stamp(collision.Cube{X: 640, Y: 512, Mask: collision.MaskStatic})
+	goal, ok = g.approachCell(from, target, 64)
+	assert.Assert(t, ok && goal != target && !g.walkGrid.Blocked(goal.X, goal.Y, collision.MoverMask))
 }

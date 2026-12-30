@@ -127,6 +127,37 @@ func TestPlayNPCActions(t *testing.T) {
 	}
 }
 
+func TestPlayPatrolFollow(t *testing.T) {
+	t.Parallel()
+	worlds, err := loadNPCs("../../gamedata", nil)
+	assert.NilError(t, err)
+	// Retain the shipped patrol loop and leader binding on an open grid.
+	g := &Game{npcs: worlds, walkGrid: collision.NewGrid()}
+	var follower *npc
+	for region := range worlds {
+		g.region = region
+		if follower = g.sceneActor("Verdistis Patrol2"); follower != nil {
+			break
+		}
+	}
+	assert.Assert(t, follower != nil)
+	leader := g.scriptTarget(496)
+	assert.Assert(t, leader != nil)
+	follower.actor.X, follower.actor.Y = 512, 512
+	leader.X, leader.Y = 832, 512
+	assert.Assert(t, g.stepNPC(follower) && follower.data.Running)
+	for range 100 {
+		g.stepNPC(follower)
+	}
+	x := follower.actor.X
+	assert.Assert(t, x > 512 && x < leader.X && !follower.data.Running)
+	leader.X += 320
+	for range 4 {
+		g.stepNPC(follower)
+	}
+	assert.Assert(t, follower.data.Running && follower.actor.X > x)
+}
+
 func TestPlayNPCWalk(t *testing.T) {
 	t.Parallel()
 

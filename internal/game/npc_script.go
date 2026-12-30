@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image"
 	"log"
+	"math"
 
 	"grono.dev/opendivine/internal/game/character"
 	"grono.dev/opendivine/internal/game/collision"
@@ -37,7 +38,7 @@ func (n *npc) startFrame(id int) bool {
 		pc += len(cmd)
 		if cmd[0] == agentclass.OpScriptFrameStart && int(cmd[1]) == id {
 			p.PC = pc
-			n.wait, n.walk, n.route = 0, nil, nil
+			n.wait, n.walk, n.route, n.approach = 0, nil, nil, nil
 			log.Printf("NPC %q: start script frame %d", n.name, id)
 
 			return true
@@ -80,7 +81,7 @@ func (g *Game) stepNPC(n *npc) bool {
 			}
 
 			n.actor.X, n.actor.Y = float64(loc.V0), float64(loc.V1)
-			n.walk = nil
+			n.walk, n.route, n.approach = nil, nil, nil
 		case agentclass.OpMoveToLocation:
 			return g.moveNPC(n, cmd)
 		case agentclass.OpMoveToNPC, agentclass.OpMoveToNPCInRange, agentclass.OpFollowNPC:
@@ -188,24 +189,82 @@ func (g *Game) approachNPC(n *npc, cmd []uint16) bool {
 	// distance. Both are in 32-pixel walk cells, not 64-pixel floor tiles.
 	const step = cellPx / 2
 
-	radius := max(step, n.data.Sight*step/2)
+	radius := n.data.Sight * step / 2
 	if cmd[0] == agentclass.OpMoveToNPCInRange {
-		radius = max(step, int(cmd[2])*step)
+		radius = int(cmd[2]) * step
 	}
 
 	if cmd[0] == agentclass.OpFollowNPC {
 		// 0x42849d: catch up at a run, then walk again on arrival.
-		radius = 128
-
 		distance := mover.OctDistance(target.X-n.actor.X, target.Y-n.actor.Y)
 		if distance <= 128 {
 			n.data.Running = false
 		} else if distance >= 256 && !n.data.CannotRun {
 			n.data.Running = true
 		}
+
+		return g.walkNPC(n, cmd, target.X, target.Y, 128)
 	}
 
-	return g.walkNPC(n, cmd, target.X, target.Y, float64(radius))
+	// 0x5719f0 projects onto the actor's side of the target and searches
+	// for an unblocked destination there. This is not a stopping radius:
+	// an actor already too close must step back. Keep the chosen cell
+	// until the target moves, even when a detour changes the approach angle.
+	pos := image.Pt(int(target.X), int(target.Y))
+	if n.approach == nil || n.approach.target != pos {
+		if n.walk != nil && n.walk.Moving() {
+			return g.walkNPC(n, cmd, target.X, target.Y, 0)
+		}
+
+		from := image.Pt(int(n.actor.X), int(n.actor.Y))
+
+		goal, ok := g.approachCell(from, pos, radius)
+		if !ok {
+			return false
+		}
+
+		n.route = nil
+		n.approach = &npcApproach{target: pos, goal: goal}
+	}
+
+	goal := n.approach.goal
+
+	return g.walkNPC(n, cmd, float64(goal.X), float64(goal.Y), 0)
+}
+
+type npcApproach struct{ target, goal image.Point }
+
+func (g *Game) approachCell(from, target image.Point, radius int) (image.Point, bool) {
+	const step = cellPx / 2
+
+	angle := math.Atan2(float64(from.Y-target.Y), float64(from.X-target.X))
+	ideal := target.Add(image.Pt(int(math.Round(float64(radius)*math.Cos(angle))), int(math.Round(float64(radius)*math.Sin(angle)))))
+	// Keep the mover's subcell origin; NPC feet can be half a cell lower
+	// than the corresponding player coordinates.
+	u, v := collision.CellUV(from.X, from.Y)
+	gu, gv := collision.CellUV(ideal.X, ideal.Y)
+
+	goal := from.Add(image.Pt((gu-u-gv+v)*step, (gv-v)*step))
+	if !g.walkGrid.Blocked(goal.X, goal.Y, collision.MoverMask) {
+		return goal, true
+	}
+	// If the projection is blocked, prefer the nearest reachable point
+	// to it, not the first cell inside the target's radius.
+	best := image.Point{}
+	distance := math.Inf(1)
+
+	for _, d := range collision.Dir16 {
+		p := goal.Add(image.Pt((d.Du-d.Dv)*step, d.Dv*step))
+		if p == target && radius > 0 || g.walkGrid.Blocked(p.X, p.Y, collision.MoverMask) {
+			continue
+		}
+
+		if score := mover.OctDistance(float64(p.X-ideal.X), float64(p.Y-ideal.Y)); score < distance {
+			best, distance = p, score
+		}
+	}
+
+	return best, !math.IsInf(distance, 1)
 }
 
 func (g *Game) moveNPC(n *npc, cmd []uint16) bool {
@@ -226,7 +285,7 @@ func (g *Game) walkNPC(n *npc, cmd []uint16, x, y, radius float64) bool {
 	c := n.actor
 	if (n.walk == nil || !n.walk.Moving()) && mover.OctDistance(c.X-x, c.Y-y) <= radius {
 		n.data.PC += len(cmd)
-		n.walk, n.route = nil, nil
+		n.walk, n.route, n.approach = nil, nil, nil
 
 		return false
 	}

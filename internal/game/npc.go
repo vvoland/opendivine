@@ -28,6 +28,7 @@ type npc struct {
 	loopAction bool
 	wait       int
 	walk       *mover.Mover
+	approach   *npcApproach
 	storyFrame string
 	route      []image.Point
 	scripted   bool
