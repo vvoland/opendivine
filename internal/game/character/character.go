@@ -314,20 +314,43 @@ func (c *Character) advance(slot int) {
 		return
 	}
 
-	c.AdvancePlayback(c.playbackFlags())
+	c.AdvancePlayback(c.playbackFlags(), c.directionCount())
 }
 
-// AdvancePlayback applies the class action's hold flags (div.exe 0x4486d0).
-func (c *Character) AdvancePlayback(flags byte) {
+func (c *Character) directionCount() int {
+	if c.AnimSlot >= 0 && c.AnimSlot < len(c.dirCounts) && c.dirCounts[c.AnimSlot] > 0 {
+		return int(c.dirCounts[c.AnimSlot])
+	}
+
+	return 20
+}
+
+// PlaybackPeriod returns the number of simulation ticks per pose, or zero
+// for a frozen action. In smooth mode only 20-direction animations bypass
+// the alternate-tick gate (div.exe 0x448727).
+func PlaybackPeriod(flags byte, directions int) int {
 	if flags&4 != 0 {
-		return
+		return 0
 	}
 
 	period := 1
-	if flags&2 != 0 {
-		period = 4
-	} else if flags&1 != 0 {
+	if directions != 20 {
 		period = 2
+	}
+
+	if flags&2 != 0 {
+		period *= 4
+	} else if flags&1 != 0 {
+		period *= 2
+	}
+
+	return period
+}
+
+func (c *Character) AdvancePlayback(flags byte, directions int) {
+	period := PlaybackPeriod(flags, directions)
+	if period == 0 {
+		return
 	}
 
 	c.AnimTick++
@@ -415,10 +438,7 @@ func (c *Character) layerSequence(li int) (int, int) {
 	//
 	// Per-anim-slot direction count comes from data.000's AgentClasses block
 	// (see pkg/assets/agentclass).
-	dirCount := 20
-	if c.AnimSlot >= 0 && c.AnimSlot < len(c.dirCounts) && c.dirCounts[c.AnimSlot] > 0 {
-		dirCount = int(c.dirCounts[c.AnimSlot])
-	}
+	dirCount := c.directionCount()
 	framesPerDir := max((grp.End-grp.Start)/dirCount, 1)
 	// Clockwise from east to counter-clockwise from north. Round only
 	// after mapping the full heading to the animation's direction count.

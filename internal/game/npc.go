@@ -221,7 +221,7 @@ func (g *Game) advanceNPCs() {
 		}
 
 		// A new action selected this tick must show its first frame.
-		c.AdvancePlayback(n.data.Playback[n.action])
+		c.AdvancePlayback(n.data.Playback[n.action], len(n.data.Actions[n.action]))
 
 		moving := g.stepNPC(n)
 		if c.Moving != moving {

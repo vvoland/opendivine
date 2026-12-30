@@ -93,7 +93,7 @@ func TestPlayStartupNPCs(t *testing.T) {
 	seth, joram := seen["Seth"].actor, seen["Joram"].actor
 	first, still := seth.StandingSprite, joram.StandingSprite
 
-	for i := 0; i < 4 && seth.StandingSprite == first; i++ {
+	for i := 0; i < 8 && seth.StandingSprite == first; i++ {
 		g.advanceNPCs()
 	}
 
@@ -124,7 +124,7 @@ func TestPlayNPCActions(t *testing.T) {
 		assert.Assert(t, first != idle)
 		frames := int(n.sprites.animations.Records[n.animationID()].FrameCount)
 		assert.Assert(t, frames > 0)
-		for i := 0; i < frames*4 && n.action != 0 && n.actor.AnimIdx < frames; i++ {
+		for i := 0; i < frames*8 && n.action != 0 && n.actor.AnimIdx < frames; i++ {
 			g.advanceNPCs()
 		}
 		assert.Equal(t, n.action != 0, op == agentclass.OpLoopingAction)
@@ -1263,9 +1263,26 @@ func TestPlayHerbDelivery(t *testing.T) {
 	assert.Equal(t, g.journal.status[9], uint32(1))
 	assert.Assert(t, !door.locked() && !door.Open)
 	george := g.sceneActor("George")
+	// In div.exe George walks east behind the counter for 16 ticks,
+	// then turns toward the crates. Each pose lasts two movement ticks.
+	walking := 0
 	for i := 0; i < 300 && !door.Open; i++ {
 		p.step(0, 0)
+		if !george.actor.Moving {
+			continue
+		}
+		walking++
+		if walking <= 16 {
+			assert.Equal(t, george.actor.X, 7328+float64(4*walking))
+			assert.Equal(t, george.actor.Y, 5616.0)
+			assert.Assert(t, george.actor.Mirrored && george.animationID() == 964)
+			assert.Equal(t, george.actor.AnimIdx, (walking-1)/2)
+		} else if walking == 32 {
+			assert.Equal(t, george.actor.X, 7456.0)
+			assert.Equal(t, george.actor.Y, 5584.0)
+		}
 	}
+	assert.Assert(t, walking >= 32)
 	assert.Assert(t, door.Open)
 	assert.Equal(t, george.actor.X, 7552.0)
 	assert.Equal(t, george.actor.Y, 5712.0)

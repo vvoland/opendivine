@@ -98,15 +98,22 @@ func TestNPCSavedCursor(t *testing.T) {
 
 func TestNPCPlayback(t *testing.T) {
 	t.Parallel()
-	// Different class flags hold the same pose for one, two or four ticks.
-	for flags, ticks := range map[byte]int{0: 1, 1: 2, 2: 4} {
+	// Smooth movement doubles pose holds except for 20-direction actions.
+	for _, tc := range []struct {
+		directions int
+		flags      byte
+		ticks      int
+	}{
+		{20, 0, 1}, {20, 1, 2}, {20, 2, 4},
+		{9, 0, 2}, {9, 1, 4}, {9, 2, 8},
+	} {
 		var actor character.Character
-		for range ticks - 1 {
-			actor.AdvancePlayback(flags)
+		for range tc.ticks - 1 {
+			actor.AdvancePlayback(tc.flags, tc.directions)
 		}
 
 		assert.Equal(t, actor.AnimIdx, 0)
-		actor.AdvancePlayback(flags)
+		actor.AdvancePlayback(tc.flags, tc.directions)
 		assert.Equal(t, actor.AnimIdx, 1)
 	}
 

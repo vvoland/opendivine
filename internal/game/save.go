@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 
+	"grono.dev/opendivine/internal/game/character"
 	"grono.dev/opendivine/internal/game/collision"
 	"grono.dev/opendivine/internal/game/mover"
 	"grono.dev/opendivine/pkg/assets/agentclass"
@@ -545,7 +546,12 @@ func (n *npc) restoreScript(s *savedScript) bool {
 	p, c := n.data, n.actor
 	if !s.valid(p) || s.Wait < 0 || s.Wait > 65535 || !n.validScriptCursor(s) ||
 		s.Action < 0 || s.Action >= len(p.Actions) || len(p.Actions[s.Action]) == 0 ||
-		s.AnimIdx < 0 || s.AnimIdx > 1<<31-1 || s.AnimTick < 0 || s.AnimTick >= 4 {
+		s.AnimIdx < 0 || s.AnimIdx > 1<<31-1 || s.AnimTick < 0 {
+		return false
+	}
+
+	period := character.PlaybackPeriod(p.Playback[s.Action], len(p.Actions[s.Action]))
+	if s.AnimTick >= max(1, period) {
 		return false
 	}
 
