@@ -68,7 +68,7 @@ type NPC struct {
 	Sight              int
 	Hidden             bool
 	Running, CannotRun bool
-	Idle, Walk         []int // north through west to south; mirror for east
+	Actions            [numAnimSlots][]int // north through west to south; mirror for east
 	Program            []uint16
 	PC, Loop           int
 }
@@ -109,7 +109,7 @@ func ReadAgentsWithHero(data []byte, hero *NPC) ([]NPC, error) {
 		return nil, fmt.Errorf("agentclass: invalid class count %d", count)
 	}
 
-	classes := make([][2][]int, count)
+	classes := make([][numAnimSlots][]int, count)
 	for i := range classes {
 		classes[i] = r.readClass()
 		if r.err != nil {
@@ -155,7 +155,7 @@ func ReadAgentsWithHero(data []byte, hero *NPC) ([]NPC, error) {
 		}
 
 		npc.Hidden = hidden
-		npc.Idle, npc.Walk = classes[class][0], classes[class][1]
+		npc.Actions = classes[class]
 		npcs = append(npcs, npc)
 	}
 
@@ -246,8 +246,8 @@ func (r *startupReader) stats(small bool) []byte {
 	return b
 }
 
-func (r *startupReader) readClass() [2][]int {
-	var animations [2][]int
+func (r *startupReader) readClass() [numAnimSlots][]int {
+	var animations [numAnimSlots][]int
 
 	fixed := r.take(classRecordBytes)
 	if fixed == nil {
@@ -267,10 +267,8 @@ func (r *startupReader) readClass() [2][]int {
 		}
 
 		ids := r.take(4 * uint64(fixed[dirCountOffset+slot]))
-		if slot < len(animations) {
-			for i := 0; i < len(ids); i += 4 {
-				animations[slot] = append(animations[slot], int(int32(u32(ids[i:]))))
-			}
+		for i := 0; i < len(ids); i += 4 {
+			animations[slot] = append(animations[slot], int(int32(u32(ids[i:]))))
 		}
 	}
 

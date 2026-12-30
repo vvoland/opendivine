@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"gotest.tools/v3/assert"
+	"grono.dev/opendivine/pkg/assets/agentclass"
 	"grono.dev/opendivine/pkg/assets/nsound"
 	"grono.dev/opendivine/pkg/skill"
 )
@@ -79,6 +80,33 @@ func TestPlayStartupNPCs(t *testing.T) {
 	assert.Assert(t, seth.StandingSprite != first && joram.StandingSprite == still)
 	assert.Equal(t, joram.X, 8000.0)
 	assert.Equal(t, joram.Y, 3728.0)
+}
+
+func TestPlayNPCActions(t *testing.T) {
+	t.Parallel()
+	worlds, err := loadNPCs("../../gamedata", nil)
+	assert.NilError(t, err)
+	g := &Game{npcs: worlds}
+	n := g.sceneActor("Lanilor")
+	assert.Assert(t, n != nil)
+	g.npcs = map[int][]npc{0: {*n}}
+	n = &g.npcs[0][0]
+	// Lanilor's program requests action 16. Use the same sequence for
+	// both commands to isolate the difference at the end of playback.
+	assert.Assert(t, len(n.data.Actions[16]) > 0)
+	idle := n.actor.StandingSprite
+	for _, op := range []uint16{agentclass.OpChangeAction, agentclass.OpLoopingAction} {
+		n.data.Program, n.data.PC = []uint16{op, 16}, 0
+		g.advanceNPCs()
+		first := n.actor.StandingSprite
+		assert.Assert(t, first != idle)
+		frames := int(n.sprites.animations.Records[n.animationID()].FrameCount)
+		assert.Assert(t, frames > 0)
+		for range frames * npcAnimationTicksPerFrame {
+			g.advanceNPCs()
+		}
+		assert.Equal(t, n.actor.StandingSprite == first, op == agentclass.OpLoopingAction)
+	}
 }
 
 func TestPlayNPCWalk(t *testing.T) {

@@ -75,7 +75,7 @@ func TestReadNPCs(t *testing.T) {
 	npcs, err := ReadNPCs(data.Bytes())
 	assert.NilError(t, err)
 	assert.DeepEqual(t, npcs, []NPC{{Name: "Visitor", X: 672, Y: 448, Region: 2,
-		ID: 17, WalkSpeed: 4, Idle: []int{43, 50}, Walk: []int{51},
+		ID: 17, WalkSpeed: 4, Actions: [numAnimSlots][]int{{43, 50}, {51}},
 		PC: 2, Loop: 1, Program: []uint16{103, 12, 86, 7}}})
 
 	actors, err := ReadAgentsWithHero(data.Bytes(), nil)

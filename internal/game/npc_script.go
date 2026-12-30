@@ -87,6 +87,9 @@ func (g *Game) stepNPC(n *npc) bool {
 			return g.approachNPC(n, cmd)
 		case agentclass.OpRunning:
 			p.Running = cmd[1] != 0 && !p.CannotRun
+		case agentclass.OpChangeAction, agentclass.OpLoopingAction:
+			// 0x4339ce passes a one-shot flag only for change action.
+			n.setAction(int(cmd[1]), cmd[0] == agentclass.OpLoopingAction)
 		case agentclass.OpWait: // fixed wait; don't guess at variable durations
 			if cmd[1] != cmd[2] {
 				return false

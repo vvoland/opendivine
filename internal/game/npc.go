@@ -24,6 +24,8 @@ type npc struct {
 	data       *agentclass.NPC
 	sprites    *npcSprites
 	facing     int // 0..15, north through west, south and east
+	action     int
+	loopAction bool
 	wait       int
 	walk       *mover.Mover
 	storyFrame string
@@ -113,17 +115,17 @@ func (n *npc) inView(minX, minY, maxX, maxY float64) bool {
 	return left <= maxX && top <= maxY && left+float64(c.CompMaxWidth) >= minX && top+float64(c.CompMaxHeight) >= minY
 }
 
-func (n *npc) setFrame() {
-	c := n.actor
-
-	ids := n.data.Idle
-	if c.Moving && len(n.data.Walk) > 0 {
-		ids = n.data.Walk
-	}
-
+func (n *npc) animationID() int {
+	ids := n.data.Actions[n.action]
 	// The bank only stores half the compass, including both poles.
 	d := min(n.facing, 16-n.facing)
-	id := ids[(d*(len(ids)-1)+4)/8]
+
+	return ids[(d*(len(ids)-1)+4)/8]
+}
+
+func (n *npc) setFrame() {
+	c := n.actor
+	id := n.animationID()
 	s := n.sprites
 
 	frame, ok := s.animations.Frame(id, c.AnimIdx)
@@ -194,15 +196,43 @@ func (g *Game) advanceNPCs() {
 		moving := g.stepNPC(n)
 		if c.Moving != moving {
 			c.Moving = moving
-			c.AnimIdx, c.AnimTick = 0, 0
+
+			n.setAction(0, false)
+		}
+
+		if moving {
+			slot := 1
+			if n.data.Running && len(n.data.Actions[12]) != 0 {
+				slot = 12
+			}
+
+			if slot != n.action {
+				n.setAction(slot, true)
+			}
 		}
 
 		c.AnimTick++
 		if c.AnimTick == npcAnimationTicksPerFrame {
 			c.AnimIdx++
 			c.AnimTick = 0
+
+			if n.action != 0 && !n.loopAction {
+				id := n.animationID()
+				if id < 0 || id >= len(n.sprites.animations.Records) || c.AnimIdx >= int(n.sprites.animations.Records[id].FrameCount) {
+					n.setAction(0, false)
+				}
+			}
 		}
 
 		n.setFrame()
 	}
+}
+
+func (n *npc) setAction(slot int, loop bool) {
+	if slot >= len(n.data.Actions) || len(n.data.Actions[slot]) == 0 {
+		return
+	}
+
+	n.action, n.loopAction = slot, loop
+	n.actor.AnimIdx, n.actor.AnimTick = 0, 0
 }
