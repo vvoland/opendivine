@@ -84,6 +84,18 @@ func TestNPCApproach(t *testing.T) {
 	assert.Equal(t, n.facing, 12)
 }
 
+func TestNPCSavedCursor(t *testing.T) {
+	t.Parallel()
+
+	n := npc{sprites: &npcSprites{}, data: &agentclass.NPC{Program: []uint16{
+		agentclass.OpSetLoopPoint, agentclass.OpLookAtNPC, agentclass.OpSetLoopPoint, agentclass.OpSetLoopPoint, agentclass.OpGoto, 1,
+	}}}
+	assert.Assert(t, n.validScriptCursor(&savedScript{PC: 3}))
+	assert.Assert(t, n.validScriptCursor(&savedScript{PC: 1, Loop: 3}))
+	assert.Assert(t, !n.validScriptCursor(&savedScript{PC: 2}))
+	assert.Assert(t, !n.validScriptCursor(&savedScript{PC: 3, Loop: 2}))
+}
+
 func TestNPCPlayback(t *testing.T) {
 	t.Parallel()
 	// Different class flags hold the same pose for one, two or four ticks.

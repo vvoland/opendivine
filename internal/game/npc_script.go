@@ -38,6 +38,7 @@ func (n *npc) startFrame(id int) bool {
 		pc += len(cmd)
 		if cmd[0] == agentclass.OpScriptFrameStart && int(cmd[1]) == id {
 			p.PC = pc
+			n.scripted = true
 			n.wait, n.walk, n.route, n.approach = 0, nil, nil, nil
 			log.Printf("NPC %q: start script frame %d", n.name, id)
 
@@ -82,15 +83,18 @@ func (g *Game) stepNPC(n *npc) bool {
 
 			n.actor.X, n.actor.Y = float64(loc.V0), float64(loc.V1)
 			n.walk, n.route, n.approach = nil, nil, nil
+			n.scripted = true
 		case agentclass.OpMoveToLocation:
 			return g.moveNPC(n, cmd)
 		case agentclass.OpMoveToNPC, agentclass.OpMoveToNPCInRange, agentclass.OpFollowNPC:
 			return g.approachNPC(n, cmd)
 		case agentclass.OpRunning:
+			n.scripted = true
 			p.Running = cmd[1] != 0 && !p.CannotRun
 		case agentclass.OpChangeAction, agentclass.OpLoopingAction:
 			// 0x4339ce passes a one-shot flag only for change action.
 			n.setAction(int(cmd[1]), cmd[0] == agentclass.OpLoopingAction)
+			n.scripted = true
 		case agentclass.OpWait: // fixed wait; don't guess at variable durations
 			if cmd[1] != cmd[2] {
 				return false
@@ -128,7 +132,10 @@ func (g *Game) stepNPC(n *npc) bool {
 		case agentclass.OpVisible:
 			// 0x4349df toggles the same hidden bit as the saved agent.
 			p.Hidden = cmd[1] == 0
+			n.scripted = true
 		case agentclass.OpSetSight:
+			n.scripted = true
+
 			p.Sight = int(cmd[1])
 			if n == &g.heroScript {
 				g.heroSight = p.Sight
@@ -282,6 +289,8 @@ func (g *Game) moveNPC(n *npc, cmd []uint16) bool {
 }
 
 func (g *Game) walkNPC(n *npc, cmd []uint16, x, y, radius float64) bool {
+	n.scripted = true
+
 	c := n.actor
 	if (n.walk == nil || !n.walk.Moving()) && mover.OctDistance(c.X-x, c.Y-y) <= radius {
 		n.data.PC += len(cmd)

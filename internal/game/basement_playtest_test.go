@@ -163,6 +163,38 @@ func TestPlayPatrolFollow(t *testing.T) {
 	assert.Assert(t, follower.data.Running && follower.actor.X > x)
 }
 
+func TestPlayResumeNPCWalk(t *testing.T) {
+	t.Parallel()
+
+	g, err := New(Config{GamedataDir: "../../gamedata", PosX: 6100, PosY: 4896,
+		Class: "warm", Zoom: 1, Dir: -1, WalkFrame: -1, Slot: -1})
+	assert.NilError(t, err)
+	assert.NilError(t, g.startNPCFrame(44))
+	n := g.sceneActor("Lanilor")
+	for i := 0; i < 120 && !n.actor.Moving; i++ {
+		g.advanceNPCs()
+	}
+	assert.Assert(t, n.actor.Moving)
+	n.data.Sight, n.data.Running = 6, true
+	path := filepath.Join(t.TempDir(), "walking.json")
+	assert.NilError(t, g.save(path))
+	loaded, err := loadGame(g.cfg, path)
+	assert.NilError(t, err)
+	other := loaded.sceneActor("Lanilor")
+	assert.Equal(t, other.data.Sight, 6)
+	assert.Assert(t, other.data.Running)
+	for range 120 {
+		assert.Equal(t, other.actor.X, n.actor.X)
+		assert.Equal(t, other.actor.Y, n.actor.Y)
+		assert.Equal(t, other.action, n.action)
+		assert.Equal(t, other.actor.AnimIdx, n.actor.AnimIdx)
+		assert.Equal(t, other.data.PC, n.data.PC)
+		g.advanceNPCs()
+		loaded.advanceNPCs()
+	}
+	assert.Assert(t, !other.actor.Moving)
+}
+
 func TestPlayNPCWalk(t *testing.T) {
 	t.Parallel()
 

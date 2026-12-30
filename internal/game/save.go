@@ -13,6 +13,9 @@ import (
 	"path/filepath"
 	"slices"
 
+	"grono.dev/opendivine/internal/game/collision"
+	"grono.dev/opendivine/internal/game/mover"
+	"grono.dev/opendivine/pkg/assets/agentclass"
 	"grono.dev/opendivine/pkg/assets/dialogue"
 	"grono.dev/opendivine/pkg/assets/objects"
 	"grono.dev/opendivine/pkg/assets/story"
@@ -43,6 +46,7 @@ type saveGame struct {
 	ActiveGoals       []uint32
 	EnteredRegions    []string                   `json:",omitempty"`
 	StoryActors       []storyActorState          `json:",omitempty"`
+	HeroScript        *savedScriptStats          `json:",omitempty"`
 	StoryChanges      map[uint32][][]story.Value `json:",omitempty"`
 	Quests            []uint32
 	LatestQuest       int `json:",omitempty"` // one-based; zero for older saves
@@ -114,13 +118,42 @@ type savedActor struct {
 	Wait       int
 }
 
-// Persist the result of a scripted move, not an arbitrary program counter.
-// The game cannot save in the middle of a cutaway.
 type storyActorState struct {
 	Name           string
+	ID             int `json:",omitempty"`
 	Region, Facing int
 	X, Y           float64
-	Visible        *bool `json:",omitempty"`
+	Visible        *bool        `json:",omitempty"`
+	Script         *savedScript `json:",omitempty"`
+}
+
+type savedScriptStats struct {
+	Sight   int
+	Running bool
+}
+
+type savedScript struct {
+	savedScriptStats
+	PC, Loop, Wait             int
+	Frame                      string `json:",omitempty"`
+	Action, AnimIdx, AnimTick  int
+	LoopAction, Moving, Frozen bool
+	Leg                        *mover.Leg `json:",omitempty"`
+}
+
+func snapshotStoryActor(n *npc) storyActorState {
+	p, c := n.data, n.actor
+	visible := !p.Hidden
+
+	return storyActorState{
+		Name: n.name, ID: p.ID, Region: p.Region, Facing: n.facing, X: c.X, Y: c.Y, Visible: &visible,
+		Script: &savedScript{
+			savedScriptStats: savedScriptStats{Sight: p.Sight, Running: p.Running},
+			PC:               p.PC, Loop: p.Loop, Wait: n.wait, Frame: n.storyFrame,
+			Action: n.action, AnimIdx: c.AnimIdx, AnimTick: c.AnimTick,
+			LoopAction: n.loopAction, Moving: c.Moving, Frozen: c.Frozen, Leg: n.walk.ActiveLeg(),
+		},
+	}
 }
 
 func snapshotActor(n *npc) savedActor {
@@ -177,11 +210,14 @@ func (g *Game) save(path string) error {
 		}
 	}
 
-	for world, actors := range g.npcs {
-		for _, n := range actors {
-			if n.scripted {
-				visible := !n.data.Hidden
-				saved.StoryActors = append(saved.StoryActors, storyActorState{Name: n.name, Region: world, Facing: n.facing, X: n.actor.X, Y: n.actor.Y, Visible: &visible})
+	if g.heroScript.scripted {
+		saved.HeroScript = &savedScriptStats{Sight: g.heroSight, Running: g.heroScript.data.Running}
+	}
+
+	for _, actors := range g.npcs {
+		for i := range actors {
+			if actors[i].scripted {
+				saved.StoryActors = append(saved.StoryActors, snapshotStoryActor(&actors[i]))
 			}
 		}
 	}
@@ -400,10 +436,20 @@ func (g *Game) restoreWorld(s *saveGame) error {
 }
 
 func (g *Game) restoreScenes(s *saveGame) error {
+	if hero := s.HeroScript; hero != nil {
+		if g.heroScript.data == nil || !hero.valid(g.heroScript.data) {
+			return errors.New("invalid saved hero script")
+		}
+
+		g.heroSight = hero.Sight
+		g.heroScript.data.Sight, g.heroScript.data.Running = hero.Sight, hero.Running
+		g.heroScript.scripted = true
+	}
+
 	for _, state := range s.StoryActors {
 		actors := g.npcs[state.Region]
 
-		i := slices.IndexFunc(actors, func(n npc) bool { return n.name == state.Name })
+		i := slices.IndexFunc(actors, func(n npc) bool { return n.name == state.Name && (state.ID == 0 || state.ID == n.data.ID) })
 		if i < 0 || actors[i].scripted || state.X < 0 || state.X >= worldXPx || state.Y < 0 || state.Y >= worldYPx || state.Facing < 0 || state.Facing >= 16 {
 			return errors.New("invalid story actor")
 		}
@@ -412,6 +458,10 @@ func (g *Game) restoreScenes(s *saveGame) error {
 		n.actor.X, n.actor.Y, n.facing, n.scripted = state.X, state.Y, state.Facing, true
 		if state.Visible != nil {
 			n.data.Hidden = !*state.Visible
+		}
+
+		if state.Script != nil && !n.restoreScript(state.Script) {
+			return fmt.Errorf("invalid saved script for %q", n.name)
 		}
 
 		n.setFrame()
@@ -447,6 +497,76 @@ func (g *Game) restoreScenes(s *saveGame) error {
 	}
 
 	return nil
+}
+
+func (s savedScriptStats) valid(p *agentclass.NPC) bool {
+	return s.Sight >= 0 && s.Sight <= 65535 && !(s.Running && p.CannotRun)
+}
+
+// Only resume on instruction boundaries, never on a frame marker or loop
+// opcode that merely occurs as an operand.
+func (n *npc) validScriptCursor(s *savedScript) bool {
+	p := n.data
+	// A backward jump can leave the loop marker ahead of the cursor.
+	pcOK, loopOK := false, s.Loop == p.Loop
+	frame, known := n.sprites.frames[s.Frame]
+	active := -1
+
+	for pc := 0; pc <= len(p.Program); {
+		if pc == s.PC {
+			pcOK = s.Frame == "" || known && frame == active
+		}
+
+		if pcOK && loopOK {
+			return true
+		}
+
+		cmd := agentclass.ScriptInstruction(p.Program[pc:])
+		if cmd == nil {
+			return false
+		}
+
+		switch cmd[0] {
+		case agentclass.OpSetLoopPoint:
+			loopOK = loopOK || s.Loop == pc
+		case agentclass.OpScriptFrameStart:
+			active = int(cmd[1])
+		case agentclass.OpScriptFrameEnd:
+			active = -1
+		}
+
+		pc += len(cmd)
+	}
+
+	return false
+}
+
+func (n *npc) restoreScript(s *savedScript) bool {
+	p, c := n.data, n.actor
+	if !s.valid(p) || s.Wait < 0 || s.Wait > 65535 || !n.validScriptCursor(s) ||
+		s.Action < 0 || s.Action >= len(p.Actions) || len(p.Actions[s.Action]) == 0 ||
+		s.AnimIdx < 0 || s.AnimIdx > 1<<31-1 || s.AnimTick < 0 || s.AnimTick >= 4 {
+		return false
+	}
+
+	if leg := s.Leg; leg != nil {
+		speed := float64(p.WalkSpeed)
+		if leg.Speed != speed && (p.CannotRun || leg.Speed != 2*speed) {
+			return false
+		}
+
+		n.walk = mover.New(nil, collision.MoverMask, c.X, c.Y, leg.Speed)
+		if !n.walk.ResumeLeg(*leg) {
+			return false
+		}
+	}
+
+	p.Sight, p.Running, p.PC, p.Loop = s.Sight, s.Running, s.PC, s.Loop
+	n.wait, n.storyFrame = s.Wait, s.Frame
+	n.action, n.loopAction = s.Action, s.LoopAction
+	c.AnimIdx, c.AnimTick, c.Moving, c.Frozen = s.AnimIdx, s.AnimTick, s.Moving, s.Frozen
+
+	return true
 }
 
 func (g *Game) restoreActor(s *exitScene, n *npc, state savedActor) error {

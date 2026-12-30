@@ -54,7 +54,6 @@ func (g *Game) storyCall(name string, args []story.Value) {
 		frame := args[1].Text
 		if id, ok := n.sprites.frames[frame]; ok && n.startFrame(id) {
 			n.storyFrame = frame
-			n.scripted = true
 		} else {
 			log.Printf("NPC %q: cannot start %q", n.name, frame)
 		}

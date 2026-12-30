@@ -116,6 +116,41 @@ func New(grid *collision.Grid, mask uint16, x, y, speed float64) *Mover {
 // Moving reports whether a leg is in progress.
 func (m *Mover) Moving() bool { return m.remain > 0 }
 
+// Leg records a committed step without retaining the old collision grid.
+type Leg struct {
+	Direction, Remaining int
+	Speed                float64
+}
+
+func (m *Mover) ActiveLeg() *Leg {
+	if m == nil || !m.Moving() {
+		return nil
+	}
+
+	return &Leg{Direction: m.dir, Remaining: m.remain, Speed: m.legSpeed}
+}
+
+// ResumeLeg reconstructs the original destination from the saved feet position.
+func (m *Mover) ResumeLeg(leg Leg) bool {
+	if leg.Direction < 0 || leg.Direction >= len(vel16) || leg.Remaining <= 0 || m.Speed <= 0 {
+		return false
+	}
+
+	m.commit(leg.Direction)
+
+	elapsed := m.remain - leg.Remaining
+	if elapsed <= 0 {
+		m.stop()
+		return false
+	}
+
+	m.occX -= float64(elapsed) * m.vx
+	m.occY -= float64(elapsed) * m.vy
+	m.remain = leg.Remaining
+
+	return true
+}
+
 // CellIndex returns the occupancy cell (leg destination, or standing cell
 // when idle) — what a debug overlay should highlight as the agent's cell.
 func (m *Mover) CellIndex() (int, bool) {
