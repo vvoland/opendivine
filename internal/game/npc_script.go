@@ -88,6 +88,11 @@ func (g *Game) stepNPC(n *npc) bool {
 			}
 
 			n.wait = max(0, int(cmd[1])-1)
+		case agentclass.OpGoto:
+			// Relocated jumps address program words, including idle look loops.
+			p.PC = int(cmd[1])
+
+			continue
 		case agentclass.OpJumpToLoopPoint:
 			if p.Loop >= len(p.Program) || p.Program[p.Loop] != agentclass.OpSetLoopPoint || p.Loop+1 == p.PC {
 				return false

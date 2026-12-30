@@ -94,6 +94,16 @@ func (g *Game) startDialog(name string, group uint32) bool {
 		return false
 	}
 
+	// Both clicks and scripted greetings turn the hero toward the speaker
+	// (div.exe 0x4a5905, 0x513a57). The speaker follows its own script.
+	if n := g.sceneActor(name); n != nil && g.player != nil {
+		g.player.Step(0, 0, false)
+
+		if dx, dy := n.actor.X-g.player.X, n.actor.Y-g.player.Y; dx != 0 || dy != 0 {
+			g.player.Face(dx, dy)
+		}
+	}
+
 	c.plate.scroll = 0
 	c.plate.drag.active = false
 	c.plate.history = nil

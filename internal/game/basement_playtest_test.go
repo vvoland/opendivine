@@ -631,6 +631,8 @@ func TestPlayBasementExit(t *testing.T) {
 	assert.Assert(t, g.talk.Active())
 	assert.Equal(t, g.talk.speaker, "Joram")
 	assert.Equal(t, g.talk.Answer().Index, uint32(7194))
+	assert.Assert(t, !g.player.Moving)
+	assert.Equal(t, g.player.Dir, 5) // northwest toward Joram, not along the approach
 	assert.Assert(t, len(g.talk.Answer().Text) > 0)
 
 	var clicks []nsound.Key
@@ -1109,10 +1111,14 @@ func TestPlayHerbDelivery(t *testing.T) {
 	// George and the counter overlap here. The player is across the counter,
 	// outside object reach but still close enough to talk.
 	g.player.X, g.player.Y = 7328, 5748
+	g.player.Face(0, 1) // turn away before clicking across the counter
+	g.advanceNPCs()
+	assert.Equal(t, g.sceneActor("George").facing, 8) // south, toward the hero
 	assert.Equal(t, g.hoverObjectAt(7341, 5593), -1)
 	g.clickWorld(7341, 5593)
 	assert.Assert(t, g.talk.Active())
 	assert.Equal(t, g.talk.speaker, "George")
+	assert.Equal(t, g.player.Dir, 6)
 	g.talk.Close()
 	// Both shop keys exist in the world but start invisible.
 	for _, pos := range [][2]float64{{7432, 5704}, {7499, 5659}} {
