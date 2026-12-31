@@ -87,7 +87,7 @@ func (p *dialogPlate) load(dir string, ui *plateAssets) error {
 
 	for name, f := range map[string]*dialogForm{"DualDialog": &p.dual, "DialogLog": &p.log, "Monologue": &p.mono} {
 		form := ui.forms["dialogpl"][name]
-		if err := f.scrollControl.load(ui, form.Child("subwindow", -1)); err != nil {
+		if err := f.load(ui, form.Child("subwindow", -1)); err != nil {
 			return fmt.Errorf("%s: %w", name, err)
 		}
 

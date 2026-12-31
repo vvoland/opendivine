@@ -501,7 +501,7 @@ func (g *Game) restoreScenes(s *saveGame) error {
 }
 
 func (s savedScriptStats) valid(p *agentclass.NPC) bool {
-	return s.Sight >= 0 && s.Sight <= 65535 && !(s.Running && p.CannotRun)
+	return s.Sight >= 0 && s.Sight <= 65535 && (!s.Running || !p.CannotRun)
 }
 
 // Only resume on instruction boundaries, never on a frame marker or loop
