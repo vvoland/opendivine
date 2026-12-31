@@ -5,7 +5,7 @@ You can loot the basement, meet Joram, watch Lanilor and Mardaneus argue, and co
 Monster combat, character progression and most story events are still missing.
 
 This page tracks the *player experience*.
-See [ROADMAP.md](ROADMAP.md) for the engineering plan and [RE_STATUS.md](RE_STATUS.md) for reverse-engineering progress.
+See [ROADMAP.md](ROADMAP.md) for the engineering plan and [re_docs](re_docs/) for reverse-engineering notes.
 
 ## Exploring the world
 
@@ -16,21 +16,23 @@ See [ROADMAP.md](ROADMAP.md) for the engineering plan and [RE_STATUS.md](RE_STAT
 - [x] Walls and furniture block you (the engine's cell-grid collision; opening a door really unblocks its cells)
 - [x] Walk around obstacles to reach pickups and some interactive objects
 - [ ] General pathfinding for click-to-walk destinations
-- [ ] Roofs hide when you step inside a building
+- [x] Roofs fade when you enter or leave a building in Aleroth
+- [x] See your hero through roofs and walls when walking behind buildings
+- [x] Reveal the map as you explore and keep explored ground visible when revisiting an area in the same session
 - [ ] Day/night cycle (light tint, clock)
 - [ ] Weather
 - [ ] Map / minimap
 
 ## Your character
 
-- [x] Choose a hero and walk or run with all six character models
+- [x] Walk or run with all six heroes, spending and recovering stamina
 - [x] Show equipped gear and draw weapons in combat mode
 - [x] View attributes and equipment, track health, mana, stamina and experience
 - [ ] Level up and learn skills
 
 ## Items
 
-- [x] Inspect and pick up equipment, potions and quest items
+- [x] Hold Alt to reveal item labels, inspect stats and click a label to pick up the item
 - [x] Organize inventory and equip weapons and armour
 - [x] Keep equipment condition across pickup and reload
 - [ ] Generate the full range of item modifiers
@@ -46,7 +48,8 @@ See [ROADMAP.md](ROADMAP.md) for the engineering plan and [RE_STATUS.md](RE_STAT
 
 ## Story & people
 
-- [x] Meet village NPCs and see scripted movement in the opening scenes
+- [x] Watch the camera follow the healers during their argument, with the HUD hidden
+- [x] See NPCs turn, walk around obstacles and follow one another in scripted scenes
 - [x] Choose dialogue replies and review conversation history
 - [x] Track dialogue-driven quests in the journal and hand over quest items
 - [ ] General NPC schedules and reactions
@@ -54,7 +57,7 @@ See [ROADMAP.md](ROADMAP.md) for the engineering plan and [RE_STATUS.md](RE_STAT
 
 ## Doors, chests & the interactive world
 
-- [x] Open and close doors
+- [x] Watch doors swing open and chest lids lift as you use them
 - [x] Extinguish and relight candles and torches
 - [x] Break objects in combat mode, including multi-stage destruction
 - [x] Open unlocked containers and take items from their inventories
@@ -73,5 +76,8 @@ See [ROADMAP.md](ROADMAP.md) for the engineering plan and [RE_STATUS.md](RE_STAT
 
 ## Saving
 
+OpenDivine uses its own saves and does not plan to load saves from the original game.
+
 - [x] Quicksave while stationary outside conversations and cutscenes, then reload in play or from the menu
-- [ ] Multiple save slots and original game save compatibility
+- [x] Restore your inventory, equipment, quest progress, changed objects and NPC movement on reload
+- [ ] Multiple save slots

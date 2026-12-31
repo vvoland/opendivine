@@ -1,7 +1,8 @@
 # Roadmap — implementing the full game
 
-Every step to a complete OpenDivine, dependency-ordered. Each leaf is intended
-to be one small, reviewable change; each cites the RE doc that specs it.
+This engineering checklist tracks progress toward the full game.
+Checked tasks cover the scope stated, not necessarily every use of a system in the campaign.
+See [STATUS.md](STATUS.md) for what you can play today.
 
 ## 0. Simulation foundation
 
@@ -18,13 +19,14 @@ to be one small, reviewable change; each cites the RE doc that specs it.
   - [x] `fcn.0056f3c0` walkability: DIR16 destination + corner/pass-through chains (cell-space test, `internal/game/collision`)
   - [x] the 80-unit climb gate in walkability, fed by the loaded height bytes
   - [x] the 16-direction greedy leg stepper for the player: discrete occupancy cell + interpolated sprite, blocked-leg re-aim slide (`internal/game/mover`)
-  - [ ] extend the stepper to NPCs and the blocked-leg full stop
+  - [x] commit scripted NPC movement one checked leg at a time; stop when blocked and recheck the route between legs
   - [ ] pin the player-path mask (steppers use 0x13; we add the closed-door bit so closed doors block, unverified against the engine)
 - [ ] Pathfinding — [pathfinding](re_docs/pathfinding.md)
-  - [ ] half-cell walkability grid from collide + height
-  - [ ] A*: 8-dir, displacement-derived costs, 80-unit climb cap
+  - [x] share the 32-pixel walkability grid, corner checks and climb gate between movement and route planning
+  - [x] fixed story walks: try a compact straight line, then bidirectional A* with 16 direction costs (`internal/game/npc_route.go`)
+  - [x] find a reachable position for pickups and supported object interactions (`internal/game/pickup.go`)
   - [ ] click-to-walk uses the planner (replace straight-line + wall slide)
-  - [ ] reach tests for interaction/combat use the walkability tester
+  - [ ] verify reach and line-of-attack checks for general interactions and combat
 - [ ] Height map — [formats/world](re_docs/formats/world.md), [cell-grid](re_docs/cell-grid.md)
   - [x] load `height.x<n>`; per-cell height query
   - [x] terrain feeds collision: `loadRegion` → `Grid.LoadHeights`, the base height per cell, the climb bit derived from it (140,170 cells in region 0) and the map's own blockers (78,547) — the only walls no object record supplies
@@ -35,64 +37,74 @@ to be one small, reviewable change; each cites the RE doc that specs it.
 
 - [ ] Roofs — [formats/roofs](re_docs/formats/roofs.md)
   - [x] `roofs.dat` decoded (format work done)
-  - [ ] load + render roof overlays from `roofs.000`
+  - [x] load and render roof overlays from `roofs.000`
+  - [x] fade roofs using indoor cells and diagonal doorway boundaries, following the camera target during cutaways
+  - [x] show the obscured hero through roofs and foreground objects without revealing the interior
   - [ ] depth-band cut lines (A/B lists) for correct sorting
-  - [ ] Roof Mode: hide/fade the roof covering the player (footprint + `dh_house` test)
+  - [ ] replace the lower map 2 footprint fallback with the `dh_house` image test
 - [ ] Day/night lighting — [lighting](re_docs/lighting.md)
   - [ ] gradsmal ramp load; CTwilight cursor (night 0 / day 320 / two 121-step ramps)
   - [ ] screen tint application
   - [ ] weather-dim and underground-night overrides
 - [ ] Regions — [formats/region](re_docs/formats/region.md)
-  - [ ] load `region.00N` polygons; winding point-in-polygon query
-  - [ ] player region tracking (events on enter/leave)
-- [ ] Shroud (fog of war) — [formats/shroud](re_docs/formats/shroud.md)
-  - [ ] load `shroud.x<n>`; reveal on region entry; render
+  - [x] load `region.00N` polygons and query them for music and shroud boundaries
+  - [ ] general enter/leave events for named regions
+- [x] Shroud (fog of war) — [formats/shroud](re_docs/formats/shroud.md)
+  - [x] load `shroud.x<n>`, reveal explored ground and render the shroud
+  - [x] apply surface and dungeon masks and restore explored ground on return within a session
 - [ ] Audio — [formats/sound](re_docs/formats/sound.md), [sound-runtime](re_docs/sound-runtime.md)
-  - [ ] music.dat section 3 parser (5 lists per region)
-  - [ ] zone music: L0 pick, weighted random, region-driven
+  - [x] parse `music.dat` tracks, ambients and five lists per zone
+  - [x] play menu and zone music, fade between tracks and keep shared tracks playing across boundaries
+  - [ ] match the original playlist and silence timing (the current L0 pick is uniform; entry values set volume)
   - [ ] ambients: L3 day / L4 night by clock hour (night = h<5 or ≥23)
-  - [ ] `nsound.dat` SFX bank; positional playback
+  - [x] resolve `nsound.dat` effects for footsteps, pickups, object use and interface controls
+  - [x] play localized conversation and cutscene speech from `voice.cmp`
+  - [ ] positional sound playback
   - [ ] EAX-style reverb regions (optional) — [formats/reverbs](re_docs/formats/reverbs.md)
 - [ ] Minimap / automap — [formats/automap](re_docs/formats/automap.md)
 
 ## 2. The dynamic world (objects & items)
 
 - [ ] Object instances — [formats/osi-static](re_docs/formats/osi-static.md)
-  - [ ] load `objects.x<n>` (28-byte records) + `extfree.x<n>`
-  - [ ] overlay instances on the static world (cell-entry handle bits 12..31)
-  - [ ] instance flags drive state: `sb_closed`/`sb_locked`/`sb_invisible`/`sb_broken`
-  - [ ] value-pool reads (key id, lock, transform target; MSB-first widths)
+  - [x] resolve `world.x<n>` placement handles to matching 28-byte `objects.x<n>` records
+  - [x] use instance flags for closed, locked, invisible and broken objects
+  - [x] read packed story IDs, container handles, quantities and trap links
+  - [ ] handle `extfree.x<n>` and the remaining packed properties, including keys and transform targets
 - [ ] Interaction v2 — [object-interaction](re_docs/object-interaction.md)
-  - [x] doors/chests toggle open (basic, catalogue flags)
-  - [ ] state from the *instance* record, persisted
+  - [x] animate doors and chests, update collision and play open/close sounds
+  - [x] toggle lights and break destructible objects through their damage stages
+  - [x] persist changed placements, door state and looted container slots in quicksaves
+  - [x] highlight usable objects and support item labels, tooltips and label clicks
   - [ ] locks: `sb_locked` + key-in-inventory unlock (`sb_key` value)
-  - [ ] open/close sounds (slots 8/9)
   - [ ] levers → linked-target propagation
   - [ ] `sb_transforms`: use-A-on-B transform codes — `objects.dat` recipes
   - [ ] tile-based use-target resolution (replace sprite-rect click heuristic)
 - [ ] Item instances — [items](re_docs/items.md)
+  - [x] generate equipment condition and retain it across pickup, equipping and reload
   - [ ] load `items.000` (CItem entries, generated-stat blobs)
   - [ ] CItem runtime model (durability, identified, boosts, charms)
 - [ ] Inventories — [inventory](re_docs/inventory.md)
-  - [ ] TRamFile pairs (`inv.i*/b*`): containers + 40-byte slot records
-  - [ ] pickup / drop (world object ↔ inventory record)
-  - [ ] stacking + `SplitItem` semantics
+  - [x] read container contents and 40-byte slots from `inv.i1` / `inv.b1`
+  - [x] pick up world items, loot containers, group quantity stacks and hand over quest items
+  - [ ] drop items back into the world
+  - [ ] split stacks and cover the remaining inventory record types
 - [ ] Books & signs — [formats/books](re_docs/formats/books.md)
   - [ ] `books.000` (or `books.txt`) load; reader UI; BookImagePlate illustrations
 
 ## 3. Character systems
 
 - [ ] Stats — [stats](re_docs/stats.md)
+  - [x] display starting attributes and resource values; drain stamina while running and recover it at rest
   - [ ] CStats base/effective blocks; per-class coefficient derivation
   - [ ] timed-boost list (types 0..13 fold)
   - [ ] equipment fold: 11-slot CItem array, fixpoint recompute (slot-1 port)
-- [ ] Equipment — [clothing](re_docs/clothing.md), [render-hero](re_docs/render-hero.md)
-  - [ ] equip/unequip against the slot map (0 helmet / 2 torso / 3 weapon / 4 shield / 7 leggings)
-  - [ ] sprite recompose from worn ClothingCodes (composer already ported)
-  - [ ] two-handed weapon hides the shield layer
+- [x] Equipment and appearance — [clothing](re_docs/clothing.md), [render-hero](re_docs/render-hero.md)
+  - [x] equip and unequip items by slot, checking attribute requirements
+  - [x] compose the hero from worn clothing codes and keep drawn weapons visible during movement
+  - [x] hide the shield layer when wielding a two-handed weapon
 - [ ] Inventory & character UI — [gui](re_docs/gui.md)
-  - [ ] inventory plate (grid from slot records, drag, equip)
-  - [ ] status plate (attributes, +/− point spend)
+  - [x] inventory tabs, item dragging, equipment slots and attribute display without pausing
+  - [ ] spend attribute points on the status plate
 - [ ] Consumables — [consumables](re_docs/consumables.md)
   - [ ] use handler: restore/cure/invisibility/boost cases, props magnitudes
 - [ ] Progression — [progression](re_docs/progression.md)
@@ -112,11 +124,13 @@ to be one small, reviewable change; each cites the RE doc that specs it.
   - [ ] `eggs.000` load; agents from class templates (deterministic stats)
   - [ ] monstergen: region → group → weighted class distribution
 - [ ] NPC rendering
-  - [ ] hero-bank NPCs (same pipeline); monster sprite banks
-  - [ ] animation slots per class (data.000 dir counts)
+  - [x] render placed NPCs with class animation slots, mirrored facings, foot anchors and playback timing
+  - [ ] cover hero-bank NPCs and monster sprite banks
 - [ ] Scripted behaviour — [npc-ai](re_docs/npc-ai.md)
-  - [ ] agentscript parser (~70 commands) + per-tick runner
-  - [ ] loop points, perception commands, fight-mode commands
+  - [x] decode agent instructions and run supported frames, waits, jumps and loops per tick
+  - [x] walk, run, approach, follow and turn toward actors; play scripted actions and move the hero in cutscenes
+  - [x] dispatch NPC script events and handle sight changes, hiding and revealing actors
+  - [ ] implement the remaining agent commands, including combat behaviour
 - [ ] Native behaviours — [ai-behaviour](re_docs/ai-behaviour.md)
   - [ ] 17 personality ticks (perceive→move / move-only / action-only families)
   - [ ] 7 group tactics
@@ -129,6 +143,7 @@ to be one small, reviewable change; each cites the RE doc that specs it.
 
 ## 5. Combat
 
+- [x] draw and sheathe weapons, switch to unarmed animations and attack breakable objects
 - [ ] Melee resolution — [combat](re_docs/combat.md)
   - [ ] to-hit: closed-form chance (offense/defense/level-diff/mastery), clamp 20–95
   - [ ] damage fold: 12-step recipe (class core, equipment dice + wear, keyword/skill procs, Shield Bash, Increased Damage, mastery switch, dodge)
@@ -169,28 +184,35 @@ to be one small, reviewable change; each cites the RE doc that specs it.
 ## 7. Story
 
 - [ ] Osiris engine — [osiris](re_docs/osiris.md)
-  - [ ] `story.000` loader (XOR-0xAD strings, symbol/function tables, 8 node kinds, adaptors/dbases, goals)
-  - [ ] RETE match/fire cycle (events → joins → rule actions)
-  - [ ] goal INIT/KB/EXIT lifecycle
+  - [x] decode `story.000` tables, compiled nodes, adaptors, databases, goals and actions
+  - [x] evaluate event-driven rules, joins, database changes and procedures used by the opening quests
+  - [x] run goal exit actions and activate supported single-parent child goals
+  - [ ] complete the goal lifecycle and remaining rule semantics for the full campaign
   - [ ] DIV function bindings — incremental, quest-driven (1175 total)
 - [ ] Dialogue — [dialogue](re_docs/dialogue.md)
-  - [ ] `dialogs.000` node tree; condition-list gating; weighted question order
-  - [ ] conversation UI; DIALOG_EVENT flag bridge to Osiris
-  - [ ] localized text (`dialogtxt.dat`) + voice hooks — [localization](re_docs/localization.md)
+  - [x] load `dialogs.div` and `dialogs.000`, filter by conditions and select eligible greetings by priority
+  - [x] display portraits, replies, conversation history and monologues; bridge dialogue events to Osiris
+  - [x] localized text (`dialogtxt.dat`) and voice hooks — [localization](re_docs/localization.md)
+  - [ ] verify question ordering and remaining dialogue conditions across the campaign
 - [ ] Journal — [quest-log](re_docs/quest-log.md)
-  - [ ] diary flags → journal entries; bestiary; conversation log
+  - [x] show quest entries and updates, jump to the latest entry and filter completed quests
+  - [ ] bestiary and persistent conversation log
 - [ ] World triggers
-  - [ ] teleporters — [teleporters](re_docs/teleporters.md)
-  - [ ] named locations (script targets) — [formats/location](re_docs/formats/location.md)
+  - [x] resolve named locations for script targets and same-map ladder and hatch destinations — [formats/location](re_docs/formats/location.md)
+  - [x] follow speakers, control the shroud and hide the HUD during scripted cutaways
+  - [ ] cross-map travel and general teleporters — [teleporters](re_docs/teleporters.md)
   - [ ] no-magic zones — region lists
 
 ## 8. Persistence
 
-- [ ] Save/load — [formats/savegame](re_docs/formats/savegame.md)
-  - [ ] 25-block `data.000` reader (spec machine-validated byte-exact)
-  - [ ] writer (round-trip the shipped template)
-  - [ ] dynamic-file bundling: map copies + Huffman `group.c*` — [formats/hufmann](re_docs/formats/hufmann.md)
-  - [ ] save/load UI in the menu
+OpenDivine uses its own save format.
+Loading saves from the original game is not a goal.
+
+- [x] OpenDivine quicksave (`quicksave.json`)
+  - [x] save while stationary outside conversations and cutscenes; reload in play or from the main menu
+  - [x] restore hero state, inventory, equipment, changed objects, dialogue flags, story progress and journal entries
+  - [x] resume scripted actors with their visibility, animation, script position and active movement leg
+- [ ] Multiple save slots and save selection in the menu
 
 ## 9. Economy & generation
 
@@ -208,9 +230,10 @@ to be one small, reviewable change; each cites the RE doc that specs it.
 - [ ] Traps — [traps](re_docs/traps.md)
 - [ ] Weather (rain/storm/lightning) — [weather](re_docs/weather.md)
 - [ ] GUI plates — incremental per plate — [gui](re_docs/gui.md)
-  - [ ] `.bmg` layouts from `flat.cmp`; divevent handler dispatch
+  - [x] load `.bmg` layouts from `flat.cmp` for supported panels and scale the interface at 1×, 2× or 4×
+  - [ ] remaining HUD actions, panels and `divevent` dispatch
 - [ ] FMV playback (intro/outro `.bik`) — [fmv](re_docs/fmv.md)
-- [ ] Localization: text.cmp, `.fnt` fonts — [localization](re_docs/localization.md), [formats/fnt](re_docs/formats/fnt.md)
+- [x] Load `text.cmp` labels and `.fnt` fonts for the implemented interface — [localization](re_docs/localization.md), [formats/fnt](re_docs/formats/fnt.md)
 - [ ] Minor mechanics: camera defs, ambient birds — [minor-mechanics](re_docs/minor-mechanics.md)
 - [ ] Rendering fidelity gaps — [render-trace](re_docs/render-trace.md)
   - [ ] gore back-emit pass (z=30000)
