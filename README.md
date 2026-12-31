@@ -38,9 +38,15 @@ go install grono.dev/opendivine@latest
 opendivine
 ```
 
-OpenDivine looks for the install at `-gamedata <path>`, then `$OPENDIVINE_GAMEDATA`, `./gamedata`, and finally the standard Steam and GOG paths.
+OpenDivine looks for `OPENDIVINE_GAMEDATA`, then `./gamedata`, then Steam and GOG installations.
+It checks Steam’s additional library folders, Flatpak Steam on Linux, and the registered Steam and GOG paths on Windows.
+If detection fails, pass the folder containing `div.exe`, `main` and `static`:
 
-On failure it prints every path it tried.
+```sh
+opendivine -gamedata "/path/to/Divine Divinity"
+```
+
+An explicit `-gamedata` path overrides automatic detection.
 
 Choose **New Game** and click a hero or use Left/Right to select one.
 Use Up/Down to cycle portraits, type to replace the default name, and use the bottom arrows to set difficulty.
