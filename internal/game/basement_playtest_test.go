@@ -1193,6 +1193,7 @@ func TestPlayHerbDelivery(t *testing.T) {
 	const closedX, openX = 7606, 7550
 	door := findDoor(closedX)
 	assert.Assert(t, door.locked())
+	assert.Assert(t, g.roofAt(7341, 5593), "shop interior visible from the street")
 	p := playtest{t: t, game: g}
 	t.Cleanup(p.logFailure)
 	waitScene := func() {
@@ -1207,6 +1208,7 @@ func TestPlayHerbDelivery(t *testing.T) {
 	}
 	// Approach from outside. The argument and departure precede the shop greeting.
 	p.step(0, 0)
+	assert.Assert(t, !g.roofAt(7341, 5593), "roof covers the argument")
 	waitScene()
 	assert.Assert(t, g.talk.Active())
 	assert.Equal(t, g.talk.speaker, "Tutamun")
@@ -1228,6 +1230,7 @@ func TestPlayHerbDelivery(t *testing.T) {
 	// George and the counter overlap here. The player is across the counter,
 	// outside object reach but still close enough to talk.
 	g.player.X, g.player.Y = 7328, 5748
+	assert.Assert(t, !g.roofAt(7341, 5593), "roof covers the counter indoors")
 	g.player.Face(0, 1) // turn away before clicking across the counter
 	g.advanceNPCs()
 	assert.Equal(t, g.sceneActor("George").facing, 8) // south, toward the hero

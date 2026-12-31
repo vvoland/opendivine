@@ -46,6 +46,10 @@ func (g *Game) loadRegion(n int) error {
 		return err
 	}
 
+	if err := g.loadRoofs(); err != nil {
+		return fmt.Errorf("load roofs: %w", err)
+	}
+
 	heap, landings, err := g.loadTeleports()
 	if err != nil {
 		log.Printf("region %d teleports: %v", n, err)
@@ -56,6 +60,7 @@ func (g *Game) loadRegion(n int) error {
 	slots, _ := os.ReadFile(g.gameDir + "/main/startup/inv.b1")
 
 	if err := world.Walk(worldBytes, func(cellX, cellY int, c world.Cell) {
+		g.rooms[(cellY/cellPx)*worldCellsX+cellX/cellPx] = c.HeaderByte7
 		hasFloor := c.FloorTileID != tileVoid
 
 		// Cells with floor=0 AND no overlay can also still be skipped, the engine

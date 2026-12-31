@@ -35,6 +35,10 @@ func (g *Game) visibleShroud() *shroud {
 }
 
 func (g *Game) hoverObjectAt(wx, wy float64) int {
+	if g.roofAt(wx, wy) {
+		return -1
+	}
+
 	if s := g.visibleShroud(); s != nil && s.opaqueAt(wx, wy) {
 		return -1
 	}
@@ -71,6 +75,10 @@ func (g *Game) worldTargetAt(mx, my int) int {
 	}
 
 	wx, wy := g.screenToWorld(mx, my)
+	if g.roofAt(wx, wy) {
+		return -1
+	}
+
 	if s := g.visibleShroud(); s != nil && s.opaqueAt(wx, wy) {
 		return -1
 	}
@@ -512,6 +520,11 @@ func (g *Game) Draw(screen *ebiten.Image) {
 			vector.StrokeLine(screen, float32(px), float32(py+size), float32(px-size), float32(py), 1, c, false)
 			vector.StrokeLine(screen, float32(px-size), float32(py), float32(px), float32(py-size), 1, c, false)
 		}
+	}
+
+	if g.showObjects {
+		view := image.Rect(int(viewMinX), int(viewMinY), int(math.Ceil(viewMaxX)), int(math.Ceil(viewMaxY)))
+		g.drawRoofs(screen, view, worldToScreen)
 	}
 
 	if s := g.visibleShroud(); s != nil {

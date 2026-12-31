@@ -198,12 +198,13 @@ func (g *Game) Update() error {
 func (g *Game) clickWorld(wx, wy float64) {
 	g.useRoute, g.strike = nil, nil
 
-	if name := g.dialogNPCAt(wx, wy); name != "" {
+	covered := g.roofAt(wx, wy)
+	if name := g.dialogNPCAt(wx, wy); !covered && name != "" {
 		g.talkTo(name)
 		return
 	}
 
-	g.steering = !g.tryInteract(wx, wy)
+	g.steering = covered || !g.tryInteract(wx, wy)
 	if g.steering {
 		g.destX, g.destY = wx, wy
 		g.hasDest = true

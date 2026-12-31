@@ -51,7 +51,7 @@ func (g *Game) objectLabels() []objectLabel {
 		}
 
 		pos := image.Pt(int((float64(x)-g.camX)*g.zoom)+g.winW/2, int((float64(y)-g.camY)*g.zoom)+g.winH/2)
-		if !pos.In(view) || shroud != nil && shroud.opaqueAt(float64(ax), float64(ay)) {
+		if !pos.In(view) || shroud != nil && shroud.opaqueAt(float64(ax), float64(ay)) || g.roofAt(float64(ax), float64(ay)) {
 			continue
 		}
 
