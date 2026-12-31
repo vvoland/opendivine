@@ -69,13 +69,42 @@ func (g *Game) roofHidden(r *buildingRoof) bool {
 	}
 
 	p := image.Pt(int(x), int(y))
-	if p.X < 0 || p.Y < 0 || p.X >= worldXPx || p.Y >= worldYPx || !p.In(r.Bounds) {
+	if p.X < 0 || p.Y < 0 || p.X >= worldXPx || p.Y >= worldYPx {
 		return false
 	}
 
-	const indoor = 0x04
+	// 0x58fb85 switches the whole roof layer, not just the image above
+	// the actor. A doorway can be indoors but below the drawn eaves.
+	if p.Y >= surfaceBoundaryY {
+		// The lower half of map 2 has a separate house-image test.
+		// Keep the footprint check there until those masks are available.
+		if g.region != 2 {
+			return true
+		}
 
-	return g.rooms[p.Y/cellPx*worldCellsX+p.X/cellPx]&indoor != 0
+		if !p.In(r.Bounds) {
+			return false
+		}
+	}
+
+	// 0x5984b0 splits boundary cells along the descending diagonal.
+	const (
+		indoor = 0x04
+		upper  = 0x10
+		lower  = 0x20
+	)
+
+	flags := g.rooms[p.Y/cellPx*worldCellsX+p.X/cellPx]
+	if flags&indoor == 0 {
+		return false
+	}
+
+	offset := p.X%cellPx + p.Y%cellPx
+	if flags&upper != 0 {
+		return offset <= cellPx
+	}
+
+	return flags&lower == 0 || offset > cellPx
 }
 
 func (r *buildingRoof) load() bool {

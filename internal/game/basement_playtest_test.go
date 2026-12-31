@@ -1212,6 +1212,7 @@ func TestPlayHerbDelivery(t *testing.T) {
 	waitScene()
 	assert.Assert(t, g.talk.Active())
 	assert.Equal(t, g.talk.speaker, "Tutamun")
+	assert.Assert(t, g.roofAt(7341, 5593), "outdoor dialogue should leave the shop covered")
 	g.talk.Close()
 	waitScene()
 	// The departure callback starts the final frame on the next tick.
@@ -1225,6 +1226,7 @@ func TestPlayHerbDelivery(t *testing.T) {
 	}
 	assert.Assert(t, g.talk.Active())
 	assert.Equal(t, g.talk.speaker, "George")
+	assert.Assert(t, !g.roofAt(7341, 5593), "roof covers the shop greeting")
 	g.talk.Close()
 	assert.Assert(t, door.locked())
 	// George and the counter overlap here. The player is across the counter,
