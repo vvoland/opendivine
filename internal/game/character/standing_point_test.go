@@ -13,6 +13,7 @@ import (
 
 func TestHeroStandingPoints(t *testing.T) {
 	t.Parallel()
+
 	for class, want := range map[string]image.Point{
 		"surm": {113, 152}, "surf": {108, 144}, "warm": {114, 152}, "warf": {108, 144}, "wizm": {113, 192}, "wizf": {108, 177},
 	} {

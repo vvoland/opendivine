@@ -71,7 +71,6 @@ func (g *Game) storyCall(name string, args []story.Value) {
 			n.scripted = true
 		}
 	case "SceneIsRunning":
-
 		if args[1].Bits != 0 {
 			g.cutaway = &exitScene{scripted: true, hideShroud: e.hideShroud}
 		} else if g.cutaway != nil && g.cutaway.scripted {

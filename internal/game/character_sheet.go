@@ -167,6 +167,7 @@ func (g *Game) updateInventory() bool {
 		g.closeContainer()
 
 		b.plates = b.plates[:0]
+
 		return true
 	}
 

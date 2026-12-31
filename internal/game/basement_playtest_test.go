@@ -54,9 +54,11 @@ func TestPlayStartupNPCs(t *testing.T) {
 	assert.Assert(t, !simon.inView(x-64, y-128, x+64, y+32) && !observer.heroSees(&simon))
 	assert.Equal(t, observer.dialogNPCAt(x, y-10), "")
 	assert.Assert(t, simon.startFrame(117))
+
 	for range 3 {
 		observer.stepNPC(&simon)
 	}
+
 	assert.Assert(t, simon.inView(x-64, y-128, x+64, y+32) && observer.heroSees(&simon))
 	assert.Equal(t, observer.dialogNPCAt(x, y-10), "Simon")
 	assert.Assert(t, seen["George"].actor.StandingSprite != seen["Joram"].actor.StandingSprite)
@@ -104,8 +106,10 @@ func TestPlayStartupNPCs(t *testing.T) {
 
 func TestPlayNPCActions(t *testing.T) {
 	t.Parallel()
+
 	worlds, err := loadNPCs("../../gamedata", nil)
 	assert.NilError(t, err)
+
 	g := &Game{npcs: worlds}
 	n := g.sceneActor("Lanilor")
 	assert.Assert(t, n != nil)
@@ -114,19 +118,24 @@ func TestPlayNPCActions(t *testing.T) {
 	// Lanilor's program requests action 16. Use the same sequence for
 	// both commands to isolate the difference at the end of playback.
 	assert.Assert(t, len(n.data.Actions[16]) > 0)
+
 	idle := n.actor.StandingSprite
 	for _, op := range []uint16{agentclass.OpChangeAction, agentclass.OpLoopingAction} {
 		n.data.Program, n.data.PC = []uint16{op, 16}, 0
+
 		g.advanceNPCs()
 		assert.Equal(t, n.actor.AnimIdx, 0)
 		assert.Equal(t, n.actor.AnimTick, 0)
 		first := n.actor.StandingSprite
 		assert.Assert(t, first != idle)
+
 		frames := int(n.sprites.animations.Records[n.animationID()].FrameCount)
 		assert.Assert(t, frames > 0)
+
 		for i := 0; i < frames*8 && n.action != 0 && n.actor.AnimIdx < frames; i++ {
 			g.advanceNPCs()
 		}
+
 		assert.Equal(t, n.action != 0, op == agentclass.OpLoopingAction)
 		assert.Equal(t, n.actor.StandingSprite == first, op == agentclass.OpLoopingAction)
 	}
@@ -134,32 +143,43 @@ func TestPlayNPCActions(t *testing.T) {
 
 func TestPlayPatrolFollow(t *testing.T) {
 	t.Parallel()
+
 	worlds, err := loadNPCs("../../gamedata", nil)
 	assert.NilError(t, err)
 	// Retain the shipped patrol loop and leader binding on an open grid.
 	g := &Game{npcs: worlds, walkGrid: collision.NewGrid()}
+
 	var follower *npc
+
 	for region := range worlds {
 		g.region = region
 		if follower = g.sceneActor("Verdistis Patrol2"); follower != nil {
 			break
 		}
 	}
+
 	assert.Assert(t, follower != nil)
+
 	leader := g.scriptTarget(496)
 	assert.Assert(t, leader != nil)
+
 	follower.actor.X, follower.actor.Y = 512, 512
 	leader.X, leader.Y = 832, 512
+
 	assert.Assert(t, g.stepNPC(follower) && follower.data.Running)
+
 	for range 100 {
 		g.stepNPC(follower)
 	}
+
 	x := follower.actor.X
 	assert.Assert(t, x > 512 && x < leader.X && !follower.data.Running)
 	leader.X += 320
+
 	for range 4 {
 		g.stepNPC(follower)
 	}
+
 	assert.Assert(t, follower.data.Running && follower.actor.X > x)
 }
 
@@ -170,19 +190,23 @@ func TestPlayResumeNPCWalk(t *testing.T) {
 		Class: "warm", Zoom: 1, Dir: -1, WalkFrame: -1, Slot: -1})
 	assert.NilError(t, err)
 	assert.NilError(t, g.startNPCFrame(44))
+
 	n := g.sceneActor("Lanilor")
 	for i := 0; i < 120 && !n.actor.Moving; i++ {
 		g.advanceNPCs()
 	}
+
 	assert.Assert(t, n.actor.Moving)
 	n.data.Sight, n.data.Running = 6, true
 	path := filepath.Join(t.TempDir(), "walking.json")
 	assert.NilError(t, g.save(path))
 	loaded, err := loadGame(g.cfg, path)
 	assert.NilError(t, err)
+
 	other := loaded.sceneActor("Lanilor")
 	assert.Equal(t, other.data.Sight, 6)
 	assert.Assert(t, other.data.Running)
+
 	for range 120 {
 		assert.Equal(t, other.actor.X, n.actor.X)
 		assert.Equal(t, other.actor.Y, n.actor.Y)
@@ -192,6 +216,7 @@ func TestPlayResumeNPCWalk(t *testing.T) {
 		g.advanceNPCs()
 		loaded.advanceNPCs()
 	}
+
 	assert.Assert(t, !other.actor.Moving)
 }
 
@@ -253,12 +278,15 @@ func tipText(rows []tipRow) []string {
 	for i, row := range rows {
 		lines[i] = row.text
 	}
+
 	return lines
 }
 
 func TestPlayBasementTooltips(t *testing.T) {
 	t.Parallel()
+
 	const dir = "../../gamedata"
+
 	spawn, err := ReadSpawn(dir)
 	assert.NilError(t, err)
 	g, err := New(Config{GamedataDir: dir, Region: spawn.Region, PosX: spawn.X, PosY: spawn.Y,
@@ -274,37 +302,47 @@ func TestPlayBasementTooltips(t *testing.T) {
 		{9476, 58446}:  {"Broken barrel", "Contains nothing", "Weight 300"},
 		{9951, 58562}:  {"Chest", "Contains 1 item", "Weight 400"},
 	}
+
 	for i := range g.insts {
 		in := &g.insts[i]
+
 		pos := image.Pt(in.X, in.Y)
 		if lines, ok := want[pos]; ok && in.Interactive {
 			rows := g.objectTip(in)
 			assert.DeepEqual(t, tipText(rows), lines)
+
 			if in.contents != nil {
 				assert.Equal(t, rows[1].font == &g.bag.art.yellow, in.contents.Count > 0)
 			}
+
 			delete(want, pos)
 		}
 	}
+
 	assert.Equal(t, len(want), 0, "missing objects: %v", want)
 }
 
 func TestPlayBasementFootsteps(t *testing.T) {
 	t.Parallel()
+
 	g, err := New(Config{GamedataDir: "../../gamedata", PosX: 10016, PosY: 58576,
 		Class: "warm", Zoom: 1, Dir: -1, WalkFrame: -1, Slot: -1})
 	assert.NilError(t, err)
+
 	var sounds []nsound.Key
+
 	g.playSound = func(k nsound.Key) { sounds = append(sounds, k) }
 	// Stone at the chest: a pair of footsteps per stride, none while idle.
 	for _, speed := range []float64{heroWalkSpeed, heroWalkSpeed * 2} {
 		for range 24 {
 			g.stepMovement(1, 0, speed)
 		}
+
 		for range 24 {
 			g.stepMovement(0, 0, speed)
 		}
 	}
+
 	assert.DeepEqual(t, sounds, []nsound.Key{
 		{Domain: nsound.Actors, Event: 1002}, {Domain: nsound.Actors, Event: 1002},
 		{Domain: nsound.Actors, Event: 1009}, {Domain: nsound.Actors, Event: 1009},
@@ -321,7 +359,9 @@ func recordObjectSounds(sounds *[]nsound.Key) func(nsound.Key) {
 
 func TestPlayBasementObjects(t *testing.T) {
 	t.Parallel()
+
 	const dir = "../../gamedata"
+
 	spawn, err := ReadSpawn(dir)
 	assert.NilError(t, err)
 	g, err := New(Config{GamedataDir: dir, Region: spawn.Region, PosX: spawn.X, PosY: spawn.Y,
@@ -330,8 +370,10 @@ func TestPlayBasementObjects(t *testing.T) {
 	p := playtest{t: t, game: g}
 	find := func(x, y int) *objectInst {
 		t.Helper()
+
 		i := slices.IndexFunc(g.insts, func(in objectInst) bool { return in.X == x && in.Y == y && in.Interactive })
 		assert.Assert(t, i >= 0, "missing object at %d,%d", x, y)
+
 		return &g.insts[i]
 	}
 	click := func(in *objectInst) {
@@ -345,14 +387,18 @@ func TestPlayBasementObjects(t *testing.T) {
 	assert.Equal(t, candle.ObjID, 2329)
 	g.advanceObjectAnimations()
 	assert.Equal(t, candle.AnimationFrame, 1)
+
 	for range 10 {
 		g.advanceObjectAnimations()
 	}
+
 	assert.Equal(t, candle.AnimationFrame, 0)
 	click(candle)
 
 	barrel := find(9545, 58415)
+
 	var sounds []nsound.Key
+
 	g.playSound = recordObjectSounds(&sounds)
 	// The other barrel overlaps the lower half of the rear barrel.
 	p.click(9573, 58432)
@@ -384,13 +430,17 @@ func TestPlayBasementObjects(t *testing.T) {
 	assert.DeepEqual(t, tipText(g.objectTip(find(barrel.X, barrel.Y))), tipText(g.objectTip(barrel)))
 	p.game = g
 	front := find(9564, 58444)
+
 	g.clickWorld(9592, 58491)
+
 	for range 100 {
 		p.step(0, 0)
+
 		if g.player.AnimSlot == 2 {
 			break
 		}
 	}
+
 	assert.Equal(t, g.player.AnimSlot, 2)
 	g.setCombat(false)
 	p.step(0, 0)
@@ -398,6 +448,7 @@ func TestPlayBasementObjects(t *testing.T) {
 	g.setCombat(true)
 	p.click(9592, 58491)
 	assert.Equal(t, front.ObjID, 1621)
+
 	knife := find(9583, 58508)
 	click(knife)
 	assert.Assert(t, knife.taken)
@@ -405,21 +456,29 @@ func TestPlayBasementObjects(t *testing.T) {
 
 func TestPlayBasementChest(t *testing.T) {
 	t.Parallel()
+
 	const dir = "../../gamedata"
+
 	spawn, err := ReadSpawn(dir)
 	assert.NilError(t, err)
 	g, err := New(Config{GamedataDir: dir, Region: spawn.Region, PosX: spawn.X, PosY: spawn.Y,
 		Class: "warm", Zoom: 1, Dir: -1, WalkFrame: -1, Slot: -1})
 	assert.NilError(t, err)
 	p := playtest{t: t, game: g}
+
 	var sounds []nsound.Key
+
 	g.playSound = recordObjectSounds(&sounds)
+
 	p.click(9980, 58593)
+
 	chest := g.bag.container
 	assert.Assert(t, chest != nil && chest.Open)
 	assert.Equal(t, chest.contents.Count, 1)
+
 	checkLid := func(id, dx, dy int) {
 		t.Helper()
+
 		img, x, y := g.objectImage(*chest)
 		assert.Assert(t, img == g.objectSprite(id).img, "expected chest sprite %d", id)
 		assert.Equal(t, x, dx)
@@ -432,6 +491,7 @@ func TestPlayBasementChest(t *testing.T) {
 	checkLid(184, -7, -25)
 	g.advanceObjectAnimations()
 	checkLid(184, -7, -25)
+
 	lidX, lidY := float64(chest.X+20), float64(chest.Y-chest.Elev-10)
 	assert.Assert(t, g.objectContainsWorld(chest, lidX, lidY))
 
@@ -468,7 +528,9 @@ func TestPlayBasementChest(t *testing.T) {
 
 func TestPlayKnifeCondition(t *testing.T) {
 	t.Parallel()
+
 	const dir = "../../gamedata"
+
 	spawn, err := ReadSpawn(dir)
 	assert.NilError(t, err)
 	g, err := New(Config{GamedataDir: dir, Region: spawn.Region, PosX: spawn.X, PosY: spawn.Y,
@@ -487,9 +549,12 @@ func TestPlayKnifeCondition(t *testing.T) {
 	lines := tipText(g.objectTip(in))
 	assert.Assert(t, slices.Equal(g.bag.conditions, before))
 	assert.DeepEqual(t, lines[2:], []string{"Weight 20", "Damage : 4-12", "Recuperation time 5", "Can be used for Assassin's Kiss(1)", "Type:Dagger"})
+
 	var current, maximum int
+
 	_, err = fmt.Sscanf(lines[1], "Durability %d/%d", &current, &maximum)
 	assert.NilError(t, err)
+
 	switch lines[0] {
 	case "Wrecked Knife", "Destroyed Knife", "Broken Knife":
 		assert.Equal(t, maximum, 1)
@@ -502,6 +567,7 @@ func TestPlayKnifeCondition(t *testing.T) {
 	default:
 		t.Fatalf("unexpected starting knife: %v", lines)
 	}
+
 	assert.Assert(t, current >= min(3, maximum) && current <= maximum)
 	assert.DeepEqual(t, tipText(g.objectTip(in)), lines)
 	g.collect(in)
@@ -530,6 +596,7 @@ func TestPlayKnifeCondition(t *testing.T) {
 	g.openOrClosePlate(bagPlate)
 	g.showTab(2)
 	assert.Equal(t, len(g.bag.visible), 0)
+
 	second := *in
 	second.ordinal, second.taken, second.ColliderIdx = len(g.insts)+1, false, -1
 	g.placeEquipment(&second)
@@ -556,12 +623,15 @@ func TestPlayKnifeCondition(t *testing.T) {
 
 func TestPlayScaledControls(t *testing.T) {
 	t.Parallel()
+
 	const dir = "../../gamedata"
+
 	spawn, err := ReadSpawn(dir)
 	assert.NilError(t, err)
 	g, err := New(Config{GamedataDir: dir, Region: spawn.Region, PosX: spawn.X, PosY: spawn.Y, Class: "warm", Zoom: 1, Dir: -1, WalkFrame: -1, Slot: -1})
 	assert.NilError(t, err)
 	g.openOrClosePlate(bagPlate)
+
 	for _, size := range []struct {
 		w, h  int
 		scale float64
@@ -588,6 +658,7 @@ func TestPlayScaledControls(t *testing.T) {
 	}
 
 	var sounds []nsound.Key
+
 	g.playSound = func(k nsound.Key) { sounds = append(sounds, k) }
 	g.clickSheet(bagPlate, image.Pt(103, 30))
 	g.clickSheet(bagPlate, image.Pt(305, 155)) // track, not an arrow
@@ -602,13 +673,16 @@ func TestPlayScaledControls(t *testing.T) {
 
 func TestPlayPanelsKeepWalking(t *testing.T) {
 	t.Parallel()
+
 	const dir = "../../gamedata"
+
 	spawn, err := ReadSpawn(dir)
 	assert.NilError(t, err)
 	g, err := New(Config{GamedataDir: dir, Region: spawn.Region, PosX: spawn.X, PosY: spawn.Y,
 		Class: "warm", Zoom: 1, Dir: -1, WalkFrame: -1, Slot: -1})
 	assert.NilError(t, err)
 	g.Layout(1024, 768)
+
 	g.destX, g.destY, g.hasDest = 10080, 58512, true
 	for _, id := range []plate{bagPlate, statusPlate, gearPlate} {
 		g.openOrClosePlate(id)
@@ -655,8 +729,10 @@ func TestPlayBedsidePotion(t *testing.T) {
 	assert.Assert(t, !g.objectContainsWorld(in, x+48, y))
 	bottle := g.labelAt(labels, 810, 329)
 	assert.Equal(t, bottle, i)
+
 	sandals := g.labelAt(labels, 676, 417)
 	assert.Assert(t, sandals >= 0 && sandals != i)
+
 	for _, label := range labels {
 		if label.index == sandals {
 			full := g.objectTip(&g.insts[sandals])
@@ -666,6 +742,7 @@ func TestPlayBedsidePotion(t *testing.T) {
 	}
 
 	var sounds []nsound.Key
+
 	g.playSound = recordObjectSounds(&sounds)
 	lines := tipText(g.objectTip(in))
 	assert.Assert(t, g.interactWithObject(&g.insts[bottle]))
@@ -685,9 +762,11 @@ func TestPlayBedsidePotion(t *testing.T) {
 	assert.DeepEqual(t, g.bag.items, []int{in.ObjID})
 	assert.DeepEqual(t, tipText(g.carriedTip(itemStack{class: in.ObjID, count: 1})), lines)
 	assert.Assert(t, in.taken)
+
 	for _, label := range g.objectLabels() {
 		assert.Assert(t, label.index != i)
 	}
+
 	assert.Check(t, g.worldTargetAt(512+int(x-g.camX), 384+int(y-g.camY)) != i)
 	assert.Assert(t, g.interactionDistance(in) <= useReach)
 }
@@ -750,6 +829,7 @@ func TestPlayBasementExit(t *testing.T) {
 	assert.Assert(t, len(g.talk.Answer().Text) > 0)
 
 	var clicks []nsound.Key
+
 	g.playSound = func(k nsound.Key) {
 		if k.Domain == nsound.UI {
 			clicks = append(clicks, k)
@@ -809,7 +889,9 @@ func TestPlayBasementExit(t *testing.T) {
 	scene := &g.scenes[0]
 	assert.Assert(t, !scene.done && g.cutaway == nil)
 	assert.Equal(t, scene.target.name, "Lanilor")
+
 	var voice string
+
 	g.talk.OnVoice = func(name string) { voice = name }
 	g.voicePlaying = func() bool { return voice != "" }
 	g.clickWorld(7552, 3920)
@@ -838,13 +920,18 @@ func TestPlayBasementExit(t *testing.T) {
 	for range 5 * engineTPS {
 		p.step(0, 0)
 	}
+
 	assert.Equal(t, voice, "mv_328")
 	voice = ""
+
 	p.step(0, 0)
+
 	clicks = nil
+
 	assert.Assert(t, !g.clickDialogButton(dialogHistory.Min, 1))
 	assert.Assert(t, !g.clickDialogButton(g.talk.plate.mono.down.pos, 1))
 	assert.Equal(t, len(clicks), 0)
+
 	for _, want := range []string{"mv_329", "mv_330", "mv_331"} {
 		assert.Equal(t, voice, want)
 		assert.Assert(t, g.clickDialogButton(g.talk.plate.mono.action.pos, 1))
@@ -853,6 +940,7 @@ func TestPlayBasementExit(t *testing.T) {
 
 		p.step(0, 0)
 	}
+
 	assert.Equal(t, voice, "")
 
 	assert.Assert(t, g.cutaway != nil)
@@ -906,6 +994,7 @@ func TestPlayBasementExit(t *testing.T) {
 		key := cue.lines[0].Event
 		actions := loaded.talk.bindings.Speech.Actions
 		original := actions[key]
+
 		changed := slices.Clone(original)
 		for i := range changed {
 			if changed[i].Caster != "" {
@@ -916,12 +1005,14 @@ func TestPlayBasementExit(t *testing.T) {
 				}
 			}
 		}
+
 		actions[key] = changed
 		probe := *s
 		probe.playing = &cue
 		loaded.stepSpeech(&probe)
 		assert.Assert(t, !s.target.actor.Frozen && loaded.talk.Event(37))
 		loaded.talk.SetEvent(37, false)
+
 		actions[key] = original
 	}
 
@@ -986,6 +1077,7 @@ func TestPlayBasementExit(t *testing.T) {
 
 func TestJournalJumpRevealsHiddenCompletion(t *testing.T) {
 	t.Parallel()
+
 	j := journal{entries: []uint32{7, 9}, status: map[uint32]uint32{7: 3, 9: 3}, hideCompleted: true}
 	j.selectPage(0)
 	assert.Equal(t, j.page, -1)
@@ -996,23 +1088,30 @@ func TestJournalJumpRevealsHiddenCompletion(t *testing.T) {
 
 func TestPlayRejectBrokenDialogueFont(t *testing.T) {
 	t.Parallel()
+
 	root, err := filepath.Abs("../../gamedata")
 	assert.NilError(t, err)
+
 	dir := t.TempDir()
 	for _, name := range []string{"static", "dat", "main", "localizations"} {
 		assert.NilError(t, os.Symlink(filepath.Join(root, name), filepath.Join(dir, name)))
 	}
+
 	fonts := filepath.Join(dir, "fonts")
 	assert.NilError(t, os.Mkdir(fonts, 0o755))
+
 	entries, err := os.ReadDir(filepath.Join(root, "fonts"))
 	assert.NilError(t, err)
+
 	const broken = "dialog_white.fnt"
 	for _, font := range entries {
 		if font.Name() != broken {
 			assert.NilError(t, os.Symlink(filepath.Join(root, "fonts", font.Name()), filepath.Join(fonts, font.Name())))
 		}
 	}
+
 	assert.NilError(t, os.WriteFile(filepath.Join(fonts, broken), []byte("invalid"), 0o600))
+
 	g, err := New(Config{GamedataDir: dir, Class: "warm", Zoom: 1, Dir: -1, WalkFrame: -1, Slot: -1})
 	assert.Assert(t, g == nil)
 	assert.ErrorContains(t, err, broken)
@@ -1037,16 +1136,21 @@ func TestPlayJournal(t *testing.T) {
 	portrait := g.dialogPortrait(g.talk.speaker)
 	assert.Assert(t, portrait != nil)
 	assert.Equal(t, portrait.Bounds().Size(), image.Pt(59, 59))
+
 	chosen := g.talk.Reply(1).Text
 	g.chooseReply(1) // What is this place?
 	g.talk.plate.readingHistory = true
 	_, rows := g.dialogText()
+
 	var log strings.Builder
+
 	for _, row := range rows {
 		assert.Equal(t, row.reply, 0)
 		log.WriteString(row.text + " ")
 	}
+
 	assert.Assert(t, strings.Contains(log.String(), chosen))
+
 	g.talk.plate.readingHistory = false
 	assert.Equal(t, len(g.journal.entries), 0)
 	assert.Equal(t, g.talk.Reply(1).Index, uint32(7209))
@@ -1118,6 +1222,7 @@ func TestPlayEquipment(t *testing.T) {
 
 	g.openOrClosePlate(bagPlate)
 	assert.Assert(t, g.bag.art != nil)
+
 	const sandals = 6852
 	assert.Equal(t, g.equipmentIcon(sandals).Bounds().Size(), image.Pt(58, 66))
 	assert.Equal(t, g.bagIcon(sword).Bounds().Size(), image.Pt(45, 11))
@@ -1147,7 +1252,9 @@ func TestPlayEquipment(t *testing.T) {
 	assert.Equal(t, g.bag.worn["Weapon"], 1)
 	assert.Equal(t, g.player.Equip.WeaponCls, byte('D'))
 	assert.Equal(t, g.player.AnimSlot, 0)
+
 	var sounds []nsound.Key
+
 	g.playSound = func(k nsound.Key) { sounds = append(sounds, k) }
 	g.setCombat(true)
 	assert.Equal(t, g.player.AnimSlot, 6)
@@ -1185,26 +1292,35 @@ func TestPlayHerbDelivery(t *testing.T) {
 	g, err := New(Config{GamedataDir: "../../gamedata", PosX: 7264, PosY: 6000,
 		Class: "warm", Zoom: 1, Dir: -1, WalkFrame: -1, Slot: -1})
 	assert.NilError(t, err)
+
 	findDoor := func(x float64) *objectInst {
 		t.Helper()
+
 		i := g.objectAtWorld(x, 5710, true)
 		assert.Assert(t, i >= 0)
+
 		return &g.insts[i]
 	}
+
 	const closedX, openX = 7606, 7550
+
 	door := findDoor(closedX)
 	assert.Assert(t, door.locked())
 	assert.Assert(t, g.roofAt(7341, 5593), "shop interior visible from the street")
 	p := playtest{t: t, game: g}
 	t.Cleanup(p.logFailure)
+
 	waitScene := func() {
 		t.Helper()
+
 		for i := 0; i < 600 && g.cutaway != nil && !g.talk.Active(); i++ {
 			if g.cutaway.playing != nil {
 				g.cutaway.playing.remaining = 0
 			}
+
 			p.step(0, 0)
 		}
+
 		assert.Assert(t, g.cutaway == nil || g.talk.Active())
 	}
 	// Approach from outside. The argument and departure precede the shop greeting.
@@ -1215,23 +1331,29 @@ func TestPlayHerbDelivery(t *testing.T) {
 	assert.Equal(t, g.talk.speaker, "Tutamun")
 	assert.Assert(t, g.roofAt(7341, 5593), "outdoor dialogue should leave the shop covered")
 	g.talk.Close()
+
 	vampire := g.sceneActor("Tutamun")
 	for i := 0; i < 300 && g.cutaway != nil; i++ {
 		x := vampire.actor.X
+
 		p.step(0, 0)
 		assert.Assert(t, vampire.actor.X <= x, "Tutamun doubled back at %g, %g", x, vampire.actor.Y)
 	}
+
 	assert.Assert(t, vampire.actor.X < 6912)
 	// The departure callback starts the final frame on the next tick.
 	p.step(0, 0)
 	assert.Assert(t, vampire.data.Hidden)
 	p.click(7328, 6000)
+
 	path := filepath.Join(t.TempDir(), "quicksave.json")
 	assert.NilError(t, g.save(path))
 	g.clickWorld(7328, 5750)
+
 	for i := 0; i < 200 && !g.talk.Active(); i++ {
 		p.step(0, 0)
 	}
+
 	assert.Assert(t, g.talk.Active())
 	assert.Equal(t, g.talk.speaker, "George")
 	assert.Assert(t, !g.roofAt(7341, 5593), "roof covers the shop greeting")
@@ -1239,10 +1361,12 @@ func TestPlayHerbDelivery(t *testing.T) {
 	// select the same reply; the gap before the third must not select it.
 	_, greeting := g.dialogText()
 	assert.Assert(t, greeting[0].yellow)
+
 	form := g.dialogForm()
 	for y, reply := range map[int]int{80: 1, 104: 2, 119: 2, 129: 0, 140: 3} {
 		assert.Equal(t, form.replyAt(greeting, image.Pt(100, y), 0), reply)
 	}
+
 	g.talk.Close()
 	assert.Assert(t, door.locked())
 	// George and the counter overlap here. The player is across the counter,
@@ -1270,10 +1394,13 @@ func TestPlayHerbDelivery(t *testing.T) {
 	assert.Assert(t, g.sceneActor("Tutamun").data.Hidden)
 	p.game = g
 	door = findDoor(closedX)
+
 	g.clickWorld(7328, 5750)
+
 	for i := 0; i < 200 && !g.talk.Active(); i++ {
 		p.step(0, 0)
 	}
+
 	assert.Assert(t, g.talk.Active())
 
 	for _, choice := range []int{1, 0, 0, 0} {
@@ -1283,15 +1410,19 @@ func TestPlayHerbDelivery(t *testing.T) {
 	assert.Assert(t, !g.talk.Active())
 	assert.Equal(t, g.journal.status[9], uint32(1))
 	assert.Assert(t, !door.locked() && !door.Open)
+
 	george := g.sceneActor("George")
 	// In div.exe George walks east behind the counter for 16 ticks,
 	// then turns toward the crates. Each pose lasts two movement ticks.
 	walking := 0
+
 	for i := 0; i < 300 && !door.Open; i++ {
 		p.step(0, 0)
+
 		if !george.actor.Moving {
 			continue
 		}
+
 		walking++
 		if walking <= 16 {
 			assert.Equal(t, george.actor.X, 7328+float64(4*walking))
@@ -1311,6 +1442,7 @@ func TestPlayHerbDelivery(t *testing.T) {
 			assert.Equal(t, george.actor.AnimIdx, 20)
 		}
 	}
+
 	assert.Equal(t, walking, 73)
 	assert.Assert(t, door.Open)
 	assert.Equal(t, george.actor.X, 7552.0)
@@ -1319,6 +1451,7 @@ func TestPlayHerbDelivery(t *testing.T) {
 	// sprite must be clickable and the empty doorway must not be.
 	checkSwing := func(ids ...int) {
 		t.Helper()
+
 		for _, id := range ids {
 			g.advanceObjectAnimations()
 			img, _, _ := g.objectImage(*door)
@@ -1333,9 +1466,11 @@ func TestPlayHerbDelivery(t *testing.T) {
 	walking = 0
 	for i := 0; i < 100 && walking < 26; i++ {
 		p.step(0, 0)
+
 		if !george.actor.Moving {
 			continue
 		}
+
 		walking++
 		switch walking {
 		case 16:
@@ -1346,6 +1481,7 @@ func TestPlayHerbDelivery(t *testing.T) {
 			assert.Equal(t, george.actor.Y, 5774.0)
 		}
 	}
+
 	assert.Equal(t, walking, 26)
 	waitScene()
 	assert.Equal(t, george.actor.X, 7808.0)
@@ -1369,14 +1505,17 @@ func TestPlayHerbDelivery(t *testing.T) {
 	p.click(7750, 5760)
 	g.clickWorld(7808, 5714)
 	assert.Assert(t, g.talk.Active())
+
 	for i := 0; i < g.talk.ReplyCount(); i++ {
 		assert.Assert(t, g.talk.Reply(i).Index != 2482, "George still offers to accept the stolen plant")
 	}
+
 	g.talk.Close()
 
 	// Bring another Drudanae from the garden instead of taking his plant.
 	g, err = loadGame(g.cfg, path)
 	assert.NilError(t, err)
+
 	p.game = g
 	for i := range g.insts {
 		in := &g.insts[i]
@@ -1385,6 +1524,7 @@ func TestPlayHerbDelivery(t *testing.T) {
 			break
 		}
 	}
+
 	assert.Equal(t, len(g.bag.items), 1)
 	assert.Assert(t, g.cutaway == nil && !g.talk.Event(4023))
 	// An inventory refresh is not a request from the current speaker.
@@ -1401,6 +1541,7 @@ func TestPlayHerbDelivery(t *testing.T) {
 	assert.Equal(t, g.player.X, x)
 	assert.Equal(t, g.player.Y, y)
 	assert.Equal(t, g.journal.status[9], uint32(1))
+
 	door = findDoor(openX)
 	assert.Assert(t, door.Open && !door.locked())
 	assert.Equal(t, g.sceneActor("George").actor.X, 7808.0)

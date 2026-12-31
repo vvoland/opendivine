@@ -120,21 +120,27 @@ func (g *Game) inRegionFacts() [][]story.Value {
 	if g.namedRegions[g.region] == nil {
 		return nil
 	}
+
 	e := g.talk.entries
+
 	var rows [][]story.Value
+
 	for _, r := range g.namedRegions[g.region].Records {
 		region, ok := e.regions[r.Name]
 		if !ok || int(r.WorldID) != g.region {
 			continue
 		}
+
 		if r.Contains(g.player.X, g.player.Y) {
 			rows = append(rows, []story.Value{e.actors["Hero"], region})
 		}
+
 		for _, n := range g.npcs[g.region] {
 			if v, ok := e.actors[n.name]; ok && r.Contains(n.actor.X, n.actor.Y) {
 				rows = append(rows, []story.Value{v, region})
 			}
 		}
 	}
+
 	return rows
 }

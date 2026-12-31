@@ -147,6 +147,7 @@ func TestPlayExhaustion(t *testing.T) {
 	step := func() float64 {
 		x := g.player.X
 		g.stepMovement(1, 0, 2*heroWalkSpeed)
+
 		return g.player.X - x
 	}
 	assert.Equal(t, step(), 2*heroWalkSpeed)

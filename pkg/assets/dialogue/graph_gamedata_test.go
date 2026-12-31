@@ -45,6 +45,7 @@ func TestInstalledDialogue(t *testing.T) {
 
 	// Original-game capture: leave, thank the healer, say goodbye.
 	var voices []string
+
 	s.OnVoice = func(name string) { voices = append(voices, name) }
 	assert.Assert(t, s.Start(159))
 	check(7194, 7205, 7186, 7189)

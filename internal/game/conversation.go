@@ -136,6 +136,7 @@ func (g *Game) checkGreeting() {
 		if !inside {
 			continue
 		}
+
 		e.emit("NpcEntersRegion", e.actors["Hero"], id)
 
 		if g.talk.Active() || g.cutaway != nil {

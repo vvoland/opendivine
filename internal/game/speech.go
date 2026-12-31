@@ -124,6 +124,7 @@ func (g *Game) checkSightScene() bool {
 			if g.beginSpeech(s, rule.Message) {
 				s.hideShroud = rule.HideShroud
 				s.second = true
+
 				return true
 			}
 		}

@@ -59,6 +59,7 @@ func (g *Game) Update() error {
 	if !panelInput && inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
 		return ebiten.Termination
 	}
+
 	g.advanceObjectAnimations()
 
 	if inpututil.IsKeyJustPressed(ebiten.KeyF6) {

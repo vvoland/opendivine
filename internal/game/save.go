@@ -456,6 +456,7 @@ func (g *Game) restoreScenes(s *saveGame) error {
 		}
 
 		n := &actors[i]
+
 		n.actor.X, n.actor.Y, n.facing, n.scripted = state.X, state.Y, state.Facing, true
 		if state.Visible != nil {
 			n.data.Hidden = !*state.Visible
@@ -603,6 +604,7 @@ func (g *Game) restoreJournal(s *saveGame) error {
 	}
 
 	g.journal.entries = s.Quests
+
 	g.journal.page = max(0, len(s.Quests)-1)
 	if s.LatestQuest > 0 && s.LatestQuest <= len(s.Quests) {
 		g.journal.page = s.LatestQuest - 1

@@ -15,6 +15,7 @@ func TestDaggerIdle(t *testing.T) {
 
 	c, err := Load("../../../gamedata", "warm", "A", "B", "C", "D")
 	assert.NilError(t, err)
+
 	c.Combat = true
 	c.Step(0, 0, false)
 	assert.Equal(t, c.AnimSlot, 6)
@@ -23,6 +24,7 @@ func TestDaggerIdle(t *testing.T) {
 
 	// The knife's KHB code pairs a K swing with an H holding pose.
 	assert.Equal(t, composeLayerNames(2, c.Equip)[2], "MKCB")
+
 	for _, gait := range []struct {
 		running bool
 		weapon  string
@@ -33,6 +35,7 @@ func TestDaggerIdle(t *testing.T) {
 		blade := c.Layers[2]
 		group, ok := blade.byName[gait.weapon]
 		assert.Assert(t, ok)
+
 		stride := blade.key.Groups[group]
 		c.Combat = false
 		c.Step(0, 0, false)
@@ -40,6 +43,7 @@ func TestDaggerIdle(t *testing.T) {
 		assert.Equal(t, c.layerFrame(2), -1)
 		c.Step(4, 0, gait.running)
 		assert.Equal(t, c.layerFrame(2), -1)
+
 		c.Combat = true
 		for range 24 {
 			c.Step(4, 0, gait.running)
@@ -51,9 +55,11 @@ func TestDaggerIdle(t *testing.T) {
 
 		for range 32 {
 			c.Step(0, 0, false)
+
 			for i, name := range []string{"MHA0", "MHB0", "MHCB", "MHD0"} {
 				group, ok := c.Layers[i].byName[name]
 				assert.Assert(t, ok, "missing idle group %s", name)
+
 				idle := c.Layers[i].key.Groups[group]
 				frame := c.layerFrame(i)
 				assert.Assert(t, frame >= idle.Start && frame < idle.End, "frame %d outside %s", frame, name)
