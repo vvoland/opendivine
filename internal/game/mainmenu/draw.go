@@ -73,7 +73,8 @@ func (m *Menu) Draw(screen *ebiten.Image) {
 		default:
 			c = colNormal
 		}
-		img := textImage(b.Label, px)
+
+		img := uncial.textImage(b.Label, px)
 		drawTinted(screen, img,
 			(m.w-img.Bounds().Dx())/2, // centred on screen
 			y+(h-img.Bounds().Dy())/2,
@@ -82,7 +83,7 @@ func (m *Menu) Draw(screen *ebiten.Image) {
 
 	vpx := px * 55 / 100
 	vpx = max(vpx, 11)
-	ver := textImage("OpenDivine v0.0.0-dev", vpx)
+	ver := uncial.textImage("OpenDivine v0.0.0-dev", vpx)
 	pad := vpx / 2
 	drawTinted(screen, ver,
 		m.w-ver.Bounds().Dx()-pad,

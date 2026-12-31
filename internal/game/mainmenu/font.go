@@ -15,39 +15,42 @@ import (
 	"grono.dev/opendivine/assets"
 )
 
-// uncial is the parsed embedded display font, shared by every face.
-var uncial *sfnt.Font
+var uncial *menuFont
 
 func init() {
 	f, err := opentype.Parse(assets.UncialAntiquaTTF)
 	if err != nil {
 		log.Fatalf("mainmenu: parsing embedded font: %v", err)
 	}
-	uncial = f
+
+	uncial = newMenuFont(f)
 }
 
-// faceCache memoises font faces by pixel size; textCache memoises
-// rendered (white) text images by size+string. The menu draw loop is
-// single-threaded under ebiten, so no locking is needed.
-var (
-	faceCache = map[int]font.Face{}
-	textCache = map[textKey]*ebiten.Image{}
-)
+type menuFont struct {
+	source *sfnt.Font
+	faces  map[int]font.Face
+	images map[textKey]*ebiten.Image
+}
+
+func newMenuFont(source *sfnt.Font) *menuFont {
+	return &menuFont{source: source, faces: make(map[int]font.Face), images: make(map[textKey]*ebiten.Image)}
+}
 
 type textKey struct {
 	px int
 	s  string
 }
 
-// faceAt returns an UncialAntiqua face rendered at px pixels tall.
-func faceAt(px int) font.Face {
+func (m *menuFont) faceAt(px int) font.Face {
 	if px < 1 {
 		px = 1
 	}
-	if f, ok := faceCache[px]; ok {
+
+	if f, ok := m.faces[px]; ok {
 		return f
 	}
-	f, err := opentype.NewFace(uncial, &opentype.FaceOptions{
+
+	f, err := opentype.NewFace(m.source, &opentype.FaceOptions{
 		Size:    float64(px),
 		DPI:     72, // 72 DPI => Size is in pixels
 		Hinting: font.HintingFull,
@@ -55,18 +58,21 @@ func faceAt(px int) font.Face {
 	if err != nil {
 		log.Fatalf("mainmenu: building font face: %v", err)
 	}
-	faceCache[px] = f
+
+	m.faces[px] = f
+
 	return f
 }
 
 // textImage rasterises s in white on a transparent background at the
 // given pixel height, cached. White lets drawTinted recolour it.
-func textImage(s string, px int) *ebiten.Image {
+func (f *menuFont) textImage(s string, px int) *ebiten.Image {
 	key := textKey{px, s}
-	if img, ok := textCache[key]; ok {
+	if img, ok := f.images[key]; ok {
 		return img
 	}
-	face := faceAt(px)
+
+	face := f.faceAt(px)
 	m := face.Metrics()
 	w := font.MeasureString(face, s).Ceil()
 	h := (m.Ascent + m.Descent).Ceil()
@@ -85,6 +91,7 @@ func textImage(s string, px int) *ebiten.Image {
 	}
 	d.DrawString(s)
 	img := ebiten.NewImageFromImage(rgba)
-	textCache[key] = img
+	f.images[key] = img
+
 	return img
 }

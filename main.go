@@ -21,44 +21,25 @@
 package main
 
 import (
+	"errors"
 	"flag"
-	"io"
 	"log"
 	"os"
 
 	"grono.dev/opendivine/internal/game"
 	"grono.dev/opendivine/internal/game/gamedata"
+	"grono.dev/opendivine/internal/game/mainmenu"
 )
 
 func main() {
-	// Two-phase parse: a silent pre-pass extracts -gamedata so we
-	// can resolve the install path and read the survivor's spawn
-	// from location.000. The real flag declarations below then use
-	// those spawn coordinates as their defaults, which means -help
-	// shows actual values like "default 8024" instead of zeros.
-	var gameDirArg string
-	pre := flag.NewFlagSet("pre", flag.ContinueOnError)
-	pre.SetOutput(io.Discard)
-	pre.StringVar(&gameDirArg, "gamedata", "", "")
-	_ = pre.Parse(os.Args[1:])
+	var cfg game.Config
 
-	resolved, err := gamedata.Resolve(gameDirArg)
-	if err != nil {
-		log.Fatalf("gamedata: %v", err)
-	}
-	spawn, err := game.ReadSpawn(resolved)
-	if err != nil {
-		log.Printf("spawn: %v (using world centre)", err)
-	}
-
-	cfg := game.Config{GamedataDir: resolved}
-
-	flag.StringVar(&gameDirArg, "gamedata", gameDirArg,
+	flag.StringVar(&cfg.GamedataDir, "gamedata", "",
 		"Divine Divinity install root (auto-detected if blank: env, ./gamedata, then common Steam/GOG paths)")
-	flag.IntVar(&cfg.Region, "region", spawn.Region, "world partition (0..4)")
+	flag.IntVar(&cfg.Region, "region", 0, "world partition (0..4; defaults to the hero's spawn)")
 	flag.Float64Var(&cfg.Zoom, "zoom", 1.5, "initial zoom (1.0 = native 1:1)")
-	flag.Float64Var(&cfg.PosX, "posx", spawn.X, "initial player X in world pixels")
-	flag.Float64Var(&cfg.PosY, "posy", spawn.Y, "initial player Y in world pixels")
+	flag.Float64Var(&cfg.PosX, "posx", 0, "initial player X in world pixels (defaults to the hero's spawn)")
+	flag.Float64Var(&cfg.PosY, "posy", 0, "initial player Y in world pixels (defaults to the hero's spawn)")
 	flag.StringVar(&cfg.Class, "class", "wizf", "hero class for -skipmenu or -screenshot: surm/surf/warm/warf/wizm/wizf")
 	flag.IntVar(&cfg.WindowW, "w", 1280, "window width")
 	flag.IntVar(&cfg.WindowH, "h", 720, "window height")
@@ -73,6 +54,39 @@ func main() {
 	flag.StringVar(&cfg.MenuMusic, "Title", "",
 		"force a specific music.dat label for menu playback (e.g. \"1\", \"forest\"); empty = first menu track")
 	flag.Parse()
+
+	resolved, err := gamedata.Resolve(cfg.GamedataDir)
+	if err != nil {
+		log.Printf("gamedata: %v", err)
+
+		if missing, ok := errors.AsType[*gamedata.NotFound](err); ok {
+			if err := mainmenu.ShowMissingGame(missing); err != nil {
+				log.Printf("show installation help: %v", err)
+			}
+		}
+
+		os.Exit(1)
+	}
+
+	cfg.GamedataDir = resolved
+
+	spawn, err := game.ReadSpawn(resolved)
+	if err != nil {
+		log.Printf("spawn: %v (using world centre)", err)
+	}
+	// An explicit zero is a valid override, not a request for the default.
+	flag.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "region":
+			spawn.Region = cfg.Region
+		case "posx":
+			spawn.X = cfg.PosX
+		case "posy":
+			spawn.Y = cfg.PosY
+		}
+	})
+
+	cfg.Region, cfg.PosX, cfg.PosY = spawn.Region, spawn.X, spawn.Y
 
 	if err := game.Run(cfg); err != nil {
 		log.Fatal(err)
