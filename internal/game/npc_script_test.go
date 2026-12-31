@@ -60,6 +60,34 @@ func TestNPCScriptEvent(t *testing.T) {
 	assert.Assert(t, !n.data.Hidden)
 }
 
+func TestNPCSkipsDeadEnd(t *testing.T) {
+	t.Parallel()
+
+	g := &Game{walkGrid: collision.NewGrid()}
+	// The entrance permits a diagonal exit, but once past the first cell
+	// the actor would have to turn around to get out.
+	for x := 544; x <= 736; x += 32 {
+		for _, y := range []int{496, 560} {
+			g.walkGrid.Stamp(collision.Cube{X: x, Y: y, Mask: collision.MaskStatic})
+		}
+	}
+
+	g.walkGrid.Stamp(collision.Cube{X: 672, Y: 528, Mask: collision.MaskStatic})
+
+	c := &character.Character{X: 512, Y: 528}
+	n := &npc{actor: c, data: &agentclass.NPC{ID: 1, WalkSpeed: 4}, storyFrame: "walk"}
+
+	cmd := []uint16{agentclass.OpMoveToLocation, 0}
+	for i := 0; i < 200 && n.data.PC == 0; i++ {
+		c.Moving = g.walkNPC(n, cmd, 832, 528, 0)
+		assert.Assert(t, c.Y != 528 || c.X <= 544 || c.X > 672, "entered dead end at %g", c.X)
+	}
+
+	assert.Equal(t, c.X, 832.0)
+	assert.Equal(t, c.Y, 528.0)
+	assert.Equal(t, n.data.PC, len(cmd))
+}
+
 func TestNPCApproach(t *testing.T) {
 	t.Parallel()
 

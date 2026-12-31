@@ -331,6 +331,27 @@ func (g *Game) walkNPC(n *npc, cmd []uint16, x, y, radius float64) bool {
 			speed *= 2
 		}
 
+		from := image.Pt(int(c.X), int(c.Y))
+		if i := len(n.route) - 1; i >= 0 {
+			// A door can close between legs. Never let the local stepper
+			// substitute a different heading and then pop the missed step.
+			p, next := image.Pt(collision.CellUV(from.X, from.Y)), n.route[i]
+
+			dir := legDirection(p, image.Pt(collision.CellUV(next.X, next.Y)))
+			if dir < 0 || !g.walkGrid.WalkableUV(p.X, p.Y, dir, collision.MoverMask) {
+				n.route = nil
+			}
+		}
+
+		// Fixed story destinations need a complete route before the first
+		// step. The nearest open heading can lead into a dead end.
+		if n.storyFrame != "" && radius == 0 && len(n.route) == 0 {
+			n.route = g.npcRoute(from, image.Pt(int(x), int(y)))
+			if len(n.route) == 0 {
+				return false
+			}
+		}
+
 		n.walk = mover.New(g.walkGrid, collision.MoverMask, c.X, c.Y, float64(speed))
 	}
 
@@ -341,9 +362,8 @@ func (g *Game) walkNPC(n *npc, cmd []uint16, x, y, radius float64) bool {
 
 	dx, dy := n.walk.Walk(x, y)
 	if dx == 0 && dy == 0 {
-		// A blocked step is not arrival. A detour may initially lead away
-		// from the destination, which the greedy walker cannot do.
-		if n.storyFrame != "" && len(n.route) == 0 {
+		// Followers need any reachable cell in range, not the target's cell.
+		if n.storyFrame != "" && radius > 0 && len(n.route) == 0 {
 			n.route, _ = g.walkRoute(image.Pt(int(c.X), int(c.Y)), collision.MoverMask, func(p image.Point) bool {
 				return mover.OctDistance(float64(p.X)-goalX, float64(p.Y)-goalY) <= radius
 			})

@@ -1181,7 +1181,8 @@ func TestPlayEquipment(t *testing.T) {
 func TestPlayHerbDelivery(t *testing.T) {
 	t.Parallel()
 
-	g, err := New(Config{GamedataDir: "../../gamedata", PosX: 7328, PosY: 6000,
+	// Stand west of the entrance so Tutamun stays in sight past the tree.
+	g, err := New(Config{GamedataDir: "../../gamedata", PosX: 7264, PosY: 6000,
 		Class: "warm", Zoom: 1, Dir: -1, WalkFrame: -1, Slot: -1})
 	assert.NilError(t, err)
 	findDoor := func(x float64) *objectInst {
@@ -1214,10 +1215,17 @@ func TestPlayHerbDelivery(t *testing.T) {
 	assert.Equal(t, g.talk.speaker, "Tutamun")
 	assert.Assert(t, g.roofAt(7341, 5593), "outdoor dialogue should leave the shop covered")
 	g.talk.Close()
-	waitScene()
+	vampire := g.sceneActor("Tutamun")
+	for i := 0; i < 300 && g.cutaway != nil; i++ {
+		x := vampire.actor.X
+		p.step(0, 0)
+		assert.Assert(t, vampire.actor.X <= x, "Tutamun doubled back at %g, %g", x, vampire.actor.Y)
+	}
+	assert.Assert(t, vampire.actor.X < 6912)
 	// The departure callback starts the final frame on the next tick.
 	p.step(0, 0)
-	assert.Assert(t, g.sceneActor("Tutamun").data.Hidden)
+	assert.Assert(t, vampire.data.Hidden)
+	p.click(7328, 6000)
 	path := filepath.Join(t.TempDir(), "quicksave.json")
 	assert.NilError(t, g.save(path))
 	g.clickWorld(7328, 5750)
@@ -1320,6 +1328,25 @@ func TestPlayHerbDelivery(t *testing.T) {
 	checkSwing(66, 64, 64)
 	assert.Assert(t, findDoor(openX) == door)
 	assert.Assert(t, !g.objectContainsWorld(door, closedX, 5710))
+	// div.exe continues through the opening, turns east, then angles
+	// northeast. Walking east immediately leads into a blind corner.
+	walking = 0
+	for i := 0; i < 100 && walking < 26; i++ {
+		p.step(0, 0)
+		if !george.actor.Moving {
+			continue
+		}
+		walking++
+		switch walking {
+		case 16:
+			assert.Equal(t, george.actor.X, 7584.0)
+			assert.Equal(t, george.actor.Y, 5776.0)
+		case 26:
+			assert.Equal(t, george.actor.X, 7620.0)
+			assert.Equal(t, george.actor.Y, 5774.0)
+		}
+	}
+	assert.Equal(t, walking, 26)
 	waitScene()
 	assert.Equal(t, george.actor.X, 7808.0)
 	assert.Equal(t, george.actor.Y, 5744.0)

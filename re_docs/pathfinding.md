@@ -3,7 +3,8 @@
 How agents route around obstacles. Divine Divinity uses **A\*** search
 (`.\SPRANIM\path.cpp`) — `"Out of A* nodes"`, `"Not enough memory for
 path"`, `"\nHas path"` / `"\nNo path"`.
-OpenDivine currently uses local [movement steps](formats/collide.md) rather than a full A* route.
+OpenDivine plans fixed story walks in [`npc_route.go`](../internal/game/npc_route.go) and executes them with the same [movement steps](formats/collide.md) used for local steering.
+Player steering and following a moving target do not use this fixed-destination search.
 
 ## Mouse steering vs. click-to-walk
 
@@ -95,6 +96,15 @@ Movement passes `mask = 0x13`; the bounds gate requires
 0xff00`.
 
 ## Core (`FUN_005709e0`)
+
+Before searching, `0x5706d0` rasterizes a straight line in `(u, v)` walk cells.
+`0x56fd50` takes the farthest of the next three samples reachable in a single `DIR16` step, then `0x56fe20` validates the resulting legs.
+This accounts for the alternating south and south-southwest steps on the way out of George's shop.
+
+If the line fails, `0x570cd0`–`0x571852` alternates expansions from the start and goal until a neighbour belongs to the opposite search.
+At `0x5717ee` a new node goes **before** existing nodes of equal score.
+This matters for the turn past the crates on the way to George's bedroom door.
+OpenDivine also checks reverse-search legs in the direction the actor will actually travel, since the corner and climb tests are directional.
 
 ```text
 - bounds-check the node (x/y in the navigable range above)
