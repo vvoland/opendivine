@@ -62,6 +62,7 @@ type Game struct {
 	winW, winH int
 
 	player       *character.Character
+	playerFrame  *ebiten.Image
 	destX, destY float64 // click-to-walk target (world px)
 	hasDest      bool
 	useRoute     *useRoute

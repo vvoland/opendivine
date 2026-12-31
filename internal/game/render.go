@@ -198,6 +198,27 @@ func drawTipBox(dst *ebiten.Image, box image.Rectangle, lines []tipRow, k int) {
 	}
 }
 
+// Flatten the player's equipment and body before applying translucency so
+// overlapping layers never show through one another.
+func (g *Game) composePlayer(left, top float64) bool {
+	c := g.player
+
+	size := image.Pt(c.CompMaxWidth, c.CompMaxHeight)
+	if size.X <= 0 || size.Y <= 0 {
+		return false
+	}
+
+	if g.playerFrame == nil || g.playerFrame.Bounds().Size() != size {
+		g.playerFrame = ebiten.NewImage(size.X, size.Y)
+	} else {
+		g.playerFrame.Clear()
+	}
+
+	return c.Draw(g.playerFrame, 1, func(x, y float64) (float64, float64) {
+		return x - left, y - top
+	})
+}
+
 func (g *Game) Draw(screen *ebiten.Image) {
 	// Visible world rectangle in native pixels.
 	halfW := float64(g.winW) / 2.0 / g.zoom
@@ -332,6 +353,11 @@ func (g *Game) Draw(screen *ebiten.Image) {
 		objDrawn++
 	}
 
+	var (
+		heroOp    ebiten.DrawImageOptions
+		heroReady bool
+	)
+
 	if g.showObjects {
 		// Per-frame depth-sort following CSpriteSorter::Render
 		// (div.exe:0x00547000): topological pass over the visible sprites with
@@ -379,6 +405,13 @@ func (g *Game) Draw(screen *ebiten.Image) {
 			brY := tlY + float64(c.CompMaxHeight)
 			if brX < viewMinX || tlX > viewMaxX || brY < viewMinY || tlY > viewMaxY {
 				continue
+			}
+
+			if ci == 0 && g.composePlayer(tlX, tlY) {
+				heroReady = true
+
+				heroOp.GeoM.Scale(g.zoom, g.zoom)
+				heroOp.GeoM.Translate(worldToScreen(tlX, tlY))
 			}
 			// Engine formulas with AnchorX=AnchorY=0:
 			//   imgRec[+0x10] = 0 + cubeW/2 + worldX = wX + cubeHalfW
@@ -491,7 +524,12 @@ func (g *Game) Draw(screen *ebiten.Image) {
 			if v.inst < 0 {
 				ci := -v.inst - 1
 				if ci >= 0 && ci < len(chars) && chars[ci].c != nil && !chars[ci].done {
-					chars[ci].c.Draw(screen, g.zoom, worldToScreen)
+					if ci == 0 && heroReady {
+						screen.DrawImage(g.playerFrame, &heroOp)
+					} else {
+						chars[ci].c.Draw(screen, g.zoom, worldToScreen)
+					}
+
 					chars[ci].done = true
 				}
 				return
@@ -525,6 +563,14 @@ func (g *Game) Draw(screen *ebiten.Image) {
 	if g.showObjects {
 		view := image.Rect(int(viewMinX), int(viewMinY), int(math.Ceil(viewMaxX)), int(math.Ceil(viewMaxY)))
 		g.drawRoofs(screen, view, worldToScreen)
+
+		// The hero's pixels are either opaque or transparent. Replaying the
+		// same frame at half strength only changes pixels covered since the
+		// sorted draw. Keep the shroud above both passes.
+		if heroReady {
+			heroOp.ColorScale.ScaleAlpha(128.0 / 255)
+			screen.DrawImage(g.playerFrame, &heroOp)
+		}
 	}
 
 	if s := g.visibleShroud(); s != nil {
