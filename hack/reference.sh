@@ -24,14 +24,14 @@ action=${1:-menu}
 case $action in
     menu) (($# <= 1)) || usage ;;
     start) (($# == 1)) || [[ $# == 2 && $2 == --trace-audio ]] || usage ;;
-    move|click|drag|key|capture|stop)
+    move | click | drag | key | capture | stop)
         out=${2:-}
         [[ $out =~ ^_build/reference\.[[:alnum:]]{6}$ && -d $out/ready && ! -d $out/stopped ]] || usage
         shift 2
         input=()
         delay=2
         case $action in
-            move|click|drag)
+            move | click | drag)
                 [[ ${1:-} =~ ^[0-9]{1,4}$ && ${2:-} =~ ^[0-9]{1,3}$ ]] || usage
                 ((10#$1 < 1024 && 10#$2 < 768)) || usage
                 input=("$((10#$1))" "$((10#$2))")
@@ -42,11 +42,13 @@ case $action in
                     input+=("$((10#$1))" "$((10#$2))")
                     shift 2
                     delay=1
-                fi ;;
+                fi
+                ;;
             key)
                 [[ ${1:-} =~ ^[a-zA-Z0-9_]+$ ]] || usage
                 input=("$1")
-                shift ;;
+                shift
+                ;;
             capture) delay=0 ;;
             stop) (($# == 0)) || usage ;;
         esac
@@ -57,7 +59,10 @@ case $action in
 
         # Publish one complete request. Never resend an input on timeout.
         exec 9<"$out"
-        flock -n 9 || { echo 'Session busy' >&2; exit 1; }
+        flock -n 9 || {
+            echo 'Session busy' >&2
+            exit 1
+        }
         [[ ! -e $out/request && ! -d $out/stopped ]] || exit 1
         request=$(mktemp _build/command.XXXXXX)
         echo "$action ${1:-1} $delay ${input[*]}" >"$request"
@@ -70,7 +75,8 @@ case $action in
             images=("$out"/[0-9][0-9][0-9][0-9].png)
             echo "${images[-1]}"
         fi
-        exit 0 ;;
+        exit 0
+        ;;
     *) usage ;;
 esac
 
@@ -126,7 +132,10 @@ if [[ $action == menu ]]; then
     run 90
     echo 'Menu changed on click and returned on Escape.'
 else
-    (trap '' HUP; run 1800) </dev/null >/dev/null 2>&1 &
+    (
+        trap '' HUP
+        run 1800
+    ) </dev/null >/dev/null 2>&1 &
     trap - EXIT
     wait_for 90 -d "$out/ready"
     echo "$out"

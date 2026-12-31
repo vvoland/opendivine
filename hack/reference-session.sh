@@ -9,7 +9,7 @@ export LC_ALL=C
 start=${EPOCHREALTIME/./}
 frame=0
 log() {
-    local ms=$(( (${EPOCHREALTIME/./} - start) / 1000 ))
+    local ms=$(((${EPOCHREALTIME/./} - start) / 1000))
     printf '%8d ms  %s\n' "$ms" "$*" >>actions.log
 }
 
@@ -128,12 +128,16 @@ while true; do
             log "drag $x $y $x2 $y2"
             xdotool mousemove "$x" "$y" sleep 0.3 mousedown 1 sleep 0.3
             for i in {1..15}; do
-                xdotool mousemove "$((x+(x2-x)*i/15))" "$((y+(y2-y)*i/15))" sleep 0.04
+                xdotool mousemove "$((x + (x2 - x) * i / 15))" "$((y + (y2 - y) * i / 15))" sleep 0.04
             done
-            xdotool sleep 0.2 mouseup 1 ;;
+            xdotool sleep 0.2 mouseup 1
+            ;;
         key) key "$x" ;;
         capture) ;;
-        stop) log stop; exit 0 ;;
+        stop)
+            log stop
+            exit 0
+            ;;
         *) exit 1 ;;
     esac
     for ((i = 0; i < count; i++)); do
