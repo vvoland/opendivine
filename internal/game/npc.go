@@ -173,7 +173,9 @@ func (n *npc) setFrame() {
 		c.ClassAnchorX = w - c.ClassAnchorX
 	}
 
-	c.ClassAnchorY = h - 3
+	// Anchor the uncropped canvas, not the last opaque row. The foot
+	// line is half a walk cell from its bottom (inclusive).
+	c.ClassAnchorY = h + int(frame.MirrorOffsetY) - (cellPx/4 - 1)
 	c.CompMaxWidth, c.CompMaxHeight = w, h
 }
 

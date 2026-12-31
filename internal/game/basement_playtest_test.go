@@ -1277,9 +1277,11 @@ func TestPlayHerbDelivery(t *testing.T) {
 			assert.Equal(t, george.actor.Y, 5616.0)
 			assert.Assert(t, george.actor.Mirrored && george.animationID() == 964)
 			assert.Equal(t, george.actor.AnimIdx, (walking-1)/2)
+			assert.Equal(t, george.actor.Y-float64(george.actor.ClassAnchorY), 5522.0)
 		} else if walking == 32 {
 			assert.Equal(t, george.actor.X, 7456.0)
 			assert.Equal(t, george.actor.Y, 5584.0)
+			assert.Equal(t, george.actor.Y-float64(george.actor.ClassAnchorY), 5490.0)
 		}
 	}
 	assert.Assert(t, walking >= 32)
