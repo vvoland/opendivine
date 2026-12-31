@@ -300,10 +300,24 @@ func (g *Game) moveNPC(n *npc, cmd []uint16) bool {
 	return g.walkNPC(n, cmd, float64(loc.V0), float64(loc.V1), 0)
 }
 
+// 0x43bce0 turns by up to two headings along the shorter arc. At a
+// half-turn the engine takes the decreasing direction.
+func (n *npc) turnToward(heading int) {
+	delta := (heading-n.facing+24)%16 - 8
+	n.facing = (n.facing + min(2, max(-2, delta)) + 16) % 16
+}
+
 func (g *Game) walkNPC(n *npc, cmd []uint16, x, y, radius float64) bool {
 	n.scripted = true
 
 	c := n.actor
+	// The first step commits the new leg. Finish turning in place before
+	// advancing along it, without restarting the walk cycle.
+	if n.data.ID != 0 && n.walk != nil && n.walk.Moving() && n.facing != n.walk.Direction() {
+		n.turnToward(n.walk.Direction())
+		return true
+	}
+
 	if (n.walk == nil || !n.walk.Moving()) && mover.OctDistance(c.X-x, c.Y-y) <= radius {
 		n.data.PC += len(cmd)
 		n.walk, n.route, n.approach = nil, nil, nil
@@ -343,7 +357,12 @@ func (g *Game) walkNPC(n *npc, cmd []uint16, x, y, radius float64) bool {
 	}
 
 	wasSeen := n.storyFrame != "" && g.heroSees(n)
-	n.face(n.walk.X, n.walk.Y)
+	if c.Moving && n.data.ID != 0 {
+		n.turnToward(n.walk.Direction())
+	} else {
+		n.face(n.walk.X, n.walk.Y)
+	}
+
 	c.X, c.Y = n.walk.X, n.walk.Y
 	if wasSeen && !g.heroSees(n) {
 		e := g.talk.entries

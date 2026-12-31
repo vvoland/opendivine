@@ -1285,9 +1285,15 @@ func TestPlayHerbDelivery(t *testing.T) {
 			assert.Equal(t, george.actor.X, 7456.0)
 			assert.Equal(t, george.actor.Y, 5584.0)
 			assert.Equal(t, george.actor.Y-float64(george.actor.ClassAnchorY), 5490.0)
+		} else if walking == 41 || walking == 42 {
+			// He steps toward the doorway, then finishes the turn in place.
+			assert.Equal(t, george.actor.X, 7490.0)
+			assert.Equal(t, george.actor.Y, 5588.0)
+			assert.Equal(t, george.facing, 10-(walking-41))
+			assert.Equal(t, george.actor.AnimIdx, 20)
 		}
 	}
-	assert.Assert(t, walking >= 32)
+	assert.Equal(t, walking, 73)
 	assert.Assert(t, door.Open)
 	assert.Equal(t, george.actor.X, 7552.0)
 	assert.Equal(t, george.actor.Y, 5712.0)

@@ -116,6 +116,9 @@ func New(grid *collision.Grid, mask uint16, x, y, speed float64) *Mover {
 // Moving reports whether a leg is in progress.
 func (m *Mover) Moving() bool { return m.remain > 0 }
 
+// Direction returns the committed leg's heading in collision.Dir16.
+func (m *Mover) Direction() int { return m.dir }
+
 // Leg records a committed step without retaining the old collision grid.
 type Leg struct {
 	Direction, Remaining int
