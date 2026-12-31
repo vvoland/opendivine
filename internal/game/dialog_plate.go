@@ -407,7 +407,11 @@ func (g *Game) updateDialog() {
 	}
 
 	if inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
-		g.closeDialog()
+		// Escape is not the X button while the player has replies to choose.
+		if p.readingHistory || g.talk.ReplyCount() == 0 {
+			g.closeDialog()
+		}
+
 		return
 	}
 
