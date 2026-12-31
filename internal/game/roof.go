@@ -11,11 +11,16 @@ import (
 	"grono.dev/opendivine/pkg/assets/roofs"
 )
 
+// div.exe 0x5909df advances one step per frame; 0x5907a9 converts
+// the remaining steps to alpha in fifteenths.
+const roofOpaque = 15
+
 type buildingRoof struct {
 	roofs.Roof
 	pixels  *image.NRGBA
 	texture *ebiten.Image
 	failed  bool
+	opacity int
 }
 
 func (g *Game) loadRoofs() error {
@@ -28,10 +33,31 @@ func (g *Game) loadRoofs() error {
 
 	g.roofs = make([]buildingRoof, len(placements))
 	for i, r := range placements {
-		g.roofs[i].Roof = r
+		g.roofs[i] = buildingRoof{Roof: r, opacity: -1}
 	}
 
 	return nil
+}
+
+func (g *Game) updateRoofs() {
+	for i := range g.roofs {
+		r := &g.roofs[i]
+
+		target := roofOpaque
+		if g.roofHidden(r) {
+			target = 0
+		}
+
+		switch {
+		case r.opacity < 0:
+			// No transition when starting or loading inside a building.
+			r.opacity = target
+		case r.opacity < target:
+			r.opacity++
+		case r.opacity > target:
+			r.opacity--
+		}
+	}
 }
 
 func (g *Game) roofHidden(r *buildingRoof) bool {
@@ -94,7 +120,7 @@ func (g *Game) drawRoofs(screen *ebiten.Image, view image.Rectangle, worldToScre
 			continue
 		}
 
-		if g.roofHidden(r) || !r.load() {
+		if r.opacity <= 0 || !r.load() {
 			continue
 		}
 
@@ -103,6 +129,7 @@ func (g *Game) drawRoofs(screen *ebiten.Image, view image.Rectangle, worldToScre
 		}
 
 		var op ebiten.DrawImageOptions
+		op.ColorScale.ScaleAlpha(float32(r.opacity) / roofOpaque)
 		op.GeoM.Scale(g.zoom, g.zoom)
 		op.GeoM.Translate(worldToScreen(float64(r.Bounds.Min.X), float64(r.Bounds.Min.Y)))
 		screen.DrawImage(r.texture, &op)

@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+package game
+
+import (
+	"image"
+	"testing"
+
+	"gotest.tools/v3/assert"
+	"grono.dev/opendivine/internal/game/character"
+)
+
+func TestRoofFade(t *testing.T) {
+	t.Parallel()
+
+	g := &Game{player: &character.Character{}, rooms: []byte{0, 4}, roofs: []buildingRoof{{opacity: -1}}}
+	r := &g.roofs[0]
+	r.Bounds = image.Rect(0, 0, 2*cellPx, cellPx)
+
+	g.updateRoofs()
+	assert.Equal(t, r.opacity, 15)
+
+	g.player.X = cellPx
+	for range 6 {
+		g.updateRoofs()
+	}
+
+	assert.Equal(t, r.opacity, 9)
+
+	g.player.X = 0
+	g.updateRoofs()
+	assert.Equal(t, r.opacity, 10)
+
+	g.player.X = cellPx
+	for range 10 {
+		g.updateRoofs()
+	}
+
+	assert.Equal(t, r.opacity, 0)
+
+	g.player.X = 0
+	for range 15 {
+		g.updateRoofs()
+	}
+
+	assert.Equal(t, r.opacity, 15)
+}

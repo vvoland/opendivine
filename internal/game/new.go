@@ -281,6 +281,7 @@ func newGame(cfg Config, saved *saveGame) (*Game, error) {
 	}
 
 	// The shell can draw the world before its first update.
+	g.updateRoofs()
 	g.updateShroud()
 
 	return g, nil

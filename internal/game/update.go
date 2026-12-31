@@ -16,6 +16,8 @@ import (
 )
 
 func (g *Game) Update() error {
+	defer g.updateRoofs()
+
 	g.highlightTick = (g.highlightTick + 1) % highlightPeriod
 
 	if inpututil.IsKeyJustPressed(ebiten.KeyF3) {
