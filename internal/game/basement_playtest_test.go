@@ -1227,6 +1227,14 @@ func TestPlayHerbDelivery(t *testing.T) {
 	assert.Assert(t, g.talk.Active())
 	assert.Equal(t, g.talk.speaker, "George")
 	assert.Assert(t, !g.roofAt(7341, 5593), "roof covers the shop greeting")
+	// The second choice wraps in the original 580x230 panel. Both lines
+	// select the same reply; the gap before the third must not select it.
+	_, greeting := g.dialogText()
+	assert.Assert(t, greeting[0].yellow)
+	form := g.dialogForm()
+	for y, reply := range map[int]int{80: 1, 104: 2, 119: 2, 129: 0, 140: 3} {
+		assert.Equal(t, form.replyAt(greeting, image.Pt(100, y), 0), reply)
+	}
 	g.talk.Close()
 	assert.Assert(t, door.locked())
 	// George and the counter overlap here. The player is across the counter,
