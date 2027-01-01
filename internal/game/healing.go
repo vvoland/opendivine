@@ -14,6 +14,7 @@ import (
 )
 
 type healingService struct {
+	prices  map[story.Value]int
 	buttons map[int]*ebiten.Image
 	message string
 	fee     int
@@ -26,10 +27,8 @@ func (g *Game) offerHealing(speaker story.Value) {
 		return
 	}
 
-	price, priced := e.FirstInt("HelpCosts", speaker)
-
-	attitude, known := e.FirstInt("Attitude", speaker)
-	if !priced || price < 0 || !known {
+	price, priced := g.healing.prices[speaker]
+	if !priced || price < 0 {
 		return
 	}
 
@@ -49,13 +48,6 @@ func (g *Game) offerHealing(speaker story.Value) {
 		}
 
 		h.buttons = buttons
-	}
-	// SetGameHelpCosts caps healing separately from identification and repair.
-	switch {
-	case attitude >= 90:
-		price = 0
-	case attitude >= 70:
-		price = min(price, 150)
 	}
 
 	h.fee = price

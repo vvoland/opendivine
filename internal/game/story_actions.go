@@ -87,6 +87,17 @@ func (g *Game) storyCall(name string, args []story.Value) {
 		}
 
 		g.counters[args[1].Text] += delta
+	case "SetCosts":
+		// The story computes healing, identification and repair prices.
+		if len(args) != 4 {
+			return
+		}
+
+		if g.healing.prices == nil {
+			g.healing.prices = make(map[story.Value]int)
+		}
+
+		g.healing.prices[args[0]] = int(int32(args[1].Bits))
 	case "StartHealing":
 		g.offerHealing(args[0])
 	case "SetStill":

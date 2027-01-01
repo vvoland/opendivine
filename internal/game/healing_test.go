@@ -64,10 +64,13 @@ func TestPlayAskForHealing(t *testing.T) {
 	assert.Equal(t, stats.HP, stats.MaxHP)
 
 	// Make the service more expensive to distinguish the cap from full price.
-	e.Live["HelpCosts"] = func() [][]story.Value { return [][]story.Value{{joram, {Type: 1, Bits: 200}}} }
+	e.Live["HelpCosts"] = func() [][]story.Value {
+		return [][]story.Value{{joram, {Type: 1, Bits: 200}, {Type: 1, Bits: 400}, {Type: 2}}}
+	}
 	for attitude, fee := range map[uint32]int{69: 200, 70: 150, 90: 0} {
 		e.Live["Attitude"] = func() [][]story.Value { return [][]story.Value{{joram, {Type: 1, Bits: attitude}}} }
-		g.offerHealing(joram)
+		g.dialogEventChanged(129, true)
+		assert.Assert(t, g.healing.message != "")
 		assert.Equal(t, g.healing.fee, fee)
 		g.answerHealing(false)
 	}

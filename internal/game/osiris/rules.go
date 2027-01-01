@@ -3,6 +3,7 @@
 package osiris
 
 import (
+	"math"
 	"slices"
 
 	"grono.dev/opendivine/pkg/assets/story"
@@ -70,6 +71,28 @@ func matches(c *story.Comparison, slots []story.Value) bool {
 		return a == b
 	case 5:
 		return a != b
+	}
+
+	var x, y float64
+
+	switch a.Type {
+	case 1:
+		x, y = float64(int32(a.Bits)), float64(int32(b.Bits))
+	case 2:
+		x, y = float64(math.Float32frombits(a.Bits)), float64(math.Float32frombits(b.Bits))
+	default:
+		return false
+	}
+
+	switch c.Operator {
+	case 0:
+		return x < y
+	case 1:
+		return x <= y
+	case 2:
+		return x > y
+	case 3:
+		return x >= y
 	}
 
 	return false
@@ -189,7 +212,13 @@ func (r *Runtime) forward(parent *story.Node, row []story.Value, depth int) {
 		case story.NodeAnd, story.NodeNotAnd:
 			right := n.Inputs[1]
 
-			rows, known := r.rows(&net.Nodes[right.Parent-1])
+			parent := &net.Nodes[right.Parent-1]
+
+			rows, known := r.rows(parent)
+			if parent.Kind == story.NodeDivQuery {
+				rows, known = r.queryRows(parent, net.Adaptors[right.Adaptor-1], left)
+			}
+
 			if !known {
 				continue
 			}
