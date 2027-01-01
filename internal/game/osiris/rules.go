@@ -75,41 +75,67 @@ func matches(c *story.Comparison, slots []story.Value) bool {
 	return false
 }
 
-// Recheck a conjunction of constants from one relation in any insertion
-// order. Mixed relations can include transient dialogue or scene guards.
-func (r *Runtime) satisfied(input story.Input, relation *story.Node, depth int) bool {
+// Reconstruct left tuples only from stored facts. A live guard such as
+// InRegion is a snapshot, not evidence that an earlier event occurred.
+func (r *Runtime) storedRows(n *story.Node, depth int) ([][]story.Value, bool) {
 	if depth > 64 {
-		return false
+		return nil, false
+	}
+
+	if n.Kind == story.NodeFact && r.Live[n.Name] == nil {
+		return r.rows(n)
+	}
+
+	if n.Kind != story.NodeAnd && n.Kind != story.NodeComparison {
+		return nil, false
 	}
 
 	net := r.story.Network
-	n := &net.Nodes[input.Parent-1]
+	left := n.Inputs[0]
 
-	a := net.Adaptors[input.Adaptor-1]
-	if len(a.Remap) != 0 {
-		return false
+	rows, ok := r.storedRows(&net.Nodes[left.Parent-1], depth+1)
+	if !ok {
+		return nil, false
 	}
 
-	if n.Kind == story.NodeAnd && n.Arity == 0 {
-		return r.satisfied(n.Inputs[0], relation, depth+1) && r.satisfied(n.Inputs[1], relation, depth+1)
-	}
+	var (
+		right story.Input
+		facts [][]story.Value
+	)
 
-	if n != relation {
-		return false
-	}
+	if n.Kind == story.NodeAnd {
+		right = n.Inputs[1]
 
-	rows, ok := r.rows(n)
-	if !ok || len(a.Constants) != int(n.Arity) {
-		return false
-	}
-
-	for _, row := range rows {
-		if _, match := bind(a, row, nil); match {
-			return true
+		facts, ok = r.storedRows(&net.Nodes[right.Parent-1], depth+1)
+		if !ok {
+			return nil, false
 		}
 	}
 
-	return false
+	var result [][]story.Value
+
+	for _, row := range rows {
+		slots, ok := bind(net.Adaptors[left.Adaptor-1], row, nil)
+		if !ok {
+			continue
+		}
+
+		if n.Kind == story.NodeComparison {
+			if matches(n.Comparison, slots) {
+				result = append(result, compact(slots))
+			}
+
+			continue
+		}
+
+		for _, fact := range facts {
+			if joined, ok := bind(net.Adaptors[right.Adaptor-1], fact, slots); ok {
+				result = append(result, compact(joined))
+			}
+		}
+	}
+
+	return result, true
 }
 
 // Follow the transient input through the graph. Only stored relations may
@@ -127,10 +153,21 @@ func (r *Runtime) forward(parent *story.Node, row []story.Value, depth int) {
 
 		n := &net.Nodes[e.Target-1]
 		if e.Side == 2 {
-			if parent.Kind == story.NodeFact && n.Kind == story.NodeAnd && n.Arity == 0 {
-				a := net.Adaptors[n.Inputs[1].Adaptor-1]
-				if _, ok := bind(a, row, nil); ok && len(a.Constants) == len(row) && r.satisfied(n.Inputs[0], parent, depth+1) {
-					r.forward(n, nil, depth+1)
+			if parent.Kind != story.NodeFact || n.Kind != story.NodeAnd {
+				continue
+			}
+
+			right, ok := bind(net.Adaptors[n.Inputs[1].Adaptor-1], row, nil)
+			if !ok {
+				continue
+			}
+
+			left := n.Inputs[0]
+
+			rows, _ := r.storedRows(&net.Nodes[left.Parent-1], depth+1)
+			for _, fact := range rows {
+				if joined, ok := bind(net.Adaptors[left.Adaptor-1], fact, right); ok {
+					r.forward(n, compact(joined), depth+1)
 				}
 			}
 
