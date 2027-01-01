@@ -14,6 +14,7 @@ import (
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 	"github.com/hajimehoshi/ebiten/v2/vector"
+	"grono.dev/opendivine/pkg/assets/assetid"
 )
 
 const (
@@ -463,35 +464,35 @@ func (g *Game) drawStatus() {
 
 		switch g.cfg.Class {
 		case "warm", "warf":
-			stat(14, 228, s.Level)
+			stat(14, assetid.WarriorLevelLabel, s.Level)
 		case "wizm", "wizf":
-			stat(14, 229, s.Level)
+			stat(14, assetid.MageLevelLabel, s.Level)
 		case "surm", "surf":
-			stat(14, 230, s.Level)
+			stat(14, assetid.SurvivorLevelLabel, s.Level)
 		}
 
-		stat(15, 231, s.Experience)
+		stat(15, assetid.ExperienceLabel, s.Experience)
 		// Status plate threshold for L+1 (re_docs/progression.md).
-		stat(20, 232, levelXP(s.Level+1))
-		stat(12, 226, s.HP, s.MaxHP)
-		stat(13, 227, s.Mana, s.MaxMana)
-		stat(0, 222, s.Strength)
-		stat(3, 223, s.Dexterity)
-		stat(6, 224, s.Intelligence)
-		stat(9, 225, s.MaxStamina)
-		stat(16, 233, s.Offense)
-		stat(17, 234, s.Defense)
-		stat(23, 240, s.LightningResistance)
-		stat(24, 241, s.FireResistance)
-		stat(25, 242, s.PoisonResistance)
-		stat(26, 243, s.SpiritResistance)
+		stat(20, assetid.NextLevelLabel, levelXP(s.Level+1))
+		stat(12, assetid.VitalityLabel, s.HP, s.MaxHP)
+		stat(13, assetid.MagicLabel, s.Mana, s.MaxMana)
+		stat(0, assetid.StrengthLabel, s.Strength)
+		stat(3, assetid.AgilityLabel, s.Dexterity)
+		stat(6, assetid.IntelligenceLabel, s.Intelligence)
+		stat(9, assetid.ConstitutionLabel, s.MaxStamina)
+		stat(16, assetid.OffenseLabel, s.Offense)
+		stat(17, assetid.DefenseLabel, s.Defense)
+		stat(23, assetid.LightningResistanceLabel, s.LightningResistance)
+		stat(24, assetid.FireResistanceLabel, s.FireResistance)
+		stat(25, assetid.PoisonResistanceLabel, s.PoisonResistance)
+		stat(26, assetid.SpiritResistanceLabel, s.SpiritResistance)
 	}
 
 	if idx, ok := b.worn["Weapon"]; ok {
 		// Base weapon range, before mastery and generated modifiers.
 		eq := b.gear[b.items[idx]]
 		if eq.Dice > 0 && eq.Sides > 0 {
-			stat(21, 235, eq.Dice+eq.Add, eq.Dice*eq.Sides+eq.Add)
+			stat(21, assetid.DamageLabel, eq.Dice+eq.Add, eq.Dice*eq.Sides+eq.Add)
 		}
 	}
 
@@ -502,8 +503,8 @@ func (g *Game) drawStatus() {
 
 	if s := g.player.Startup; s != nil {
 		// StatusPlate at 0x52de6c uses effective strength, not level.
-		stat(18, 237, weight, (s.Strength+80)*20)
+		stat(18, assetid.WeightLimitLabel, weight, (s.Strength+80)*20)
 	} else {
-		stat(18, 238, weight)
+		stat(18, assetid.WeightLabel, weight)
 	}
 }

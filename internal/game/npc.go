@@ -3,6 +3,7 @@
 package game
 
 import (
+	"fmt"
 	"image"
 	"log"
 	"math"
@@ -15,6 +16,7 @@ import (
 	"grono.dev/opendivine/internal/game/mover"
 	"grono.dev/opendivine/pkg/assets/agentclass"
 	"grono.dev/opendivine/pkg/assets/apacked"
+	"grono.dev/opendivine/pkg/assets/assetid"
 	"grono.dev/opendivine/pkg/assets/cpacked"
 )
 
@@ -57,12 +59,12 @@ func loadNPCs(dir string, hero *npc) (map[int][]npc, error) {
 
 	base := filepath.Join(dir, "static", "imagelists")
 
-	index, err := os.ReadFile(filepath.Join(base, "apackedi.0"))
+	index, err := os.ReadFile(filepath.Join(base, fmt.Sprintf("apackedi.%d", assetid.NPCAnimations)))
 	if err != nil {
 		return nil, err
 	}
 
-	frames, err := os.ReadFile(filepath.Join(base, "apackedb.0"))
+	frames, err := os.ReadFile(filepath.Join(base, fmt.Sprintf("apackedb.%d", assetid.NPCAnimations)))
 	if err != nil {
 		return nil, err
 	}
@@ -72,7 +74,7 @@ func loadNPCs(dir string, hero *npc) (map[int][]npc, error) {
 		return nil, err
 	}
 
-	bank, err := openImagelist(dir, 1)
+	bank, err := openImagelist(dir, assetid.NPCs)
 	if err != nil {
 		return nil, err
 	}

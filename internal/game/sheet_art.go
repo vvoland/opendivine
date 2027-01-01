@@ -10,6 +10,7 @@ import (
 
 	"github.com/hajimehoshi/ebiten/v2"
 
+	"grono.dev/opendivine/pkg/assets/assetid"
 	"grono.dev/opendivine/pkg/assets/bmg"
 	"grono.dev/opendivine/pkg/assets/cpacked"
 	"grono.dev/opendivine/pkg/assets/gametext"
@@ -126,8 +127,8 @@ func (a *sheetArt) load(dir string, ui *plateAssets) error {
 		a.background[id] = back.normal
 	}
 	// The status and equipment backgrounds are not form buttons.
-	for id, index := range map[plate]int{statusPlate: 186, gearPlate: 2} {
-		a.background[id], err = ui.image(bmg.Cell{List: 8, Index: index})
+	for id, index := range map[plate]int{statusPlate: assetid.StatusBackdrop, gearPlate: assetid.EquipmentBackdrop} {
+		a.background[id], err = ui.image(bmg.Cell{List: assetid.Controls, Index: index})
 		if err != nil {
 			return err
 		}
@@ -135,7 +136,7 @@ func (a *sheetArt) load(dir string, ui *plateAssets) error {
 
 	a.icons = make(map[int]*ebiten.Image)
 
-	a.equipmentList, err = openImagelist(dir, 5)
+	a.equipmentList, err = openImagelist(dir, assetid.Equipment)
 
 	return err
 }

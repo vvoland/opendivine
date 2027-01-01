@@ -12,14 +12,11 @@ import (
 
 	"grono.dev/opendivine/internal/game/collision"
 	"grono.dev/opendivine/internal/game/mover"
+	"grono.dev/opendivine/pkg/assets/assetid"
 	"grono.dev/opendivine/pkg/assets/height"
 	"grono.dev/opendivine/pkg/assets/objects"
 	"grono.dev/opendivine/pkg/assets/world"
 )
-
-// Tile 274 is true void (pure black); everything else is a real floor
-// texture (tile 0 is dirt, NOT void).
-const tileVoid = 274
 
 // loadRegion reloads world.x<n> into g.cells and g.insts, clearing tile/sprite
 // caches.
@@ -61,7 +58,7 @@ func (g *Game) loadRegion(n int) error {
 
 	if err := world.Walk(worldBytes, func(cellX, cellY int, c world.Cell) {
 		g.rooms[(cellY/cellPx)*worldCellsX+cellX/cellPx] = c.HeaderByte7
-		hasFloor := c.FloorTileID != tileVoid
+		hasFloor := c.FloorTileID != assetid.VoidTile
 
 		// Cells with floor=0 AND no overlay can also still be skipped, the engine
 		// renders the screen background through them.

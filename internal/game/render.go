@@ -22,6 +22,7 @@ import (
 
 	"grono.dev/opendivine/internal/game/character"
 	"grono.dev/opendivine/internal/game/collision"
+	"grono.dev/opendivine/pkg/assets/assetid"
 	"grono.dev/opendivine/pkg/assets/objects"
 )
 
@@ -250,7 +251,7 @@ func (g *Game) Draw(screen *ebiten.Image) {
 		}
 		sx, sy := worldToScreen(cx, cy)
 		// Tile 0 is dirt (not void); DO draw it.
-		if c.FloorID != tileVoid {
+		if c.FloorID != assetid.VoidTile {
 			if tile := g.floorTile(c.FloorID); tile != nil {
 				op := &ebiten.DrawImageOptions{}
 				op.GeoM.Scale(g.zoom, g.zoom)

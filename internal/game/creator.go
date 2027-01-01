@@ -306,11 +306,11 @@ func (c *creator) clickButton(id int) {
 
 	switch id {
 	case assetid.ConfirmButton:
-		key.Event = 14
+		key.Event = assetid.ConfirmEvent
 	case assetid.CancelButton:
-		key.Event = 15
+		key.Event = assetid.CancelEvent
 	case assetid.PrevPortraitButton, assetid.NextPortraitButton, assetid.EasierButton, assetid.HarderButton:
-		key.Object, key.Event = 2, 7
+		key.Object, key.Event = assetid.SelectorSoundClass, assetid.SelectorEvent
 	default:
 		return
 	}

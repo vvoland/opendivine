@@ -42,7 +42,7 @@ func (c *Contents) Remove(slot int) {
 func (c *Catalog) Container(s State, index, slots []byte) *Contents {
 	const indexSize, slotSize = 28, 40
 
-	id, ok := s.word(1 << 30)
+	id, ok := s.word(SInventory)
 	if !ok || id >= len(index)/indexSize {
 		return nil
 	}

@@ -7,6 +7,7 @@ import (
 	"sort"
 
 	"grono.dev/opendivine/internal/game/audio"
+	"grono.dev/opendivine/pkg/assets/assetid"
 	"grono.dev/opendivine/pkg/assets/nsound"
 )
 
@@ -25,7 +26,7 @@ func (g *Game) playFootstep(running bool) {
 		c := g.cells[i]
 		return int(c.CellY) > y || int(c.CellY) == y && int(c.CellX) >= x
 	})
-	if i == len(g.cells) || int(g.cells[i].CellX) != x || int(g.cells[i].CellY) != y || g.cells[i].FloorID == tileVoid {
+	if i == len(g.cells) || int(g.cells[i].CellX) != x || int(g.cells[i].CellY) != y || g.cells[i].FloorID == assetid.VoidTile {
 		return
 	}
 

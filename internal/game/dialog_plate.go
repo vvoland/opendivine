@@ -488,7 +488,7 @@ func (g *Game) drawDialog(screen *ebiten.Image) {
 
 	text := dst.SubImage(f.content).(*ebiten.Image)
 	if f == &p.log {
-		p.yellow.left(text, x, y-p.scroll, g.hud.labels[655]+" "+speaker)
+		p.yellow.left(text, x, y-p.scroll, g.hud.labels[assetid.ConversationWithLabel]+" "+speaker)
 	}
 
 	if f == &p.mono {

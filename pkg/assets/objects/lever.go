@@ -29,7 +29,7 @@ type State struct {
 
 // StoryID resolves the sb_osiris property of a named placement.
 func (s State) StoryID() (uint32, bool) {
-	id, ok := s.word(1 << 8)
+	id, ok := s.word(SOsiris)
 	return uint32(id), ok
 }
 

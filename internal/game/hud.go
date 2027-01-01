@@ -11,6 +11,7 @@ import (
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 	"github.com/hajimehoshi/ebiten/v2/vector"
+	"grono.dev/opendivine/pkg/assets/assetid"
 	"grono.dev/opendivine/pkg/assets/bmg"
 )
 
@@ -76,7 +77,7 @@ func loadHUD(ui *plateAssets, labels map[uint32]string) (*hud, error) {
 			// Only the dove is declared in the BMG.
 			h.combat = b
 			for i, state := range []**ebiten.Image{&h.combat.normal, &h.combat.highlight, &h.combat.pressed} {
-				*state, err = ui.image(bmg.Cell{List: 8, Index: 415 + i})
+				*state, err = ui.image(bmg.Cell{List: assetid.Controls, Index: assetid.CombatButton + i})
 				if err != nil {
 					return nil, err
 				}
@@ -84,17 +85,25 @@ func loadHUD(ui *plateAssets, labels map[uint32]string) (*hud, error) {
 		}
 	}
 	// Energy bar fills are not part of the button declarations.
-	h.barLabels = [4]string{labels[656], labels[657], labels[658], labels[660]}
-
-	for i, id := range []int{137, 138, 182, 184} {
-		slot := form.Child("custom", []int{12, 13, 14, 16}[i])
+	for i, bar := range [...]struct {
+		slot  int
+		label uint32
+		fill  int
+	}{
+		{12, assetid.HealthBarLabel, assetid.HealthFill},
+		{13, assetid.ManaBarLabel, assetid.ManaFill},
+		{14, assetid.ExperienceBarLabel, assetid.ExperienceFill},
+		{16, assetid.StaminaBarLabel, assetid.StaminaFill},
+	} {
+		slot := form.Child("custom", bar.slot)
 		if slot == nil {
 			return nil, fmt.Errorf("missing HUD bar %d", i)
 		}
 
+		h.barLabels[i] = labels[bar.label]
 		h.positions[i] = slot.Pos
 
-		h.bars[i], err = ui.image(bmg.Cell{List: 8, Index: id})
+		h.bars[i], err = ui.image(bmg.Cell{List: assetid.Controls, Index: bar.fill})
 		if err != nil {
 			return nil, err
 		}

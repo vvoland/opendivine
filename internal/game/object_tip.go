@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"grono.dev/opendivine/pkg/assets/assetid"
 	"grono.dev/opendivine/pkg/assets/objects"
 )
 
@@ -15,9 +16,15 @@ var weaponTips = map[string]struct {
 	label    uint32
 	recovery int
 }{
-	"Sword": {636, 10}, "Mace": {637, 10}, "Axe": {638, 15},
-	"Hammer": {639, 20}, "Spear": {640, 12}, "Bow": {641, 15},
-	"Crossbow": {642, 20}, "Dagger": {644, 5}, "Staff": {645, 10},
+	"Sword":    {assetid.SwordLabel, 10},
+	"Mace":     {assetid.MaceLabel, 10},
+	"Axe":      {assetid.AxeLabel, 15},
+	"Hammer":   {assetid.HammerLabel, 20},
+	"Spear":    {assetid.SpearLabel, 12},
+	"Bow":      {assetid.BowLabel, 15},
+	"Crossbow": {assetid.CrossbowLabel, 20},
+	"Dagger":   {assetid.DaggerLabel, 5},
+	"Staff":    {assetid.StaffLabel, 10},
 }
 
 type tipRow struct {
@@ -78,7 +85,7 @@ func (g *Game) itemTip(in *objectInst, condition *itemCondition, count int, deta
 	}
 
 	lines := []tipRow{{title, &a.normal}}
-	add := func(id uint32, args ...any) {
+	addLabel := func(id uint32, args ...any) {
 		// The original formatter passes a font byte with each localized row.
 		format := strings.TrimPrefix(a.labels[id], `\n\r%c`)
 		if format == "" {
@@ -88,13 +95,13 @@ func (g *Game) itemTip(in *objectInst, condition *itemCondition, count int, deta
 		font := &a.small
 
 		switch id {
-		case 404, 405, 440, 748:
+		case assetid.ArmorLabel, assetid.WeaponDamageLabel, assetid.RecoveryTimeLabel, assetid.ArmorCoverageLabel:
 			font = &a.magic
-		case 51, 52:
+		case assetid.ContainerItemsLabel, assetid.ContainerItemLabel:
 			font = &a.yellow
-		case 56:
+		case assetid.LockedLabel:
 			font = &a.health
-		case 46, 47:
+		case assetid.RequiredAgilityLabel, assetid.RequiredStrengthLabel:
 			if !g.meetsRequirements(eq) {
 				font = &a.health
 			}
@@ -106,11 +113,11 @@ func (g *Game) itemTip(in *objectInst, condition *itemCondition, count int, deta
 
 	if gear {
 		if eq.MaxDurability > 0 {
-			add(401, eq.Durability, eq.MaxDurability)
+			addLabel(assetid.DurabilityLabel, eq.Durability, eq.MaxDurability)
 		}
 
 		if obj.Weight != 0 {
-			add(402, weight)
+			addLabel(assetid.EquipmentWeightLabel, weight)
 		}
 
 		if !detailed {
@@ -118,34 +125,34 @@ func (g *Game) itemTip(in *objectInst, condition *itemCondition, count int, deta
 		}
 
 		if eq.ArmorClass > 0 {
-			add(404, eq.ArmorClass)
+			addLabel(assetid.ArmorLabel, eq.ArmorClass)
 			// Armor coverage by equipment slot (0x6542c0).
 			coverage := [...]int{20, 0, 25, 0, 30, 0, 0, 10, 5, 5, 5}
 			if slot := int(obj.SubValues[0]); obj.FlagsA&3 == 2 && slot < len(coverage) {
-				add(748, coverage[slot])
+				addLabel(assetid.ArmorCoverageLabel, coverage[slot])
 			}
 		}
 
 		if eq.Dice > 0 {
-			add(405, eq.Dice+eq.Add, eq.Dice*eq.Sides+eq.Add)
+			addLabel(assetid.WeaponDamageLabel, eq.Dice+eq.Add, eq.Dice*eq.Sides+eq.Add)
 		}
 
 		if weapon, ok := weaponTips[eq.WeaponType]; ok {
-			add(440, weapon.recovery)
+			addLabel(assetid.RecoveryTimeLabel, weapon.recovery)
 
 			if eq.Backstab {
-				lines = append(lines, tipRow{a.labels[664] + "(1)", &a.title})
+				lines = append(lines, tipRow{a.labels[assetid.BackstabLabel] + "(1)", &a.title})
 			}
 
-			lines = append(lines, tipRow{strings.TrimPrefix(a.labels[43], `\n\r%c`) + a.labels[weapon.label], &a.title})
+			lines = append(lines, tipRow{strings.TrimPrefix(a.labels[assetid.WeaponTypeLabel], `\n\r%c`) + a.labels[weapon.label], &a.title})
 		}
 
 		if eq.Dexterity > 0 {
-			add(46, eq.Dexterity)
+			addLabel(assetid.RequiredAgilityLabel, eq.Dexterity)
 		}
 
 		if eq.Strength > 0 {
-			add(47, eq.Strength)
+			addLabel(assetid.RequiredStrengthLabel, eq.Strength)
 		}
 
 		return lines
@@ -156,23 +163,23 @@ func (g *Game) itemTip(in *objectInst, condition *itemCondition, count int, deta
 		if !locked {
 			switch c.Count {
 			case 0:
-				add(50)
+				addLabel(assetid.EmptyContainerLabel)
 			case 1:
-				add(52, c.Count)
+				addLabel(assetid.ContainerItemLabel, c.Count)
 			default:
-				add(51, c.Count)
+				addLabel(assetid.ContainerItemsLabel, c.Count)
 			}
 		}
 
 		if obj.HasS(objects.SMove) {
-			add(54, weight+c.Weight)
+			addLabel(assetid.ContainerWeightLabel, weight+c.Weight)
 		}
 	} else if obj.Weight != 0 && obj.HasS(objects.SMove) {
-		add(55, weight)
+		addLabel(assetid.ObjectWeightLabel, weight)
 	}
 
 	if locked {
-		add(56)
+		addLabel(assetid.LockedLabel)
 	}
 
 	return lines

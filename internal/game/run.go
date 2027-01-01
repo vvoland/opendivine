@@ -187,7 +187,7 @@ func (s *menuScreen) Update() (Screen, error) {
 	case mainmenu.ActionNewGame:
 		if s.music != nil {
 			// div.exe 0x4680ff: New Game has its own sound class.
-			s.music.PlayEffect(nsound.Key{Domain: nsound.UI, Object: 1, Event: 2})
+			s.music.PlayEffect(nsound.Key{Domain: nsound.UI, Object: assetid.NewGameSoundClass, Event: assetid.NewGameEvent})
 		}
 
 		c, err := newCreator(s)

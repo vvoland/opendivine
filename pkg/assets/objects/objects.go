@@ -31,6 +31,7 @@ const (
 	SKey         = 1 << 4            // value: required key id
 	SDoor        = 1 << 5            // value: marks a door
 	SLever       = 1 << 6            // value: marks a lever
+	SOsiris      = 1 << 8            // value: placement's story ID
 	SChest       = 1 << 10           // value: marks a chest/container
 	SLight       = 1 << 11           // value: light source
 	STransforms  = 1 << 12           // value: replacement catalogue entry on use
@@ -44,6 +45,7 @@ const (
 	SClosed      = 1 << 25           // bool: starts closed
 	SPlayerBlock = 1 << 28           // bool: blocks the player specifically
 	SInvisible   = 1 << 29           // bool: hidden placement
+	SInventory   = 1 << 30           // value: linked inventory handle
 )
 
 // Static-behaviour bit indices in `Object.SBFlags`.
