@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Build with stdin as the context so no game files are sent to the builder.
-FROM ubuntu:24.04
+FROM ubuntu:26.04
 RUN dpkg --add-architecture i386 && apt-get update && \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         xvfb xauth xdotool imagemagick ffmpeg fonts-dejavu-core \
