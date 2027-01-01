@@ -50,6 +50,7 @@ func decodeHeader(rd *reader) (*Header, error) {
 	if err != nil {
 		return nil, fmt.Errorf("story: read marker: %w", err)
 	}
+
 	if marker != 0 {
 		return nil, fmt.Errorf("%w: marker %#x", ErrBadHeader, marker)
 	}
@@ -58,9 +59,11 @@ func decodeHeader(rd *reader) (*Header, error) {
 	if err := rd.bytes(description[:]); err != nil {
 		return nil, fmt.Errorf("story: read save description: %w", err)
 	}
+
 	if description[len(description)-1] != 0 {
 		return nil, fmt.Errorf("%w: unterminated save description", ErrBadHeader)
 	}
+
 	descriptionText := string(description[:len(description)-1])
 	if !strings.HasPrefix(descriptionText, "Osiris save file ") {
 		return nil, fmt.Errorf("%w: description %q", ErrBadHeader, descriptionText)
@@ -70,13 +73,16 @@ func decodeHeader(rd *reader) (*Header, error) {
 	if err != nil {
 		return nil, fmt.Errorf("story: read major version: %w", err)
 	}
+
 	minor, err := rd.u8()
 	if err != nil {
 		return nil, fmt.Errorf("story: read minor version: %w", err)
 	}
+
 	if major != 1 || minor != 4 {
 		return nil, fmt.Errorf("%w: %d.%d", ErrUnsupportedVersion, major, minor)
 	}
+
 	rd.cipher = version14Cipher
 
 	var debug [2]uint8
@@ -88,6 +94,7 @@ func decodeHeader(rd *reader) (*Header, error) {
 	if err := rd.bytes(engineVersion[:]); err != nil {
 		return nil, fmt.Errorf("story: read engine version: %w", err)
 	}
+
 	end := bytes.IndexByte(engineVersion[:], 0)
 	if end < 0 {
 		return nil, fmt.Errorf("%w: unterminated engine version", ErrBadHeader)
@@ -97,6 +104,7 @@ func decodeHeader(rd *reader) (*Header, error) {
 	if err != nil {
 		return nil, fmt.Errorf("story: read leading count: %w", err)
 	}
+
 	if leading != version14Leading {
 		return nil, fmt.Errorf("%w: have %d want %d", ErrBadLeadingCount, leading, version14Leading)
 	}

@@ -47,9 +47,11 @@ func NewValue(kind Type, payload uint32) (Value, error) {
 	if kind == 0 || kind > 15 {
 		return 0, fmt.Errorf("%w: %d", ErrInvalidType, kind)
 	}
+
 	if payload > maxValuePayload {
 		return 0, fmt.Errorf("%w: %#x", ErrPayloadOverflow, payload)
 	}
+
 	return Value(payload<<4 | uint32(kind)), nil
 }
 

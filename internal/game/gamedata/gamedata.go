@@ -29,6 +29,7 @@ func Validate(path string) error {
 	if _, err := os.Stat(path); err != nil {
 		return err
 	}
+
 	for _, f := range canaryFiles {
 		full := filepath.Join(path, f)
 
@@ -41,6 +42,7 @@ func Validate(path string) error {
 			return fmt.Errorf("not a file: %s", full)
 		}
 	}
+
 	return nil
 }
 
@@ -50,6 +52,7 @@ func Candidates() []string {
 	if env := os.Getenv("OPENDIVINE_GAMEDATA"); env != "" {
 		cands = append(cands, env)
 	}
+
 	cands = append(cands, "gamedata") // dev shortcut
 
 	steam, gog := storePaths()

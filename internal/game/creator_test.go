@@ -36,6 +36,7 @@ func TestCreatorSelectionAudio(t *testing.T) {
 		size, err := io.Copy(io.Discard, effect)
 		assert.NilError(t, err)
 		assert.Assert(t, size > 0)
+
 		stream, err := vorbis.DecodeF32(bytes.NewReader(sounds.voices[origin.Class]))
 		assert.NilError(t, err, origin.Class)
 		n, err := io.Copy(io.Discard, stream)

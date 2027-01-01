@@ -52,6 +52,7 @@ func TestDecodeAndFrame(t *testing.T) {
 	got, ok = f.Frame(1, 1)
 	assert.Assert(t, ok)
 	assert.Equal(t, got.ImageIndex, int32(12))
+
 	_, ok = f.Frame(0, -1)
 	assert.Assert(t, !ok)
 }

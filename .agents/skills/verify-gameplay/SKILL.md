@@ -43,8 +43,7 @@ The suite checks for each expected pass; for individual tests verify the named `
 `SKIP`, an empty match and a zero exit status alone do not prove a scenario ran.
 Use the existing X display instead of `xvfb-run -a` where appropriate.
 
-For changed-line lint, `make -f lint.Makefile golangci-lint` prints the comparison base.
-For an already pushed branch or an exact CI reproduction, use `env WSL_BASE=BASE_SHA make -f lint.Makefile golangci-lint` with the job’s base SHA in a checkout with that history.
+Run `make -f lint.Makefile golangci-lint` to lint all Go packages, including tests tagged `playtest` and `gamedata`.
 
 Report which builds were compared, the first divergence, what changed at that point, and what was not exercised.
 Do not call a replay, a single screenshot or a successful package test full-game parity.

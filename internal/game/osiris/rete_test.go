@@ -11,15 +11,19 @@ import (
 
 func testValue(t *testing.T, kind Type, payload uint32) Value {
 	t.Helper()
+
 	value, err := NewValue(kind, payload)
 	assert.NilError(t, err)
+
 	return value
 }
 
 func testMemory(t *testing.T, arity int) *Memory {
 	t.Helper()
+
 	memory, err := NewMemory(arity)
 	assert.NilError(t, err)
+
 	return memory
 }
 
@@ -49,6 +53,7 @@ func TestJoinEventWithFact(t *testing.T) {
 	assert.Equal(t, inserted, true)
 
 	var fired []Tuple
+
 	assert.NilError(t, OnMatch(matches, func(tuple Tuple) {
 		fired = append(fired, tuple)
 	}))
@@ -147,6 +152,7 @@ func TestQueueFlushesEventsInOrder(t *testing.T) {
 	assert.NilError(t, err)
 
 	var got []uint32
+
 	assert.NilError(t, OnMatch(events, func(tuple Tuple) {
 		got = append(got, tuple[0].Payload())
 	}))

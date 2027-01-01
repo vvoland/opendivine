@@ -55,6 +55,7 @@ func Decode(index, frames []byte) (*File, error) {
 	if len(index)%IndexRecordSize != 0 {
 		return nil, fmt.Errorf("apacked: index is %d bytes, not a multiple of %d", len(index), IndexRecordSize)
 	}
+
 	if len(frames)%FrameRecordSize != 0 {
 		return nil, fmt.Errorf("apacked: frames are %d bytes, not a multiple of %d", len(frames), FrameRecordSize)
 	}
@@ -71,15 +72,18 @@ func Decode(index, frames []byte) (*File, error) {
 			FrameOffset: binary.LittleEndian.Uint32(index[o+8:]),
 			Reserved:    binary.LittleEndian.Uint32(index[o+12:]),
 		}
+
 		r := f.Records[i]
 		if r.FrameOffset%FrameRecordSize != 0 {
 			return nil, fmt.Errorf("apacked: record %d frame offset %d is not aligned to %d", i, r.FrameOffset, FrameRecordSize)
 		}
+
 		end := uint64(r.FrameOffset) + uint64(r.FrameCount)*FrameRecordSize
 		if end > uint64(len(frames)) {
 			return nil, fmt.Errorf("apacked: record %d frame block ends at %d, data has %d bytes", i, end, len(frames))
 		}
 	}
+
 	for i := range f.Frames {
 		o := i * FrameRecordSize
 		f.Frames[i] = Frame{
@@ -95,6 +99,7 @@ func Decode(index, frames []byte) (*File, error) {
 			Padding:       int16(binary.LittleEndian.Uint16(frames[o+30:])),
 		}
 	}
+
 	return f, nil
 }
 
@@ -107,15 +112,19 @@ func (f *File) Frame(class, n int) (Frame, bool) {
 	if f == nil || class < 0 || class >= len(f.Records) || n < 0 {
 		return Frame{}, false
 	}
+
 	r := f.Records[class]
 	if r.FrameCount == 0 {
 		return Frame{}, false
 	}
+
 	frame := uint64(r.FrameOffset)/FrameRecordSize + uint64(n)%uint64(r.FrameCount)
 	if frame >= uint64(len(f.Frames)) {
 		return Frame{}, false
 	}
+
 	out := f.Frames[frame]
 	out.ImageBank = r.ImageBank
+
 	return out, true
 }

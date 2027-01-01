@@ -24,15 +24,18 @@ func shippedHeights(t *testing.T, n int) *height.Map {
 	t.Helper()
 	name := filepath.Join(testutils.TestGameData(t), "main/startup/static",
 		fmt.Sprintf("height.x%d", n))
+
 	f, err := os.Open(name)
 	if err != nil {
 		t.Fatalf("open %s: %v", name, err)
 	}
 	defer f.Close()
+
 	m, err := height.Decode(f)
 	if err != nil {
 		t.Fatalf("decode %s: %v", name, err)
 	}
+
 	return m
 }
 
@@ -49,16 +52,20 @@ func TestShippedWorldWalkable(t *testing.T) {
 		if err != nil {
 			t.Fatalf("read %s: %v", rel, err)
 		}
+
 		return b
 	}
+
 	cat, err := objects.Decode(bytes.NewReader(mustRead("static/objects.000")))
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	col, err := collide.Decode(bytes.NewReader(mustRead("static/imagelists/Collide.0")))
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	locs, err := location.Decode(bytes.NewReader(mustRead("global/location.000")))
 	if err != nil {
 		t.Fatal(err)
@@ -77,12 +84,14 @@ func TestShippedWorldWalkable(t *testing.T) {
 	stamped, typeZeroWalls := 0, 0
 
 	var wallX, wallY int
+
 	err = world.Walk(mustRead("main/startup/world.x0"), func(cx, cy int, c world.Cell) {
 		for _, o := range c.Objects {
 			id := int(o.CatalogueID)
 			if id >= len(col.Records) || id >= len(cat.Entries) {
 				continue
 			}
+
 			cr := col.Records[id]
 			e := cat.Entries[id]
 			door := e.HasS(objects.SDoor)
@@ -103,12 +112,15 @@ func TestShippedWorldWalkable(t *testing.T) {
 			if mask == 0 {
 				continue
 			}
+
 			x := cx + int(o.SubX) + int(cr.AnchorX)
+
 			y := cy + int(o.SubY) + int(cr.AnchorY)
 			if cr.Type == 0 && mask&collision.MaskStatic != 0 {
 				typeZeroWalls++
 				wallX, wallY = x, y
 			}
+
 			grid.Stamp(collision.Cube{
 				X:       x,
 				Y:       y,
@@ -116,12 +128,14 @@ func TestShippedWorldWalkable(t *testing.T) {
 				Width:   int(cr.Width),
 				Mask:    mask,
 			})
+
 			stamped++
 		}
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	t.Logf("stamped %d cubes (%d of them type-0 hard blockers)", stamped, typeZeroWalls)
 
 	// Regression: type-0 walls must block. The old gate skipped every
@@ -129,24 +143,30 @@ func TestShippedWorldWalkable(t *testing.T) {
 	if typeZeroWalls == 0 {
 		t.Fatal("expected some type-0 hard-blocker walls in world.x0")
 	}
+
 	if !grid.Blocked(wallX, wallY, collision.MaskStatic) {
 		t.Errorf("type-0 wall anchor (%d,%d) is not blocked — the type gate regressed", wallX, wallY)
 	}
 
 	var sx, sy int
+
 	for _, r := range locs.Records {
 		if r.Name == "stps_hero" {
 			sx, sy = int(r.V0), int(r.V1)
 		}
 	}
+
 	if sx == 0 && sy == 0 {
 		t.Fatal("no stps_hero spawn record")
 	}
+
 	mask := collision.MoverMask | collision.MaskDoorClosed
 	if grid.Blocked(sx, sy, mask) {
 		t.Errorf("hero spawn cell (%d,%d) is blocked", sx, sy)
 	}
+
 	free := 0
+
 	for dy := -160; dy <= 160; dy += 32 {
 		for dx := -160; dx <= 160; dx += 32 {
 			if !grid.Blocked(sx+dx, sy+dy, mask) {
@@ -154,7 +174,9 @@ func TestShippedWorldWalkable(t *testing.T) {
 			}
 		}
 	}
+
 	t.Logf("free cells around spawn: %d/121", free)
+
 	if free < 60 {
 		t.Errorf("only %d/121 cells around the spawn are walkable — the grid looks over-blocked", free)
 	}
@@ -168,6 +190,7 @@ func TestShippedWorldWalkable(t *testing.T) {
 func TestShippedHeightMapLoads(t *testing.T) {
 	m := shippedHeights(t, 0)
 	grid := collision.NewGrid()
+
 	blocked, climb := grid.LoadHeights(m)
 	if blocked != 78547 || climb != 140170 {
 		t.Errorf("height.x0 census = %d blocked, %d climb-gated; want 78547, 140170", blocked, climb)
@@ -179,12 +202,15 @@ func TestShippedHeightMapLoads(t *testing.T) {
 	if c, b := grid.HeightsUV(244, 391); c != 0 || b != 20 {
 		t.Errorf("cell (244,391) heights = (%d,%d), want (0,20)", c, b)
 	}
+
 	if !grid.BlockedUV(244, 391, collision.MaskWalkOn) {
 		t.Error("cell (244,391) has a height but no climb bit")
 	}
+
 	if grid.BlockedUV(244, 391, collision.MoverMask) {
 		t.Error("cell (244,391) is a plain raised cell, it must not block movement")
 	}
+
 	if !grid.BlockedUV(43, 16, collision.MaskStatic|collision.MaskSaved) {
 		t.Error("cell (43,16) carries the saved 0x200 bit but does not block")
 	}
@@ -198,6 +224,7 @@ func heightFile(cells map[int][2]uint16) []byte {
 		b[i*height.RecordBytes] = uint8(rec[0])
 		binary.LittleEndian.PutUint16(b[i*height.RecordBytes+1:], rec[1])
 	}
+
 	return b
 }
 
@@ -206,20 +233,25 @@ func heightFile(cells map[int][2]uint16) []byte {
 // own — so unstamping an object that shared the cell leaves it standing.
 func TestLoadedMapBlocker(t *testing.T) {
 	const u, v = 300, 150
+
 	m, err := height.Decode(bytes.NewReader(heightFile(map[int][2]uint16{
 		height.Index(u, v): {40, uint16(height.FlagBlocker)},
 	})))
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	g := collision.NewGrid()
+
 	blocked, climb := g.LoadHeights(m)
 	if blocked != 1 || climb != 0 {
 		t.Errorf("census = %d blocked, %d climb; want 1, 0", blocked, climb)
 	}
+
 	if !g.BlockedUV(u, v, collision.MoverMask) {
 		t.Fatal("the map's blocker does not block movement")
 	}
+
 	if g.BlockedUV(u, v, collision.MaskWalkOn) {
 		t.Error("a map-blocked cell kept the climb bit the height byte derived")
 	}
@@ -227,6 +259,7 @@ func TestLoadedMapBlocker(t *testing.T) {
 	barrel := collision.Cube{X: (u - v) * 32, Y: v * 32, Mask: collision.MaskStatic}
 	g.Stamp(barrel)
 	g.Unstamp(barrel)
+
 	if !g.BlockedUV(u, v, collision.MoverMask) {
 		t.Error("removing an object from a map-blocked cell unblocked it — the loader's refcount is missing")
 	}
@@ -238,8 +271,10 @@ func TestLoadedMapBlocker(t *testing.T) {
 // byte down from the cell's base height, and the loader clears the walk-on
 // bit on a cell the map blocks, which a stamp before it loses.
 func TestLoadHeightsBeforeStamps(t *testing.T) {
-	const u, v = 400, 200
-	const terrain, crate = 20, 320
+	const (
+		u, v           = 400, 200
+		terrain, crate = 20, 320
+	)
 	// A raised cell to step onto, and a map-blocked one beside it.
 	m, err := height.Decode(bytes.NewReader(heightFile(map[int][2]uint16{
 		height.Index(u+1, v): {terrain, 0},
@@ -248,6 +283,7 @@ func TestLoadHeightsBeforeStamps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	cube := func(cu int) collision.Cube {
 		return collision.Cube{X: (cu - v) * 32, Y: v * 32, ZHeight: crate, Mask: collision.MaskWalkOn}
 	}
@@ -256,11 +292,14 @@ func TestLoadHeightsBeforeStamps(t *testing.T) {
 		if heightsFirst {
 			g.LoadHeights(m)
 		}
+
 		g.Stamp(cube(u + 1))
 		g.Stamp(cube(u + 2))
+
 		if !heightsFirst {
 			g.LoadHeights(m)
 		}
+
 		return g
 	}
 
@@ -272,6 +311,7 @@ func TestLoadHeightsBeforeStamps(t *testing.T) {
 	if !right.WalkableUV(u, v, 12, collision.MoverMask) {
 		t.Error("loader first: the 320-unit crate on terrain 20 is not a step, want walkable")
 	}
+
 	if !right.BlockedUV(u+2, v, collision.MaskWalkOn) {
 		t.Error("loader first: the stamp did not put the walk-on bit back on the map-blocked cell")
 	}
@@ -280,9 +320,11 @@ func TestLoadHeightsBeforeStamps(t *testing.T) {
 	if c, _ := wrong.HeightsUV(u+1, v); c != 80 {
 		t.Fatalf("stamping first: climb byte = %d, want 80 — the fixture no longer separates the two orders", c)
 	}
+
 	if wrong.WalkableUV(u, v, 12, collision.MoverMask) {
 		t.Error("stamping first: the same crate is still a step — the climb byte is not measured from the base height")
 	}
+
 	if wrong.BlockedUV(u+2, v, collision.MaskWalkOn) {
 		t.Error("stamping first: the map-blocked cell kept a walk-on bit the loader clears")
 	}

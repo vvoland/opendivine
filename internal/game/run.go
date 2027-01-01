@@ -72,11 +72,13 @@ func Run(cfg Config) error {
 	// The original engine advances simulation at 40 ticks per second. Keep
 	// animation and movement rates independent of Ebiten's 60 TPS default.
 	ebiten.SetTPS(engineTPS)
+
 	if cfg.Screenshot != "" {
 		g, err := New(cfg)
 		if err != nil {
 			return err
 		}
+
 		return ebiten.RunGame(g)
 	}
 
@@ -137,6 +139,7 @@ func Run(cfg Config) error {
 				label = "Title"
 			}
 		}
+
 		if label != "" {
 			if err := music.PlayMusic(label, true, 1); err != nil {
 				log.Printf("menu music: %v", err)
@@ -219,6 +222,7 @@ func (s *menuScreen) Update() (Screen, error) {
 		mainmenu.ActionCredits:
 		log.Printf("menu action not implemented yet")
 	}
+
 	return nil, nil
 }
 
@@ -230,6 +234,7 @@ func (s *menuScreen) Layout(w, h int) (int, int) { return s.menu.Layout(w, h) }
 // decodes it into an *ebiten.Image.
 func loadMenuBackdrop(gamedataDir string, winW int) (*ebiten.Image, error) {
 	name := "back.tga"
+
 	switch winW {
 	case 640:
 		name = "backs.tga"
@@ -242,14 +247,17 @@ func loadMenuBackdrop(gamedataDir string, winW int) (*ebiten.Image, error) {
 
 func loadBackdrop(gamedataDir, name string) (*ebiten.Image, error) {
 	path := filepath.Join(gamedataDir, "static", name)
+
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
+
 	img, err := tga.Decode(f)
 	if err != nil {
 		return nil, fmt.Errorf("decode backdrop %q: %w", path, err)
 	}
+
 	return ebiten.NewImageFromImage(img), nil
 }

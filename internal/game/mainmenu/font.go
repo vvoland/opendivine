@@ -76,12 +76,15 @@ func (f *menuFont) textImage(s string, px int) *ebiten.Image {
 	m := face.Metrics()
 	w := font.MeasureString(face, s).Ceil()
 	h := (m.Ascent + m.Descent).Ceil()
+
 	if w < 1 {
 		w = 1
 	}
+
 	if h < 1 {
 		h = 1
 	}
+
 	rgba := image.NewRGBA(image.Rect(0, 0, w, h))
 	d := font.Drawer{
 		Dst:  rgba,
@@ -90,6 +93,7 @@ func (f *menuFont) textImage(s string, px int) *ebiten.Image {
 		Dot:  fixed.Point26_6{X: 0, Y: m.Ascent},
 	}
 	d.DrawString(s)
+
 	img := ebiten.NewImageFromImage(rgba)
 	f.images[key] = img
 

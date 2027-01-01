@@ -59,9 +59,11 @@ func TestStampRectangle(t *testing.T) {
 	if g.Blocked(512+96+32, 512, MoverMask) { // u36
 		t.Error("cell right of the rect blocked, want free")
 	}
+
 	if g.Blocked(512, 512-96, MoverMask) { // v13 (u drops to 29 — also outside)
 		t.Error("cell above the rect blocked, want free")
 	}
+
 	if g.Blocked(512-33, 512, MoverMask) { // u31
 		t.Error("cell left of the rect blocked, want free")
 	}
@@ -74,13 +76,17 @@ func TestRefcountOverlap(t *testing.T) {
 	g := NewGrid()
 	a := Cube{X: 512, Y: 512, Width: 64, Mask: MaskStatic}
 	b := Cube{X: 512, Y: 512, Width: 64, Mask: MaskStatic}
+
 	g.Stamp(a)
 	g.Stamp(b)
 	g.Unstamp(a)
+
 	if !g.Blocked(512, 512, MoverMask) {
 		t.Error("overlapped cell freed by removing one of two blockers")
 	}
+
 	g.Unstamp(b)
+
 	if g.Blocked(512, 512, MoverMask) {
 		t.Error("cell still blocked after removing both blockers")
 	}
@@ -94,18 +100,22 @@ func TestDoorToggle(t *testing.T) {
 	door := Cube{X: 512, Y: 512, Width: 64,
 		Mask: ObjectMask(ObjectState{Door: true, Closed: true, Locked: true})}
 	g.Stamp(door)
+
 	if !g.Blocked(512, 512, MoverMask) {
 		t.Fatal("locked door does not block")
 	}
+
 	g.Unstamp(door)
 	door.Mask = ObjectMask(ObjectState{Door: true}) // open, unlocked
 	g.Stamp(door)
+
 	if g.Blocked(512, 512, MoverMask) {
 		t.Error("open door still blocks movers")
 	}
 
 	wall := Cube{X: 512, Y: 512, Width: 64, Mask: MaskStatic}
 	g.Stamp(wall)
+
 	if !g.Blocked(512, 512, MoverMask) {
 		t.Error("wall sharing the door's cell does not block")
 	}
@@ -136,6 +146,7 @@ func stampCellUV(g *Grid, u, v int, mask uint16) {
 // what the reading costs on the shipped maps).
 func TestClimbGate(t *testing.T) {
 	const u, v = 200, 100
+
 	tests := []struct {
 		name              string
 		curClimb, curBase uint8
@@ -159,6 +170,7 @@ func TestClimbGate(t *testing.T) {
 			stampCellUV(g, u+1, v, MaskWalkOn)
 			g.SetHeightsUV(u, v, tc.curClimb, tc.curBase)
 			g.SetHeightsUV(u+1, v, tc.nClimb, tc.nBase)
+
 			if got := g.WalkableUV(u, v, 12, MoverMask); got != tc.wantWalkable {
 				t.Errorf("WalkableUV over a walk-on cell (climb %d, base %d; from climb %d, base %d) = %v, want %v",
 					tc.nClimb, tc.nBase, tc.curClimb, tc.curBase, got, tc.wantWalkable)
@@ -173,14 +185,18 @@ func TestClimbGate(t *testing.T) {
 // destination; direction 12 examines nothing but its destination.
 func TestWalkableCornerChain(t *testing.T) {
 	const u, v = 200, 100
+
 	g := NewGrid()
 	stampCellUV(g, u+1, v, MaskStatic) // a corner cell of dir 8, dest of dir 12
+
 	if g.WalkableUV(u, v, 8, MoverMask) {
 		t.Error("dir 8 walkable with its Δ(1,0) corner cell blocked")
 	}
+
 	if g.WalkableUV(u, v, 12, MoverMask) {
 		t.Error("dir 12 walkable into a blocked destination cell")
 	}
+
 	if !g.WalkableUV(u, v, 6, MoverMask) { // (0,1), dest only, clear
 		t.Error("dir 6 not walkable although its destination is clear")
 	}
@@ -191,23 +207,31 @@ func TestWalkableCornerChain(t *testing.T) {
 // contributor.
 func TestStampClimbHeight(t *testing.T) {
 	g := NewGrid()
+
 	const u, v = 300, 120
+
 	x, y := (u-v)*32, v*32
 	g.Stamp(Cube{X: x, Y: y, ZHeight: 148, Mask: MaskWalkOn})
+
 	if climb, _ := g.HeightsUV(u, v); climb != 37 { // (148+3)>>2
 		t.Errorf("climb byte = %d, want 37", climb)
 	}
+
 	g.Stamp(Cube{X: x, Y: y, ZHeight: 8, Mask: MaskWalkOn}) // shorter, ignored
+
 	if climb, _ := g.HeightsUV(u, v); climb != 37 {
 		t.Errorf("a shorter walk-on cube lowered the climb byte to %d, want 37", climb)
 	}
+
 	g.Stamp(Cube{X: x, Y: y, ZHeight: 200, BaseZ: 200, Mask: MaskWalkOn})
+
 	if climb, _ := g.HeightsUV(u, v); climb != 100 { // (200+200+3)>>2
 		t.Errorf("climb byte = %d, want 100", climb)
 	}
 	// A cube with no walk-on bit never touches the height bytes.
 	g2 := NewGrid()
 	g2.Stamp(Cube{X: x, Y: y, ZHeight: 148, Mask: MaskStatic})
+
 	if climb, _ := g2.HeightsUV(u, v); climb != 0 {
 		t.Errorf("non-walk-on cube wrote climb byte %d, want 0", climb)
 	}
@@ -219,9 +243,11 @@ func TestWalkableBoundsGate(t *testing.T) {
 	if g.WalkableUV(3, 100, 12, MoverMask) {
 		t.Error("cell u=3 walkable, want the bounds gate to reject it")
 	}
+
 	if g.WalkableUV(100, 3, 12, MoverMask) {
 		t.Error("cell v=3 walkable, want the bounds gate to reject it")
 	}
+
 	if !g.WalkableUV(4, 4, 12, MoverMask) {
 		t.Error("cell (4,4) not walkable, want the gate to admit it")
 	}

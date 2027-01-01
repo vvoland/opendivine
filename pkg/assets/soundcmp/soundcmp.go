@@ -50,25 +50,31 @@ func Open(r io.ReaderAt) (*Archive, error) {
 	if _, err := r.ReadAt(hdr, 0); err != nil {
 		return nil, fmt.Errorf("read count: %w", err)
 	}
+
 	count := binary.LittleEndian.Uint32(hdr)
 	a := &Archive{r: r, Entries: make([]Entry, count), byName: make(map[string]int, count)}
 
 	pos := int64(4)
 	tmp := make([]byte, 256)
+
 	for i := range count {
 		// name_len
 		if _, err := r.ReadAt(hdr, pos); err != nil {
 			return nil, fmt.Errorf("entry %d name_len: %w", i, err)
 		}
+
 		nl := int64(binary.LittleEndian.Uint32(hdr))
 		pos += 4
+
 		if nl > int64(cap(tmp)) {
 			tmp = make([]byte, nl)
 		}
+
 		nb := tmp[:nl]
 		if _, err := r.ReadAt(nb, pos); err != nil {
 			return nil, fmt.Errorf("entry %d name: %w", i, err)
 		}
+
 		pos += nl
 		// trailing NUL is present iff name_len > 0
 		if nl > 0 {
@@ -79,6 +85,7 @@ func Open(r io.ReaderAt) (*Archive, error) {
 		if _, err := r.ReadAt(trailer, pos); err != nil {
 			return nil, fmt.Errorf("entry %d trailer: %w", i, err)
 		}
+
 		pos += 12
 
 		name := decodeName(nb)
@@ -90,6 +97,7 @@ func Open(r io.ReaderAt) (*Archive, error) {
 		}
 		a.byName[normalize(name)] = int(i)
 	}
+
 	return a, nil
 }
 
@@ -101,11 +109,14 @@ func (a *Archive) Read(name string) ([]byte, error) {
 	if !ok {
 		return nil, fmt.Errorf("soundcmp: entry %q not found", name)
 	}
+
 	e := a.Entries[idx]
+
 	buf := make([]byte, e.Size)
 	if _, err := a.r.ReadAt(buf, e.Offset); err != nil && !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("soundcmp: read %q: %w", name, err)
 	}
+
 	return buf, nil
 }
 
@@ -114,6 +125,7 @@ func decodeName(enc []byte) string {
 	for i, b := range enc {
 		out[i] = (^b) ^ key[i%32]
 	}
+
 	return string(out)
 }
 

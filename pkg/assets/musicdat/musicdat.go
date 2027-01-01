@@ -130,11 +130,14 @@ func readSection(r *bytes.Reader, withTrail bool) ([]Track, error) {
 		if err != nil {
 			return nil, fmt.Errorf("entry %d label: %w", i, err)
 		}
+
 		fname, err := readLenStr(r)
 		if err != nil {
 			return nil, fmt.Errorf("entry %d filename: %w", i, err)
 		}
+
 		out[i] = Track{Label: label, Filename: fname}
+
 		if withTrail {
 			var trail uint32
 			if err := binary.Read(r, binary.LittleEndian, &trail); err != nil {

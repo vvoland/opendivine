@@ -1506,7 +1506,7 @@ func TestPlayHerbDelivery(t *testing.T) {
 	g.clickWorld(7808, 5714)
 	assert.Assert(t, g.talk.Active())
 
-	for i := 0; i < g.talk.ReplyCount(); i++ {
+	for i := range g.talk.ReplyCount() {
 		assert.Assert(t, g.talk.Reply(i).Index != 2482, "George still offers to accept the stolen plant")
 	}
 

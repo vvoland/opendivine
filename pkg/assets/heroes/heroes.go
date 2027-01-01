@@ -58,17 +58,21 @@ const idcRecordSize = 40
 // DecodeIDC parses a .idc file into a flat slice of records.
 func DecodeIDC(r io.Reader) ([]IDCRecord, error) {
 	var out []IDCRecord
+
 	for i := 0; ; i++ {
 		var rec IDCRecord
 		if err := binary.Read(r, binary.LittleEndian, &rec); err != nil {
 			if err == io.EOF {
 				return out, nil
 			}
+
 			if err == io.ErrUnexpectedEOF {
 				return nil, fmt.Errorf("heroes: idc rec[%d] truncated: %w", i, err)
 			}
+
 			return nil, fmt.Errorf("heroes: idc rec[%d]: %w", i, err)
 		}
+
 		out = append(out, rec)
 	}
 }
@@ -92,6 +96,7 @@ type Key struct {
 // DecodeKey parses a .key text file (CRLF-terminated, ASCII).
 func DecodeKey(r io.Reader) (*Key, error) {
 	out := &Key{}
+
 	sc := bufio.NewScanner(r)
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
@@ -104,7 +109,9 @@ func DecodeKey(r io.Reader) (*Key, error) {
 			if err != nil {
 				return nil, fmt.Errorf("heroes: max size %q: %w", line, err)
 			}
+
 			out.MaxWidth, out.MaxHeight = w, h
+
 			continue
 		}
 		// "Center X,Y"
@@ -113,7 +120,9 @@ func DecodeKey(r io.Reader) (*Key, error) {
 			if err != nil {
 				return nil, fmt.Errorf("heroes: center %q: %w", line, err)
 			}
+
 			out.CenterX, out.CenterY = x, y
+
 			continue
 		}
 		// "<name>,<start>,<end>"
@@ -121,16 +130,20 @@ func DecodeKey(r io.Reader) (*Key, error) {
 		if len(parts) != 3 {
 			return nil, fmt.Errorf("heroes: malformed key line %q", line)
 		}
+
 		s, err := strconv.Atoi(parts[1])
 		if err != nil {
 			return nil, fmt.Errorf("heroes: key start %q: %w", line, err)
 		}
+
 		e, err := strconv.Atoi(parts[2])
 		if err != nil {
 			return nil, fmt.Errorf("heroes: key end %q: %w", line, err)
 		}
+
 		out.Groups = append(out.Groups, Group{Name: parts[0], Start: s, End: e})
 	}
+
 	return out, sc.Err()
 }
 
@@ -172,9 +185,11 @@ func OpenBIC(bic []byte, k *Key, idc []IDCRecord) (*BIC, error) {
 	if k == nil {
 		return nil, errors.New("heroes: nil key")
 	}
+
 	out := &BIC{raw: bic, idc: idc, cache: map[int][]byte{}}
 	off := 0
 	cum := 0
+
 	if out.blocks == nil {
 		out.blocks = make([]bicBlock, 0, len(k.Groups))
 	}
@@ -185,6 +200,7 @@ func OpenBIC(bic []byte, k *Key, idc []IDCRecord) (*BIC, error) {
 		if off+4 > len(bic) {
 			return nil, fmt.Errorf("heroes: bic truncated at group %s (off=%d)", g.Name, off)
 		}
+
 		csize := int(binary.LittleEndian.Uint32(bic[off:]))
 
 		if csize < 0 || csize > len(bic)-off-4 {
@@ -203,6 +219,7 @@ func OpenBIC(bic []byte, k *Key, idc []IDCRecord) (*BIC, error) {
 
 			usize += int(frame.Size)
 		}
+
 		out.blocks = append(out.blocks, bicBlock{
 			bicOff:     off,
 			csize:      csize,
@@ -214,6 +231,7 @@ func OpenBIC(bic []byte, k *Key, idc []IDCRecord) (*BIC, error) {
 		off += 4 + csize
 		cum += usize
 	}
+
 	return out, nil
 }
 
@@ -229,35 +247,45 @@ func OpenBIC(bic []byte, k *Key, idc []IDCRecord) (*BIC, error) {
 // correct global offset (the block's cumOff, with frame at local 0).
 func (b *BIC) Frame(rec IDCRecord, frameID int) (*image.NRGBA, error) {
 	var blk bicBlock
+
 	bi := -1
+
 	for i, bb := range b.blocks {
 		if frameID == bb.startFrame {
 			// First frame of group: rec.Offset is bogus (back-reference
 			// trick); the real position is the block start.
 			bi = i
 			blk = bb
+
 			break
 		}
 	}
+
 	var local int
+
 	if bi < 0 {
 		// Mid-group frame — use rec.Offset as global cumulative offset.
 		gOff := int(rec.Offset)
+
 		bi = b.findBlock(gOff)
 		if bi < 0 {
 			return nil, fmt.Errorf("heroes: frame %d offset %d outside any block", frameID, gOff)
 		}
+
 		blk = b.blocks[bi]
 		local = gOff - blk.cumOff
 	}
+
 	if local+int(rec.Size) > blk.usize {
 		return nil, fmt.Errorf("heroes: frame %d (local=%d sz=%d) crosses block %d boundary at %d",
 			frameID, local, rec.Size, bi, blk.usize)
 	}
+
 	buf, err := b.blockBuffer(bi)
 	if err != nil {
 		return nil, err
 	}
+
 	return decodeFrame(buf[local:local+int(rec.Size)], rec)
 }
 
@@ -269,6 +297,7 @@ func (b *BIC) findBlock(gOff int) int {
 			return i
 		}
 	}
+
 	return -1
 }
 
@@ -276,17 +305,22 @@ func (b *BIC) blockBuffer(bi int) ([]byte, error) {
 	if buf, ok := b.cache[bi]; ok {
 		return buf, nil
 	}
+
 	blk := b.blocks[bi]
 	start := blk.bicOff + 4
 	dst := make([]byte, blk.usize)
+
 	n, err := lzo.Decompress(b.raw[start:start+blk.csize], dst)
 	if err != nil {
 		return nil, fmt.Errorf("heroes: block %d lzo: %w", bi, err)
 	}
+
 	if n != blk.usize {
 		return nil, fmt.Errorf("heroes: block %d decompressed to %d bytes, want %d", bi, n, blk.usize)
 	}
+
 	b.cache[bi] = dst
+
 	return dst, nil
 }
 
@@ -304,6 +338,7 @@ func decodeFrame(frame []byte, rec IDCRecord) (*image.NRGBA, error) {
 	if len(frame) < 12 {
 		return nil, fmt.Errorf("heroes: frame too small (%d bytes)", len(frame))
 	}
+
 	pixelDataOff := int(binary.LittleEndian.Uint32(frame[4:]))
 	nLines := int(rec.Height)
 	img := image.NewNRGBA(image.Rect(0, 0, int(rec.Width), int(rec.Height)))
@@ -313,6 +348,7 @@ func decodeFrame(frame []byte, rec IDCRecord) (*image.NRGBA, error) {
 		if pos+2 > len(frame) {
 			return nil, fmt.Errorf("heroes: line %d header out of range (pos=%d)", ly, pos)
 		}
+
 		nSpans := int(binary.LittleEndian.Uint16(frame[pos:]))
 		if nSpans == 0 {
 			pos += 8 // empty line is 8 bytes
@@ -326,15 +362,19 @@ func decodeFrame(frame []byte, rec IDCRecord) (*image.NRGBA, error) {
 		if pos+2+4+nSpans*4+2 > len(frame) {
 			return nil, fmt.Errorf("heroes: line %d body out of range (pos=%d, n=%d)", ly, pos, nSpans)
 		}
+
 		pixOff := int(binary.LittleEndian.Uint32(frame[pos+2:]))
+
 		spanBase := pos + 6
 		for s := range nSpans {
 			startX := int(binary.LittleEndian.Uint16(frame[spanBase+s*4:]))
 			length := int(binary.LittleEndian.Uint16(frame[spanBase+s*4+2:]))
+
 			pixAddr := pixelDataOff + pixOff
 			if pixAddr+length*2 > len(frame) {
 				return nil, fmt.Errorf("heroes: line %d span %d pixels out of range", ly, s)
 			}
+
 			for px := range length {
 				v := binary.LittleEndian.Uint16(frame[pixAddr+px*2:])
 				r5, g6, b5 := uint8((v>>11)&0x1f), uint8((v>>5)&0x3f), uint8(v&0x1f)
@@ -345,10 +385,13 @@ func decodeFrame(frame []byte, rec IDCRecord) (*image.NRGBA, error) {
 					A: 0xff,
 				})
 			}
+
 			pixOff += length * 2
 		}
+
 		pos += 6 + nSpans*4 + 2
 	}
+
 	return img, nil
 }
 
@@ -357,13 +400,16 @@ func splitTwoInts(s string) (int, int, error) {
 	if len(parts) != 2 {
 		return 0, 0, fmt.Errorf("want 2 ints, got %d", len(parts))
 	}
+
 	a, err := strconv.Atoi(strings.TrimSpace(parts[0]))
 	if err != nil {
 		return 0, 0, err
 	}
+
 	b, err := strconv.Atoi(strings.TrimSpace(parts[1]))
 	if err != nil {
 		return 0, 0, err
 	}
+
 	return a, b, nil
 }

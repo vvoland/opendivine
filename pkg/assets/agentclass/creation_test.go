@@ -28,7 +28,6 @@ func TestOrigins(t *testing.T) {
 			assert.Assert(t, !portraits[id])
 			portraits[id] = true
 		}
-
 	}
 
 	assert.Equal(t, len(portraits), 26)

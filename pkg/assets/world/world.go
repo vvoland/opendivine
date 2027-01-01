@@ -59,32 +59,41 @@ func Walk(world []byte, cb func(cellX, cellY int, c Cell)) error {
 	if len(world) < 4*SectorCount {
 		return fmt.Errorf("world: file too short for offset table (%d bytes)", len(world))
 	}
+
 	chunk := make([]uint32, SectorCount)
 	for i := range chunk {
 		chunk[i] = binary.LittleEndian.Uint32(world[4*i:])
 	}
+
 	for s := range SectorCount {
 		start := chunk[s]
+
 		var end uint32
 		if s+1 < SectorCount {
 			end = chunk[s+1]
 		} else {
 			end = uint32(len(world))
 		}
+
 		if int(end) > len(world) || start >= end {
 			continue
 		}
+
 		sec := world[start:end]
 		if len(sec) <= PointerTableBytes {
 			continue
 		}
+
 		yBase := s * CellPxStride
+
 		for cellIdx := range CellsPerSector {
 			recOff := int(binary.LittleEndian.Uint16(sec[cellIdx*CellPointerBytes:]))
+
 			rec := PointerTableBytes + recOff
 			if rec+CellHeaderBytes > len(sec) {
 				continue
 			}
+
 			c := Cell{
 				FloorTileID:  int16(binary.LittleEndian.Uint16(sec[rec : rec+2])),
 				OverlayTile:  int16(binary.LittleEndian.Uint16(sec[rec+2 : rec+4])),
@@ -101,6 +110,7 @@ func Walk(world []byte, cb func(cellX, cellY int, c Cell)) error {
 				if objBase+int(c.ObjectCount)*ObjectBytes > len(sec) {
 					return fmt.Errorf("world: sector %d cell %d truncated (count=%d)", s, cellIdx, c.ObjectCount)
 				}
+
 				c.Objects = make([]Object, c.ObjectCount)
 				for j := range c.ObjectCount {
 					o := objBase + int(j)*ObjectBytes
@@ -116,10 +126,12 @@ func Walk(world []byte, cb func(cellX, cellY int, c Cell)) error {
 					}
 				}
 			}
+
 			cellX := cellIdx*CellPxStride + 0 // sub-x is added per object
 			cellY := yBase
 			cb(cellX, cellY, c)
 		}
 	}
+
 	return nil
 }

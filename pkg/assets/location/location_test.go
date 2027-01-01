@@ -22,6 +22,7 @@ func TestRoundTrip(t *testing.T) {
 			{V0: 1, V1: 2, V3: 3, Name: ""},
 		},
 	}
+
 	var buf bytes.Buffer
 	assert.NilError(t, Encode(&buf, in))
 
@@ -41,6 +42,7 @@ func TestRealFile(t *testing.T) {
 
 	f, err := os.Open(path)
 	assert.NilError(t, err)
+
 	defer f.Close()
 
 	parsed, err := Decode(f)

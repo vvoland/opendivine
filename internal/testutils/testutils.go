@@ -16,12 +16,15 @@ import (
 // directory called gamedata, and the fallback resolves against it.
 func TestGameData(t testing.TB) string {
 	t.Helper()
+
 	for _, p := range []string{os.Getenv("TEST_GAMEDATA_PATH"), "./gamedata"} {
 		if isInstall(p) {
 			return p
 		}
 	}
+
 	t.Skip("SKIP: no game data (set TEST_GAMEDATA_PATH, or put an install at ./gamedata)")
+
 	return ""
 }
 
@@ -30,9 +33,12 @@ func isInstall(p string) bool {
 	if p == "" {
 		return false
 	}
+
 	if fi, err := os.Stat(p); err != nil || !fi.IsDir() {
 		return false
 	}
+
 	_, err := os.Stat(filepath.Join(p, "div.exe"))
+
 	return err == nil
 }

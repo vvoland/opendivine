@@ -127,6 +127,7 @@ func cellIndex(x, y int) (int, bool) {
 	u := (x + y) >> 5
 	v := y >> 5
 	idx := v<<10 + u
+
 	return idx, idx >= 0 && idx <= gridMax
 }
 
@@ -153,6 +154,7 @@ func (g *Grid) BlockedUV(u, v int, mask uint16) bool {
 	if idx < 0 || idx > gridMax {
 		return true
 	}
+
 	return g.flags[idx]&mask != 0
 }
 
@@ -165,6 +167,7 @@ func (g *Grid) Blocked(x, y int, mask uint16) bool {
 	if !ok {
 		return true // out of the engine's grid = not walkable
 	}
+
 	return g.flags[idx]&mask != 0
 }
 
@@ -201,17 +204,21 @@ func (g *Grid) LoadHeights(m *height.Map) (blocked, climb int) {
 		if h != 0 {
 			g.flags[i] |= MaskWalkOn
 		}
+
 		if m.Blocker(i) {
 			g.flags[i] |= MaskStatic | MaskSaved
+
 			g.flags[i] &^= MaskWalkOn
 			if g.blockRef[i] < 255 {
 				g.blockRef[i]++
 			}
+
 			blocked++
 		} else if h != 0 {
 			climb++
 		}
 	}
+
 	return blocked, climb
 }
 
@@ -222,6 +229,7 @@ func (g *Grid) SetHeightsUV(u, v int, climb, base uint8) {
 	if idx < 0 || idx > gridMax {
 		return
 	}
+
 	g.climb[idx], g.base[idx] = climb, base
 }
 
@@ -232,6 +240,7 @@ func (g *Grid) HeightsUV(u, v int) (climb, base uint8) {
 	if idx < 0 || idx > gridMax {
 		return 0, 0
 	}
+
 	return g.climb[idx], g.base[idx]
 }
 
@@ -244,15 +253,18 @@ func (g *Grid) WalkableUV(u, v, dir int, mask uint16) bool {
 	if !cellInBounds(u, v) {
 		return false
 	}
+
 	d := Dir16[dir]
 	if !g.stepInto(u, v, u+d.Du, v+d.Dv, mask) {
 		return false
 	}
+
 	for _, c := range corners[dir] {
 		if !g.stepInto(u, v, u+c[0], v+c[1], mask) {
 			return false
 		}
 	}
+
 	return true
 }
 
@@ -268,17 +280,21 @@ func (g *Grid) stepInto(u, v, nu, nv int, mask uint16) bool {
 	if n < 0 || n > gridMax {
 		return false // out of the engine's grid = not walkable
 	}
+
 	f := g.flags[n]
 	if f&mask != 0 {
 		return false
 	}
+
 	if f&MaskWalkOn == 0 {
 		return true
 	}
+
 	var cur uint8
 	if idx := v<<10 + u; idx >= 0 && idx <= gridMax {
 		cur = g.climb[idx]
 	}
+
 	return int(g.climb[n])+int(g.base[n])-int(cur) <= ClimbLimit
 }
 
@@ -307,6 +323,7 @@ func (c *Cube) cells(fn func(idx int)) {
 	u1 := (c.X + c.Y) >> 5
 	u2 := (c.X + c.Y + c.XExtent) >> 5
 	v1 := (c.Y - c.Width/2) >> 5
+
 	v2 := c.Y >> 5
 	for v := v1; v <= v2; v++ {
 		for u := u1; u <= u2; u++ {
@@ -327,6 +344,7 @@ func (c *Cube) ContainsCell(x, y int) bool {
 	u2 := (c.X + c.Y + c.XExtent) >> 5
 	v1 := (c.Y - c.Width/2) >> 5
 	v2 := c.Y >> 5
+
 	return pu >= u1 && pu <= u2 && pv >= v1 && pv <= v2
 }
 
@@ -336,6 +354,7 @@ func (g *Grid) Stamp(c Cube) {
 	if c.Mask == 0 {
 		return
 	}
+
 	c.cells(func(idx int) {
 		g.flags[idx] |= c.Mask
 		if c.Mask&(MaskStatic|MaskPlayerBlock) != 0 && g.blockRef[idx] < 255 {
@@ -361,10 +380,12 @@ func (g *Grid) Unstamp(c Cube) {
 	if c.Mask == 0 {
 		return
 	}
+
 	c.cells(func(idx int) {
 		if c.Mask&(MaskStatic|MaskPlayerBlock) != 0 && g.blockRef[idx] > 0 {
 			g.blockRef[idx]--
 		}
+
 		if g.blockRef[idx] == 0 {
 			g.flags[idx] &^= c.Mask
 		}
@@ -396,6 +417,7 @@ type ObjectState struct {
 //	hard blockers strip the climb bit.
 func ObjectMask(o ObjectState) uint16 {
 	var mask uint16
+
 	switch {
 	case o.PlayerBlock:
 		if !o.WalkThrough {
@@ -405,6 +427,7 @@ func ObjectMask(o ObjectState) uint16 {
 		if o.Closed {
 			mask |= MaskDoorClosed
 		}
+
 		if o.Locked {
 			mask |= MaskStatic
 		}
@@ -413,20 +436,26 @@ func ObjectMask(o ObjectState) uint16 {
 			mask = MaskStatic
 		}
 	}
+
 	if o.Light {
 		mask |= MaskLight
 	}
+
 	if o.Lever {
 		mask |= MaskLever
 	}
+
 	if o.WalkOn {
 		mask |= MaskWalkOn
 	}
+
 	if o.NoLookThrough {
 		mask |= MaskSight
 	}
+
 	if mask&MaskStatic != 0 {
 		mask &^= MaskWalkOn
 	}
+
 	return mask
 }

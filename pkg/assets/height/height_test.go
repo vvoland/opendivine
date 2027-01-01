@@ -21,6 +21,7 @@ import (
 // shipped height.x<n> is exactly 3 * 0x200800 = 6,297,600 bytes.
 func TestSizeIdentity(t *testing.T) {
 	gamedata := testutils.TestGameData(t)
+
 	for n := range 5 {
 		name := fmt.Sprintf("height.x%d", n)
 		t.Run(name, func(t *testing.T) {
@@ -40,12 +41,15 @@ func TestDecodeSynthetic(t *testing.T) {
 		for i, rec := range cells {
 			copy(b[i*height.RecordBytes:], rec[:])
 		}
+
 		return b
 	}
 	rec := func(h uint8, flags uint16) [3]byte {
 		var r [3]byte
+
 		r[0] = h
 		binary.LittleEndian.PutUint16(r[1:], flags)
+
 		return r
 	}
 

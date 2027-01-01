@@ -62,6 +62,7 @@ func ReadHero(r io.Reader) (*Class, error) {
 	if err != nil {
 		return nil, fmt.Errorf("agentclass: read data.000: %w", err)
 	}
+
 	idx := bytes.Index(data, []byte(agentClassesMarker))
 	if idx < 0 {
 		return nil, fmt.Errorf("agentclass: section %q not found", agentClassesMarker)
@@ -72,13 +73,16 @@ func ReadHero(r io.Reader) (*Class, error) {
 	if pos < len(data) && data[pos] == 0 {
 		pos++
 	}
+
 	if pos+4 > len(data) {
 		return nil, errors.New("agentclass: truncated count")
 	}
+
 	pos += 4 // skip class count u32
 	if pos+classRecordBytes > len(data) {
 		return nil, errors.New("agentclass: truncated class 0 record")
 	}
+
 	var c Class
 	copy(c.DirCounts[:], data[pos+dirCountOffset:pos+dirCountOffset+numAnimSlots])
 	// The hero composer (0x43b2e5) copies only the low byte of each word.
@@ -92,6 +96,7 @@ func ReadHero(r io.Reader) (*Class, error) {
 	if err != nil {
 		return nil, fmt.Errorf("agentclass: class 0 name: %w", err)
 	}
+
 	c.Name = stripNul(name)
 	c.Startup = heroStats(data[pos:])
 
@@ -103,16 +108,21 @@ func readLPString(data []byte, pos int) (string, int, error) {
 	if pos+4 > len(data) {
 		return "", pos, errors.New("EOF in length")
 	}
+
 	n := binary.LittleEndian.Uint32(data[pos:])
+
 	pos += 4
 	if n > 1<<16 {
 		return "", pos, fmt.Errorf("string len %d implausible", n)
 	}
+
 	if pos+int(n) > len(data) {
 		return "", pos, fmt.Errorf("EOF in body (n=%d)", n)
 	}
+
 	s := string(data[pos : pos+int(n)])
 	pos += int(n)
+
 	return s, pos, nil
 }
 
@@ -121,5 +131,6 @@ func stripNul(s string) string {
 	if len(s) > 0 && s[len(s)-1] == 0 {
 		return s[:len(s)-1]
 	}
+
 	return s
 }

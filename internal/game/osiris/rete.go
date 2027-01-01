@@ -45,6 +45,7 @@ func NewMemory(arity int) (*Memory, error) {
 	if arity < 0 {
 		return nil, fmt.Errorf("%w: %d", ErrInvalidArity, arity)
 	}
+
 	return &Memory{arity: arity, entries: make(map[string]*memoryEntry)}, nil
 }
 
@@ -64,12 +65,14 @@ func (m *Memory) Tuples() []Tuple {
 	for key := range m.entries {
 		keys = append(keys, key)
 	}
+
 	sort.Strings(keys)
 
 	tuples := make([]Tuple, 0, len(keys))
 	for _, key := range keys {
 		tuples = append(tuples, cloneTuple(m.entries[key].tuple))
 	}
+
 	return tuples
 }
 
@@ -78,6 +81,7 @@ func (m *Memory) Insert(tuple Tuple) (bool, error) {
 	if err := m.validate(tuple); err != nil {
 		return false, err
 	}
+
 	return m.add(tuple, false), nil
 }
 
@@ -86,6 +90,7 @@ func (m *Memory) Remove(tuple Tuple) (bool, error) {
 	if err := m.validate(tuple); err != nil {
 		return false, err
 	}
+
 	return m.subtract(tuple), nil
 }
 
@@ -93,6 +98,7 @@ func (m *Memory) validate(tuple Tuple) error {
 	if len(tuple) != m.arity {
 		return fmt.Errorf("%w: have %d want %d", ErrInvalidArity, len(tuple), m.arity)
 	}
+
 	return nil
 }
 
@@ -112,32 +118,39 @@ func (m *Memory) add(tuple Tuple, addReference bool) bool {
 		if addReference {
 			entry.refs++
 		}
+
 		return false
 	}
 
 	stored := cloneTuple(tuple)
+
 	m.entries[key] = &memoryEntry{tuple: stored, refs: 1}
 	for _, listener := range m.listeners {
 		listener.inserted(stored)
 	}
+
 	return true
 }
 
 func (m *Memory) subtract(tuple Tuple) bool {
 	key := tupleKey(tuple)
+
 	entry, ok := m.entries[key]
 	if !ok {
 		return false
 	}
+
 	entry.refs--
 	if entry.refs > 0 {
 		return true
 	}
 
 	delete(m.entries, key)
+
 	for _, listener := range m.listeners {
 		listener.removed(entry.tuple)
 	}
+
 	return true
 }
 
@@ -150,6 +163,7 @@ func tupleKey(tuple Tuple) string {
 	for i, value := range tuple {
 		binary.LittleEndian.PutUint32(buf[i*4:], uint32(value))
 	}
+
 	return string(buf)
 }
 
@@ -167,12 +181,14 @@ func validateJoin(left, right *Memory, keys []JoinKey) error {
 	if left == nil || right == nil {
 		return errors.New("osiris: nil join memory")
 	}
+
 	for _, key := range keys {
 		if key.Left < 0 || key.Left >= left.arity || key.Right < 0 || key.Right >= right.arity {
 			return fmt.Errorf("%w: left %d/%d right %d/%d",
 				ErrInvalidJoinColumn, key.Left, left.arity, key.Right, right.arity)
 		}
 	}
+
 	return nil
 }
 
@@ -182,12 +198,14 @@ func tuplesMatch(left, right Tuple, keys []JoinKey) bool {
 			return false
 		}
 	}
+
 	return true
 }
 
 func joinedTuple(left, right Tuple) Tuple {
 	joined := make(Tuple, 0, len(left)+len(right))
 	joined = append(joined, left...)
+
 	return append(joined, right...)
 }
 
@@ -210,8 +228,10 @@ func (in joinInput) inserted(tuple Tuple) {
 				in.node.out.derive(joinedTuple(tuple, right))
 			}
 		}
+
 		return
 	}
+
 	for _, left := range in.node.left.Tuples() {
 		if tuplesMatch(left, tuple, in.node.keys) {
 			in.node.out.derive(joinedTuple(left, tuple))
@@ -226,8 +246,10 @@ func (in joinInput) removed(tuple Tuple) {
 				in.node.out.underive(joinedTuple(tuple, right))
 			}
 		}
+
 		return
 	}
+
 	for _, left := range in.node.left.Tuples() {
 		if tuplesMatch(left, tuple, in.node.keys) {
 			in.node.out.underive(joinedTuple(left, tuple))
@@ -241,10 +263,12 @@ func Join(left, right *Memory, keys ...JoinKey) (*Memory, error) {
 	if err := validateJoin(left, right, keys); err != nil {
 		return nil, err
 	}
+
 	out, err := NewMemory(left.arity + right.arity)
 	if err != nil {
 		return nil, err
 	}
+
 	node := &joinNode{left: left, right: right, keys: append([]JoinKey(nil), keys...), out: out}
 	left.listen(joinInput{node: node, left: true})
 	right.listen(joinInput{node: node})
@@ -256,6 +280,7 @@ func Join(left, right *Memory, keys ...JoinKey) (*Memory, error) {
 			}
 		}
 	}
+
 	return out, nil
 }
 
@@ -275,15 +300,18 @@ type negativeJoinInput struct {
 func (in negativeJoinInput) inserted(tuple Tuple) {
 	if in.left {
 		count := 0
+
 		for _, right := range in.node.right.Tuples() {
 			if tuplesMatch(tuple, right, in.node.keys) {
 				count++
 			}
 		}
+
 		in.node.matches[tupleKey(tuple)] = count
 		if count == 0 {
 			in.node.out.derive(tuple)
 		}
+
 		return
 	}
 
@@ -291,10 +319,12 @@ func (in negativeJoinInput) inserted(tuple Tuple) {
 		if !tuplesMatch(left, tuple, in.node.keys) {
 			continue
 		}
+
 		key := tupleKey(left)
 		if in.node.matches[key] == 0 {
 			in.node.out.underive(left)
 		}
+
 		in.node.matches[key]++
 	}
 }
@@ -305,7 +335,9 @@ func (in negativeJoinInput) removed(tuple Tuple) {
 		if in.node.matches[key] == 0 {
 			in.node.out.underive(tuple)
 		}
+
 		delete(in.node.matches, key)
+
 		return
 	}
 
@@ -313,7 +345,9 @@ func (in negativeJoinInput) removed(tuple Tuple) {
 		if !tuplesMatch(left, tuple, in.node.keys) {
 			continue
 		}
+
 		key := tupleKey(left)
+
 		in.node.matches[key]--
 		if in.node.matches[key] == 0 {
 			in.node.out.derive(left)
@@ -327,10 +361,12 @@ func NegativeJoin(left, right *Memory, keys ...JoinKey) (*Memory, error) {
 	if err := validateJoin(left, right, keys); err != nil {
 		return nil, err
 	}
+
 	out, err := NewMemory(left.arity)
 	if err != nil {
 		return nil, err
 	}
+
 	node := &negativeJoinNode{
 		left:    left,
 		right:   right,
@@ -344,6 +380,7 @@ func NegativeJoin(left, right *Memory, keys ...JoinKey) (*Memory, error) {
 	for _, leftTuple := range left.Tuples() {
 		negativeJoinInput{node: node, left: true}.inserted(leftTuple)
 	}
+
 	return out, nil
 }
 
@@ -370,18 +407,23 @@ func Filter(parent *Memory, predicate func(Tuple) bool) (*Memory, error) {
 	if parent == nil {
 		return nil, errors.New("osiris: nil filter memory")
 	}
+
 	if predicate == nil {
 		return nil, errors.New("osiris: nil filter predicate")
 	}
+
 	out, err := NewMemory(parent.arity)
 	if err != nil {
 		return nil, err
 	}
+
 	node := &filterNode{predicate: predicate, out: out}
 	parent.listen(node)
+
 	for _, tuple := range parent.Tuples() {
 		node.inserted(tuple)
 	}
+
 	return out, nil
 }
 
@@ -400,9 +442,12 @@ func OnMatch(parent *Memory, action func(Tuple)) error {
 	if parent == nil {
 		return errors.New("osiris: nil action memory")
 	}
+
 	if action == nil {
 		return errors.New("osiris: nil action")
 	}
+
 	parent.listen(actionNode{action: action})
+
 	return nil
 }

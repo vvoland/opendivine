@@ -136,6 +136,7 @@ func newMusicManager(gamedataDir string) (*MusicManager, error) {
 		return nil, fmt.Errorf("open music.dat: %w", err)
 	}
 	defer mf.Close()
+
 	md, err := musicdat.Decode(mf)
 	if err != nil {
 		return nil, fmt.Errorf("decode music.dat: %w", err)
@@ -145,6 +146,7 @@ func newMusicManager(gamedataDir string) (*MusicManager, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open sound.cmp: %w", err)
 	}
+
 	arc, err := soundcmp.Open(arcFile)
 	if err != nil {
 		arcFile.Close()
@@ -163,9 +165,11 @@ func newMusicManager(gamedataDir string) (*MusicManager, error) {
 	for _, t := range md.Ambients {
 		m.byLabel[t.Label] = t
 	}
+
 	for _, t := range md.Tracks {
 		m.byLabel[t.Label] = t
 	}
+
 	return m, nil
 }
 
@@ -197,10 +201,12 @@ func (m *MusicManager) PlayMusic(label string, loop bool, volume float64) error 
 	if !ok {
 		return fmt.Errorf("%w: %q", ErrUnknownTrack, label)
 	}
+
 	ogg, err := m.arc.Read("wav\\music\\" + t.Filename)
 	if err != nil {
 		return fmt.Errorf("sound.cmp lookup %q: %w", t.Filename, err)
 	}
+
 	stream, err := vorbis.DecodeF32(bytes.NewReader(ogg))
 	if err != nil {
 		return fmt.Errorf("vorbis decode %q: %w", t.Filename, err)
@@ -210,6 +216,7 @@ func (m *MusicManager) PlayMusic(label string, loop bool, volume float64) error 
 	if loop {
 		src = audio.NewInfiniteLoopF32(stream, stream.Length())
 	}
+
 	pl, err := Context().NewPlayerF32(src)
 	if err != nil {
 		return fmt.Errorf("audio player: %w", err)
@@ -220,6 +227,7 @@ func (m *MusicManager) PlayMusic(label string, loop bool, volume float64) error 
 	m.voices = append(m.voices, voice)
 	m.selectVoice(voice, volume)
 	pl.Play()
+
 	return nil
 }
 

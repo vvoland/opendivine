@@ -29,6 +29,7 @@ func storyHeaderFixture() []byte {
 	copy(engineVersion[:], "2.7.68")
 	buf.Write(engineVersion[:])
 	_ = binary.Write(&buf, binary.LittleEndian, uint32(version14Leading))
+
 	return buf.Bytes()
 }
 
@@ -38,6 +39,7 @@ func TestRealTables(t *testing.T) {
 
 	f, err := os.Open(path)
 	assert.NilError(t, err)
+
 	defer f.Close()
 
 	tables, err := DecodeTables(f)
@@ -134,6 +136,7 @@ func storyTablesFixture() []byte {
 	buf.WriteByte(0x10)
 	buf.WriteByte(4)
 	_ = binary.Write(&buf, binary.LittleEndian, [4]uint32{1, 1, 1, 1})
+
 	return buf.Bytes()
 }
 
@@ -197,6 +200,7 @@ func TestDecodeHeaderRejectsInvalidFields(t *testing.T) {
 				for i := range engineVersionBytes {
 					data[start+i] = 'x'
 				}
+
 				return data
 			},
 			want: ErrBadHeader,
@@ -222,6 +226,7 @@ func TestDecodeHeaderRejectsInvalidFields(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := DecodeHeader(bytes.NewReader(tc.mutate(storyHeaderFixture())))
 			assert.Assert(t, err != nil)
+
 			if tc.want != nil {
 				assert.Assert(t, errors.Is(err, tc.want), "error %v does not match %v", err, tc.want)
 			}
@@ -233,6 +238,7 @@ func TestReaderString(t *testing.T) {
 	t.Parallel()
 
 	const text = "ObjectUsed"
+
 	encoded := make([]byte, 0, len(text)+1)
 	for _, b := range append([]byte(text), 0) {
 		encoded = append(encoded, b^version14Cipher)
@@ -250,6 +256,7 @@ func TestRealHeader(t *testing.T) {
 
 	f, err := os.Open(path)
 	assert.NilError(t, err)
+
 	defer f.Close()
 
 	header, err := DecodeHeader(f)

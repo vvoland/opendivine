@@ -57,6 +57,7 @@ func Decode(r io.Reader) (*Map, error) {
 	if _, err := io.ReadFull(r, buf); err != nil {
 		return nil, fmt.Errorf("height: read grid: %w", err)
 	}
+
 	var tail [1]byte
 	switch _, err := io.ReadFull(r, tail[:]); err {
 	case io.EOF: // exactly one grid, as every shipped file is
@@ -72,11 +73,13 @@ func Decode(r io.Reader) (*Map, error) {
 	}
 	for i := range Cells {
 		rec := buf[i*RecordBytes:]
+
 		m.Heights[i] = rec[0]
 		if binary.LittleEndian.Uint16(rec[1:3])&FlagBlocker != 0 {
 			m.blocker[i/64] |= 1 << (uint(i) % 64)
 		}
 	}
+
 	return m, nil
 }
 
@@ -90,6 +93,7 @@ func (m *Map) Height(i int) uint8 {
 	if i < 0 || i >= len(m.Heights) {
 		return 0
 	}
+
 	return m.Heights[i]
 }
 
@@ -98,5 +102,6 @@ func (m *Map) Blocker(i int) bool {
 	if i < 0 || i >= Cells {
 		return false
 	}
+
 	return m.blocker[i/64]&(1<<(uint(i)%64)) != 0
 }

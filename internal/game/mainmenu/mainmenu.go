@@ -61,6 +61,7 @@ func New(hasLiveGame bool) *Menu {
 		{"Credits", ActionCredits, true},
 		{"Quit", ActionQuit, false},
 	}
+
 	return m
 }
 
@@ -68,6 +69,7 @@ func New(hasLiveGame bool) *Menu {
 func (m *Menu) TakeAction() Action {
 	a := m.pending
 	m.pending = ActionNone
+
 	return a
 }
 
@@ -82,5 +84,6 @@ func (m *Menu) buttonRect(i int) (x, y, w, h int) {
 	w = m.w / 2
 	x = (m.w - w) / 2
 	y = startY + i*lh
+
 	return x, y, w, lh
 }

@@ -63,6 +63,7 @@ func composeLayerNames(animSlot int, eq CharacterEquipment) [5]string {
 	// (Direct port of the param_2 switch in FUN_00439b70.)
 	cVar4 := byte('A')
 	hasWeapon := eq.Weapon != 0
+
 	switch animSlot {
 	case 0:
 		cVar4 = 'B'
@@ -101,6 +102,7 @@ func composeLayerNames(animSlot int, eq CharacterEquipment) [5]string {
 		if eq.WeaponHand != 2 {
 			return names
 		}
+
 		cVar4 = 'P'
 	case 11:
 		cVar4 = 'G'
@@ -115,12 +117,14 @@ func composeLayerNames(animSlot int, eq CharacterEquipment) [5]string {
 			if hasWeapon && (eq.WeaponCls == 'A' || eq.WeaponCls == 'N' || eq.WeaponCls == 'O') {
 				return names
 			}
+
 			cVar4 = 'J'
 		}
 	case 17:
 		if !hasWeapon {
 			return names
 		}
+
 		switch eq.WeaponCls {
 		case 'B', 'C', 'D':
 			cVar4 = 'M'
@@ -146,19 +150,23 @@ func composeLayerNames(animSlot int, eq CharacterEquipment) [5]string {
 	case 'X', 'V':
 		a2 = 'H'
 	}
+
 	a4 := byte('0')
 	if eq.Legs != 0 {
 		a4 = eq.Legs
 	}
+
 	names[0] = string([]byte{'M', a2, 'A', a4})
 
 	// Layer B (variant B, torso+arms).  2nd-char depends on
 	// cVar4 AND helmet class.
 	b2 := layerBD2ndChar(cVar4, eq, hasWeapon)
+
 	b4 := byte('0')
 	if eq.Torso != 0 {
 		b4 = eq.Torso
 	}
+
 	names[1] = string([]byte{'M', b2, 'B', b4})
 
 	// Layer C (variant C, the weapon).  Only added when a weapon is
@@ -171,16 +179,19 @@ func composeLayerNames(animSlot int, eq CharacterEquipment) [5]string {
 			if cVar4 == 'V' || cVar4 == 'X' {
 				c2 = 'H'
 			}
+
 			names[2] = string([]byte{'M', c2, 'C', eq.WeaponCls})
 		}
 	}
 
 	// Layer D (variant D, helmet/head).  Same 2nd-char table as B.
 	d2 := layerBD2ndChar(cVar4, eq, hasWeapon)
+
 	d4 := byte('0')
 	if eq.Helmet != 0 {
 		d4 = eq.Helmet
 	}
+
 	names[3] = string([]byte{'M', d2, 'D', d4})
 
 	// Layer E (variant E, the shield).  Only when a shield is
@@ -191,6 +202,7 @@ func composeLayerNames(animSlot int, eq CharacterEquipment) [5]string {
 		if cVar4 == 'V' || cVar4 == 'X' {
 			e2 = 'H'
 		}
+
 		names[4] = string([]byte{'M', e2, 'E', eq.Shield})
 	}
 
@@ -218,12 +230,14 @@ func layerBD2ndChar(cVar4 byte, eq CharacterEquipment, hasWeapon bool) byte {
 				return 'L'
 			}
 		}
+
 		return cVar4
 	case 'H':
 		if hasWeapon {
 			if eq.Weapon == 'O' {
 				return '4'
 			}
+
 			switch eq.WeaponCls {
 			case 'I', 'J', 'K':
 				return 'N'
@@ -233,18 +247,22 @@ func layerBD2ndChar(cVar4 byte, eq CharacterEquipment, hasWeapon bool) byte {
 				return 'X'
 			}
 		}
+
 		return cVar4
 	case 'J':
 		if eq.WeaponHand == 2 || !hasWeapon {
 			return 'J'
 		}
+
 		switch eq.WeaponCls {
 		case 'E', 'H', 'L':
 			return 'P'
 		case 'I', 'J', 'K':
 			return 'R'
 		}
+
 		return 'J'
 	}
+
 	return cVar4
 }

@@ -237,19 +237,23 @@ func (g *Game) Draw(screen *ebiten.Image) {
 
 	// Floor tiles, cells sorted by (Y, X), binary-search first visible row.
 	floorDrawn := 0
+
 	firstRow := sort.Search(len(g.cells), func(i int) bool {
 		return float64(g.cells[i].CellY)+cellPx > viewMinY
 	})
 	for i := firstRow; i < len(g.cells) && g.showFloors; i++ {
 		c := g.cells[i]
+
 		cy := float64(c.CellY)
 		if cy > viewMaxY {
 			break
 		}
+
 		cx := float64(c.CellX)
 		if cx+cellPx < viewMinX || cx > viewMaxX {
 			continue
 		}
+
 		sx, sy := worldToScreen(cx, cy)
 		// Tile 0 is dirt (not void); DO draw it.
 		if c.FloorID != assetid.VoidTile {
@@ -258,6 +262,7 @@ func (g *Game) Draw(screen *ebiten.Image) {
 				op.GeoM.Scale(g.zoom, g.zoom)
 				op.GeoM.Translate(sx, sy)
 				screen.DrawImage(tile, op)
+
 				floorDrawn++
 			}
 		}
@@ -294,6 +299,7 @@ func (g *Game) Draw(screen *ebiten.Image) {
 		c    *character.Character
 		done bool
 	}
+
 	chars := []charDraw{{c: g.player}}
 	for _, actor := range g.npcs[g.region] {
 		c := actor.actor
@@ -331,13 +337,16 @@ func (g *Game) Draw(screen *ebiten.Image) {
 		if img == nil {
 			return
 		}
+
 		w := float64(img.Bounds().Dx())
 		h := float64(img.Bounds().Dy())
 		tlX := float64(in.X + offsetX)
+
 		tlY := float64(in.Y - in.Elev + offsetY)
 		if tlX+w < viewMinX || tlX > viewMaxX || tlY+h < viewMinY || tlY > viewMaxY {
 			return
 		}
+
 		sx, sy := worldToScreen(tlX, tlY)
 		op := &ebiten.DrawImageOptions{}
 		op.GeoM.Scale(g.zoom, g.zoom)
@@ -395,11 +404,14 @@ func (g *Game) Draw(screen *ebiten.Image) {
 			if c == nil {
 				continue
 			}
+
 			const cubeHalfW = 6
+
 			zH := c.CompMaxHeight
 			if zH <= 0 {
 				zH = 32
 			}
+
 			tlX := c.X - float64(c.ClassAnchorX)
 			tlY := c.Y - float64(c.ClassAnchorY)
 			brX := tlX + float64(c.CompMaxWidth)
@@ -445,9 +457,11 @@ func (g *Game) Draw(screen *ebiten.Image) {
 			if img == nil {
 				continue
 			}
+
 			w := img.Bounds().Dx()
 			h := img.Bounds().Dy()
 			tlX := float64(in.X + offsetX)
+
 			tlY := float64(in.Y - in.Elev + offsetY)
 			if tlX+float64(w) < viewMinX || tlX > viewMaxX ||
 				tlY+float64(h) < viewMinY || tlY > viewMaxY {
@@ -457,6 +471,7 @@ func (g *Game) Draw(screen *ebiten.Image) {
 			// Width here is the cube's Y-axis extent (used for bbox
 			// mid-Y), AnchorX/Y are the sprite-local foot offsets.
 			var anchorX, anchorY, xExtent, zHeight, cubeW int
+
 			if g.collide0 != nil && in.ObjID >= 0 && in.ObjID < len(g.collide0.Records) {
 				cr := g.collide0.Records[in.ObjID]
 				anchorX = int(cr.AnchorX)
@@ -465,6 +480,7 @@ func (g *Game) Draw(screen *ebiten.Image) {
 				zHeight = int(cr.ZHeight)
 				cubeW = int(cr.Width)
 			}
+
 			rec := sortRecord{inst: idx}
 			// Per FUN_0059c7e0 at div.exe:0x0059c9c2..0x0059c9d4 the
 			// runtime mirrors are imgRec[+0x10]=AnchorX+W/2+worldX,
@@ -494,6 +510,7 @@ func (g *Game) Draw(screen *ebiten.Image) {
 				if i == j {
 					continue
 				}
+
 				b := &visible[j]
 				if !aabbOverlap(a.bboxX1, a.bboxY1, a.bboxX2, a.bboxY2,
 					b.bboxX1, b.bboxY1, b.bboxX2, b.bboxY2) {
@@ -514,15 +531,18 @@ func (g *Game) Draw(screen *ebiten.Image) {
 		// DFS-emit (FUN_00546ec0). Visit deps before emitting the
 		// node; "visited" guards against cycles.
 		var emit func(int)
+
 		emit = func(k int) {
 			v := &visible[k]
 			if v.visited {
 				return
 			}
+
 			v.visited = true
 			for _, d := range v.deps {
 				emit(d)
 			}
+
 			if v.inst < 0 {
 				ci := -v.inst - 1
 				if ci >= 0 && ci < len(chars) && chars[ci].c != nil && !chars[ci].done {
@@ -534,6 +554,7 @@ func (g *Game) Draw(screen *ebiten.Image) {
 
 					chars[ci].done = true
 				}
+
 				return
 			}
 
@@ -551,6 +572,7 @@ func (g *Game) Draw(screen *ebiten.Image) {
 		if chars[i].done || chars[i].c == nil {
 			continue
 		}
+
 		if !chars[i].c.Draw(screen, g.zoom, worldToScreen) {
 			px, py := worldToScreen(chars[i].c.X, chars[i].c.Y)
 			size := 8.0 * g.zoom
@@ -592,8 +614,10 @@ func (g *Game) Draw(screen *ebiten.Image) {
 	// carry no radius and own exactly one cell).
 	if g.showColliders {
 		const sample = 8 // world px between probes
+
 		red := color.NRGBA{R: 0xff, G: 0x30, B: 0x30, A: 0xa0}
 		green := color.NRGBA{R: 0x30, G: 0xff, B: 0x30, A: 0xc0}
+
 		dot := float32(2 * g.zoom)
 		if dot < 1 {
 			dot = 1
@@ -603,6 +627,7 @@ func (g *Game) Draw(screen *ebiten.Image) {
 		// in" — discrete and advanced per leg, so it tracks the sprite
 		// without the floor()-of-live-position lead/lag.
 		playerCell, playerOK := g.mover.CellIndex()
+
 		for wy := int(viewMinY) &^ (sample - 1); wy < int(viewMaxY); wy += sample {
 			for wx := int(viewMinX) &^ (sample - 1); wx < int(viewMaxX); wx += sample {
 				col := red
@@ -611,6 +636,7 @@ func (g *Game) Draw(screen *ebiten.Image) {
 				} else if !g.walkGrid.Blocked(wx, wy, playerMask) {
 					continue
 				}
+
 				sx, sy := worldToScreen(float64(wx), float64(wy))
 				vector.FillRect(screen, float32(sx), float32(sy), dot, dot, col, false)
 			}
@@ -724,6 +750,7 @@ func (g *Game) Draw(screen *ebiten.Image) {
 
 	if g.wantShot {
 		g.wantShot = false
+
 		path := fmt.Sprintf("screenshots/divine-%s.png", time.Now().Format("20060102-150405"))
 		if err := saveScreenshot(screen, path); err != nil {
 			log.Printf("screenshot: %v", err)
@@ -731,10 +758,12 @@ func (g *Game) Draw(screen *ebiten.Image) {
 			log.Printf("screenshot: %s", path)
 		}
 	}
+
 	if g.shotPath != "" {
 		if err := saveScreenshot(screen, g.shotPath); err != nil {
 			log.Fatalf("screenshot: %v", err)
 		}
+
 		log.Printf("screenshot: %s", g.shotPath)
 		os.Exit(0)
 	}
@@ -753,10 +782,12 @@ func saveScreenshot(screen *ebiten.Image, path string) error {
 			return err
 		}
 	}
+
 	f, err := os.Create(path)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
+
 	return png.Encode(f, img)
 }

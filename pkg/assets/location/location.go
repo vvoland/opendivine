@@ -51,13 +51,16 @@ func Decode(r io.Reader) (*File, error) {
 	if _, err := io.ReadFull(r, magic); err != nil {
 		return nil, fmt.Errorf("location: read magic: %w", err)
 	}
+
 	if !bytes.Equal(magic, []byte(magicStr)) {
 		return nil, fmt.Errorf("%w: have %q want %q", ErrBadMagic, magic, magicStr)
 	}
+
 	tag, err := readNulString(r)
 	if err != nil {
 		return nil, fmt.Errorf("location: sub-tag: %w", err)
 	}
+
 	switch SubTag(tag) {
 	case SubTagStory, SubTagTraps, SubTagGeneration:
 		// ok
@@ -69,21 +72,26 @@ func Decode(r io.Reader) (*File, error) {
 	if err := binary.Read(r, binary.LittleEndian, &count); err != nil {
 		return nil, fmt.Errorf("location: count: %w", err)
 	}
+
 	records := make([]Record, count)
 	for i := range records {
 		var fields [3]uint32
 		if err := binary.Read(r, binary.LittleEndian, &fields); err != nil {
 			return nil, fmt.Errorf("location: record %d fields: %w", i, err)
 		}
+
 		records[i].V0 = fields[0]
 		records[i].V1 = fields[1]
 		records[i].V3 = fields[2]
+
 		name, err := readNulString(r)
 		if err != nil {
 			return nil, fmt.Errorf("location: record %d name: %w", i, err)
 		}
+
 		records[i].Name = name
 	}
+
 	return &File{Tag: SubTag(tag), Records: records}, nil
 }
 
@@ -94,23 +102,29 @@ func Encode(w io.Writer, f *File) error {
 	default:
 		return fmt.Errorf("%w: %q", ErrBadSubTag, f.Tag)
 	}
+
 	if _, err := w.Write([]byte(magicStr)); err != nil {
 		return err
 	}
+
 	if err := writeNulString(w, string(f.Tag)); err != nil {
 		return err
 	}
+
 	if err := binary.Write(w, binary.LittleEndian, uint32(len(f.Records))); err != nil {
 		return err
 	}
+
 	for i, rec := range f.Records {
 		if err := binary.Write(w, binary.LittleEndian, [3]uint32{rec.V0, rec.V1, rec.V3}); err != nil {
 			return fmt.Errorf("location: record %d fields: %w", i, err)
 		}
+
 		if err := writeNulString(w, rec.Name); err != nil {
 			return fmt.Errorf("location: record %d name: %w", i, err)
 		}
 	}
+
 	return nil
 }
 
@@ -122,16 +136,20 @@ func readNulString(r io.Reader) (string, error) {
 	if err := binary.Read(r, binary.LittleEndian, &n); err != nil {
 		return "", err
 	}
+
 	if n == 0 {
 		return "", nil
 	}
+
 	buf := make([]byte, n)
 	if _, err := io.ReadFull(r, buf); err != nil {
 		return "", err
 	}
+
 	if buf[n-1] != 0 {
 		return "", fmt.Errorf("%w: missing NUL terminator", ErrBadNameLen)
 	}
+
 	return string(buf[:n-1]), nil
 }
 
@@ -140,13 +158,17 @@ func writeNulString(w io.Writer, s string) error {
 	if s == "" {
 		return binary.Write(w, binary.LittleEndian, uint32(0))
 	}
+
 	n := uint32(len(s) + 1)
 	if err := binary.Write(w, binary.LittleEndian, n); err != nil {
 		return err
 	}
+
 	if _, err := w.Write([]byte(s)); err != nil {
 		return err
 	}
+
 	_, err := w.Write([]byte{0})
+
 	return err
 }

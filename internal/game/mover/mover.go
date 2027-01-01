@@ -62,6 +62,7 @@ var dirAngle = func() [16]float64 {
 	for i := range vel16 {
 		a[i] = math.Atan2(vel16[i].Vy, vel16[i].Vx)
 	}
+
 	return a
 }()
 
@@ -71,6 +72,7 @@ func angDiff(a, b float64) float64 {
 	if d > math.Pi {
 		d = 2*math.Pi - d
 	}
+
 	return d
 }
 
@@ -80,10 +82,12 @@ func angDiff(a, b float64) float64 {
 //	dist = 1.0390625·max(|dx|,|dy|) + 0.3984375·min(|dx|,|dy|)
 func OctDistance(dx, dy float64) float64 {
 	dx, dy = math.Abs(dx), math.Abs(dy)
+
 	hi, lo := dx, dy
 	if lo > hi {
 		hi, lo = lo, hi
 	}
+
 	return 1.0390625*hi + 0.3984375*lo
 }
 
@@ -178,6 +182,7 @@ func (m *Mover) Update(goalX, goalY float64, active bool) (dx, dy float64) {
 		m.stop()
 		return 0, 0
 	}
+
 	best := m.bestDir(goalX, goalY)
 	if best < 0 {
 		m.stop() // arrived, or walled in on every improving heading
@@ -209,11 +214,13 @@ func (m *Mover) Walk(goalX, goalY float64) (dx, dy float64) {
 func (m *Mover) step() (dx, dy float64) {
 	m.X += m.vx
 	m.Y += m.vy
+
 	m.remain--
 	if m.remain == 0 {
 		// Completed a full leg cleanly: land on the cell to kill float drift.
 		m.X, m.Y = m.occX, m.occY
 	}
+
 	return m.vx, m.vy
 }
 
@@ -238,18 +245,23 @@ func (m *Mover) bestDir(goalX, goalY float64) int {
 	sortByDeviation(&order, want)
 
 	u0, v0 := collision.CellUV(int(m.X), int(m.Y))
+
 	for _, i := range order {
 		d := collision.Dir16[i]
 		destX := m.X + float64(cellPx*(d.Du-d.Dv))
+
 		destY := m.Y + float64(cellPx*d.Dv)
 		if OctDistance(goalX-destX, goalY-destY) >= curDist {
 			continue // this step does not get us closer
 		}
+
 		if !m.grid.WalkableUV(u0, v0, i, m.mask) {
 			continue
 		}
+
 		return i
 	}
+
 	return -1
 }
 

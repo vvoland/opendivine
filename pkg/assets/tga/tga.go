@@ -40,12 +40,15 @@ func Decode(r io.Reader) (*image.NRGBA, error) {
 	if err := binary.Read(r, binary.LittleEndian, &h); err != nil {
 		return nil, fmt.Errorf("tga header: %w", err)
 	}
+
 	if h.ImageType != 2 {
 		return nil, fmt.Errorf("tga: unsupported image type %d (only 2 = uncompressed truecolor)", h.ImageType)
 	}
+
 	if h.BitsPerPixel != 24 {
 		return nil, fmt.Errorf("tga: unsupported bit depth %d (only 24)", h.BitsPerPixel)
 	}
+
 	if h.ColorMapType != 0 {
 		return nil, errors.New("tga: color-mapped images not supported")
 	}
@@ -54,6 +57,7 @@ func Decode(r io.Reader) (*image.NRGBA, error) {
 	if _, err := io.CopyN(io.Discard, r, int64(h.IDLength)); err != nil {
 		return nil, fmt.Errorf("tga: skip ID: %w", err)
 	}
+
 	if h.CMapLen != 0 {
 		cmBytes := int64(h.CMapLen) * int64((h.CMapDepth+7)/8)
 		if _, err := io.CopyN(io.Discard, r, cmBytes); err != nil {
@@ -62,6 +66,7 @@ func Decode(r io.Reader) (*image.NRGBA, error) {
 	}
 
 	w, hgt := int(h.Width), int(h.Height)
+
 	pix := make([]byte, 3*w*hgt)
 	if _, err := io.ReadFull(r, pix); err != nil {
 		return nil, fmt.Errorf("tga: pixel data: %w", err)
@@ -79,7 +84,9 @@ func Decode(r io.Reader) (*image.NRGBA, error) {
 		if !topLeft {
 			srcRow = hgt - 1 - y
 		}
+
 		src := pix[srcRow*w*3 : srcRow*w*3+w*3]
+
 		dst := out.Pix[y*out.Stride : y*out.Stride+w*4]
 		for x := range w {
 			b := src[x*3+0]
@@ -91,5 +98,6 @@ func Decode(r io.Reader) (*image.NRGBA, error) {
 			dst[x*4+3] = 0xff
 		}
 	}
+
 	return out, nil
 }

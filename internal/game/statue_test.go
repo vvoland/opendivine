@@ -34,7 +34,9 @@ func TestPlayStatueTurn(t *testing.T) {
 	sounds := make(map[nsound.Key]int)
 	g.playSound = func(key nsound.Key) { sounds[key]++ }
 	g.Layout(1024, 768)
+
 	hover := func() int { return g.worldTargetAt(512+6730-int(g.camX), 384+4896-int(g.camY)) }
+
 	for i := range g.insts {
 		in := &g.insts[i]
 		if in.ObjID != 1349 || in.X != 6706 {
@@ -79,10 +81,12 @@ func checkStatueTrigger(t *testing.T, p *playtest) {
 	turn := func(x, y float64, count int) {
 		i := g.objectAtWorld(x, y, true)
 		assert.Assert(t, i >= 0)
+
 		for range count {
 			assert.Assert(t, g.insts[i].Interactive)
 			p.click(x, y)
 		}
+
 		assert.Equal(t, g.insts[i].ObjID, 1343)
 		assert.Assert(t, !g.insts[i].Interactive)
 		assert.Equal(t, g.insts[i].state.Flags&objects.SWorldUse, uint32(0))
@@ -105,6 +109,7 @@ func checkStatueTrigger(t *testing.T, p *playtest) {
 	assert.Equal(t, g.effects.Quake, 2)
 	assert.Assert(t, statue != nil && !statue.hidden())
 	assert.Assert(t, platform != nil && platform.locked() && !platform.Interactive)
+
 	base := statue.Elev
 
 	for range 32 {
@@ -120,15 +125,18 @@ func checkStatueTrigger(t *testing.T, p *playtest) {
 		assert.Assert(t, !statue.hidden())
 		assert.Equal(t, statue.Elev-base, min(tick*(tick+1)/2, 512-base))
 		assert.Assert(t, !platform.Interactive)
+
 		if tick == 10 {
 			path := filepath.Join(t.TempDir(), "rising.json")
 			assert.NilError(t, g.save(path))
 			loaded, err := loadGame(g.cfg, path)
 			assert.NilError(t, err)
+
 			p.game, g = loaded, loaded
 			statue, platform = g.storyObjects[16], g.storyObjects[17]
 			assert.Equal(t, statue.Elev-base, 55)
 			assert.Equal(t, len(g.effects.Bolts), 4)
+
 			for _, bolt := range g.effects.Bolts {
 				assert.Equal(t, bolt.To, statue.storyIndex)
 				assert.Equal(t, g.storyObjects[bolt.From].ObjID, 1343)

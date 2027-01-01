@@ -32,6 +32,7 @@ func TestOpenAndRead(t *testing.T) {
 	names := []string{"foo", "BAR.dat"}
 	indexBytes := func(name string, off, size int) []byte {
 		nb := encodeName([]byte(name))
+
 		var rec bytes.Buffer
 		binary.Write(&rec, binary.LittleEndian, uint32(len(nb)))
 		rec.Write(nb)
@@ -39,6 +40,7 @@ func TestOpenAndRead(t *testing.T) {
 		binary.Write(&rec, binary.LittleEndian, uint32(off))
 		binary.Write(&rec, binary.LittleEndian, uint32(size))
 		binary.Write(&rec, binary.LittleEndian, uint32(0))
+
 		return rec.Bytes()
 	}
 
@@ -76,5 +78,6 @@ func encodeName(plain []byte) []byte {
 	for i, b := range plain {
 		out[i] = ^(b ^ key[i%32])
 	}
+
 	return out
 }

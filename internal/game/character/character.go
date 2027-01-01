@@ -146,14 +146,17 @@ type heroLayer struct {
 // before constructing the BIC reader.
 func Load(gameDir, class string, variants ...string) (*Character, error) {
 	dir := gameDir + "/static/heroes"
+
 	keyData, err := os.ReadFile(fmt.Sprintf("%s/%s.key", dir, class))
 	if err != nil {
 		return nil, fmt.Errorf("character %s key: %w", class, err)
 	}
+
 	k, err := heroes.DecodeKey(bytes.NewReader(keyData))
 	if err != nil {
 		return nil, fmt.Errorf("character %s decode key: %w", class, err)
 	}
+
 	c := &Character{Dir: 2, ForceSlot: -1} // default south-facing
 	// Load per-anim-slot direction counts from data.000's AgentClasses section.
 	if dataF, err := os.Open(gameDir + "/main/startup/data.000"); err == nil {
@@ -162,6 +165,7 @@ func Load(gameDir, class string, variants ...string) (*Character, error) {
 			c.playback = hero.Playback
 			c.Startup = hero.Startup
 		}
+
 		dataF.Close()
 	}
 
@@ -171,6 +175,7 @@ func Load(gameDir, class string, variants ...string) (*Character, error) {
 
 	for _, variant := range variants {
 		v := strings.ToLower(variant)
+
 		filt := &heroes.Key{
 			MaxWidth:  k.MaxWidth,
 			MaxHeight: k.MaxHeight,
@@ -182,22 +187,27 @@ func Load(gameDir, class string, variants ...string) (*Character, error) {
 				filt.Groups = append(filt.Groups, gr)
 			}
 		}
+
 		idcData, err := os.ReadFile(fmt.Sprintf("%s/%s%s.idc", dir, class, variant))
 		if err != nil {
 			return nil, fmt.Errorf("character %s%s idc: %w", class, variant, err)
 		}
+
 		idc, err := heroes.DecodeIDC(bytes.NewReader(idcData))
 		if err != nil {
 			return nil, fmt.Errorf("character %s%s decode idc: %w", class, variant, err)
 		}
+
 		bicData, err := os.ReadFile(fmt.Sprintf("%s/%s%s.bic", dir, class, variant))
 		if err != nil {
 			return nil, fmt.Errorf("character %s%s bic: %w", class, variant, err)
 		}
+
 		bic, err := heroes.OpenBIC(bicData, filt, idc)
 		if err != nil {
 			return nil, fmt.Errorf("character %s%s open bic: %w", class, variant, err)
 		}
+
 		c.Layers = append(c.Layers, heroLayer{
 			variant: variant,
 			key:     filt,
@@ -221,6 +231,7 @@ func Load(gameDir, class string, variants ...string) (*Character, error) {
 			c.ClassAnchorX, c.ClassAnchorY = feet.X, feet.Y
 		}
 	}
+
 	return c, nil
 }
 
@@ -400,6 +411,7 @@ func (c *Character) layerSequence(li int) (int, int) {
 	if l.key == nil {
 		return -1, 0
 	}
+
 	names := composeLayerNames(c.AnimSlot, c.Equip)
 	// Variants A, B, C, D, E live in layers 0..4, find which slot
 	// in the names array corresponds to this layer's variant.
@@ -407,7 +419,9 @@ func (c *Character) layerSequence(li int) (int, int) {
 	if want < 0 || names[want] == "" {
 		return -1, 0
 	}
+
 	name := strings.ToUpper(names[want])
+
 	gi, ok := l.byName[name]
 	if !ok {
 		// Group missing for this variant (e.g. wizf has no MGD groups for the
@@ -424,10 +438,12 @@ func (c *Character) layerSequence(li int) (int, int) {
 				ok = true
 			}
 		}
+
 		if !ok {
 			return -1, 0
 		}
 	}
+
 	grp := l.key.Groups[gi]
 	// FUN_0050ac30 divides the group's total frame count by `param_7`
 	// (directions) and treats each stride as one direction, directions are
@@ -453,21 +469,27 @@ func pingPongOrLoop(animIdx, n int, pingPong bool) int {
 	if n <= 1 {
 		return 0
 	}
+
 	if !pingPong {
 		f := animIdx % n
 		if f < 0 {
 			f += n
 		}
+
 		return f
 	}
+
 	period := 2 * (n - 1)
+
 	phase := animIdx % period
 	if phase < 0 {
 		phase += period
 	}
+
 	if phase >= n {
 		return period - phase
 	}
+
 	return phase
 }
 
@@ -475,6 +497,7 @@ func variantSlot(v string) int {
 	if len(v) == 0 {
 		return -1
 	}
+
 	switch v[0] {
 	case 'A', 'a':
 		return 0
@@ -487,6 +510,7 @@ func variantSlot(v string) int {
 	case 'E', 'e':
 		return 4
 	}
+
 	return -1
 }
 
@@ -495,22 +519,28 @@ func (c *Character) layerSprite(layer, frame int) (*ebiten.Image, heroes.IDCReco
 	if layer >= len(c.Layers) {
 		return nil, rec
 	}
+
 	l := c.Layers[layer]
 	if l.bic == nil || frame < 0 || frame >= len(l.idc) {
 		return nil, rec
 	}
+
 	rec = l.idc[frame]
 	if img, ok := l.frames[frame]; ok {
 		return img, rec
 	}
+
 	src, err := l.bic.Frame(rec, frame)
 	if err != nil {
 		log.Printf("character layer %d frame %d: %v", layer, frame, err)
 		l.frames[frame] = nil
+
 		return nil, rec
 	}
+
 	img := ebiten.NewImageFromImage(src)
 	l.frames[frame] = img
+
 	return img, rec
 }
 
@@ -546,15 +576,18 @@ func (c *Character) Draw(screen *ebiten.Image, zoom float64, worldToScreen func(
 	//   (X + XMin - ClassAnchorX, Y + YMin - ClassAnchorY)
 	// and its bbox is Width × Height.  Engine ref: FUN_0050ac30
 	drewAny := false
+
 	for li := range c.Layers {
 		fid := c.layerFrame(li)
 		if fid < 0 {
 			continue
 		}
+
 		img, rec := c.layerSprite(li, fid)
 		if img == nil {
 			continue
 		}
+
 		tlX := c.X + float64(int(rec.XMin)-c.ClassAnchorX)
 		tlY := c.Y + float64(int(rec.YMin)-c.ClassAnchorY)
 		sx, sy := worldToScreen(tlX, tlY)
@@ -562,7 +595,9 @@ func (c *Character) Draw(screen *ebiten.Image, zoom float64, worldToScreen func(
 		op.GeoM.Scale(zoom, zoom)
 		op.GeoM.Translate(sx, sy)
 		screen.DrawImage(img, op)
+
 		drewAny = true
 	}
+
 	return drewAny
 }

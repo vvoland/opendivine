@@ -95,12 +95,14 @@ func newGame(cfg Config, saved *saveGame) (*Game, error) {
 	if err != nil {
 		return nil, fmt.Errorf("imagelist %d: %w", assetid.Floors, err)
 	}
+
 	g.floorReader = fr
 
 	or, err := openImagelist(cfg.GamedataDir, assetid.Objects)
 	if err != nil {
 		return nil, fmt.Errorf("imagelist %d: %w", assetid.Objects, err)
 	}
+
 	g.objReader = or
 
 	if animations, err := openAnimations(cfg.GamedataDir, assetid.ObjectAnimations); err != nil {
@@ -113,8 +115,10 @@ func newGame(cfg Config, saved *saveGame) (*Game, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open objects.000: %w", err)
 	}
+
 	g.catalog, err = objects.Decode(cf)
 	cf.Close()
+
 	if err != nil {
 		return nil, fmt.Errorf("decode objects.000: %w", err)
 	}
@@ -150,8 +154,10 @@ func newGame(cfg Config, saved *saveGame) (*Game, error) {
 	if err == nil {
 		g.collide0, err = collide.Decode(colf)
 		colf.Close()
+
 		if err != nil {
 			log.Printf("collide.0 decode: %v", err)
+
 			g.collide0 = nil
 		}
 	} else {
@@ -167,6 +173,7 @@ func newGame(cfg Config, saved *saveGame) (*Game, error) {
 		}
 
 		log.Printf("player load: %v", err)
+
 		player = &character.Character{Dir: 2}
 	}
 
@@ -188,11 +195,13 @@ func newGame(cfg Config, saved *saveGame) (*Game, error) {
 		player.Dir = cfg.Dir
 		player.PinAnim = true
 	}
+
 	if cfg.WalkFrame >= 0 {
 		player.AnimSlot = 1
 		player.AnimIdx = cfg.WalkFrame
 		player.PinAnim = true
 	}
+
 	if cfg.Slot >= 0 {
 		player.ForceSlot = cfg.Slot
 	}

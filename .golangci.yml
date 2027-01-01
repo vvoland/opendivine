@@ -1,4 +1,11 @@
 version: "2"
+run:
+  build-tags:
+    - playtest
+    - gamedata
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
 linters:
   default: standard
   disable:
@@ -9,3 +16,4 @@ linters:
     - usestdlibvars # use stdlib constants (http.MethodGet, etc.)
     - perfsprint # avoid fmt.Sprintf when a conversion suffices
     - mirror # prefer bytes.X over string(b) + strings.X
+    - wsl_v5

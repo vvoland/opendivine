@@ -41,11 +41,13 @@ func TestRealCatalog(t *testing.T) {
 
 	// Count entries with sb_force_floor set — these are the floor objects.
 	floorCount := 0
+
 	for _, o := range cat.Entries {
 		if o.HasSB(SBForceFloor) {
 			floorCount++
 		}
 	}
+
 	t.Logf("entries with sb_force_floor: %d", floorCount)
 }
 

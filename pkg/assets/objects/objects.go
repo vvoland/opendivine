@@ -133,15 +133,19 @@ func Decode(r io.Reader) (*Catalog, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	if len(buf)%EntrySize != 0 {
 		return nil, fmt.Errorf("%w: %d bytes", ErrSizeNotMultiple, len(buf))
 	}
+
 	n := len(buf) / EntrySize
+
 	out := &Catalog{Entries: make([]Object, n)}
 	for i := range n {
 		entry := buf[i*EntrySize : (i+1)*EntrySize]
 		decodeEntry(&out.Entries[i], entry)
 	}
+
 	return out, nil
 }
 
@@ -205,5 +209,6 @@ func readNulPadded(b []byte) string {
 			return string(b[:i])
 		}
 	}
+
 	return string(b)
 }

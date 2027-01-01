@@ -19,11 +19,14 @@ func (n *Network) RegisterEvent(handle Handle, arity int) (*Memory, error) {
 	if _, exists := n.events[handle]; exists {
 		return nil, fmt.Errorf("%w: %#x", ErrDuplicateEvent, uint32(handle))
 	}
+
 	memory, err := NewMemory(arity)
 	if err != nil {
 		return nil, err
 	}
+
 	n.events[handle] = memory
+
 	return memory, nil
 }
 
@@ -33,14 +36,18 @@ func (n *Network) AssertEvent(handle Handle, args Tuple) error {
 	if !ok {
 		return fmt.Errorf("%w: %#x", ErrUnknownEvent, uint32(handle))
 	}
+
 	inserted, err := memory.Insert(args)
 	if err != nil {
 		return err
 	}
+
 	if !inserted {
 		return nil
 	}
+
 	_, err = memory.Remove(args)
+
 	return err
 }
 
@@ -70,11 +77,13 @@ func (q *Queue) Len() int {
 func (q *Queue) Flush(network *Network) error {
 	batch := q.events
 	q.events = nil
+
 	for i, event := range batch {
 		if err := network.AssertEvent(event.Handle, event.Args); err != nil {
 			q.events = append(batch[i:], q.events...)
 			return err
 		}
 	}
+
 	return nil
 }

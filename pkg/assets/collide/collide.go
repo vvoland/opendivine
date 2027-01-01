@@ -44,11 +44,14 @@ func Decode(r io.Reader) (*File, error) {
 	if err != nil {
 		return nil, fmt.Errorf("collide: read: %w", err)
 	}
+
 	if len(all)%RecordSize != 0 {
 		return nil, fmt.Errorf("collide: size %d is not a multiple of %d", len(all), RecordSize)
 	}
+
 	out := &File{Records: make([]Record, len(all)/RecordSize)}
 	le := binary.LittleEndian
+
 	for i := range out.Records {
 		off := i * RecordSize
 		r := &out.Records[i]
@@ -61,5 +64,6 @@ func Decode(r io.Reader) (*File, error) {
 		r.Type = int16(le.Uint16(all[off+12:]))
 		r.Flags = int16(le.Uint16(all[off+14:]))
 	}
+
 	return out, nil
 }

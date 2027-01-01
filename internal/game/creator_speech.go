@@ -51,26 +51,31 @@ func loadSelectionClips(path string, names map[string]string) map[string][]byte 
 
 		clips[class] = clip
 	}
+
 	return clips
 }
 
 func (s *selectionAudio) play(class string) {
 	s.stop()
+
 	if clip := s.effects[class]; len(clip) > 0 {
 		stream, err := wav.DecodeWithSampleRate(audio.SampleRate, bytes.NewReader(clip))
 		if err == nil {
 			s.effect, err = audio.Context().NewPlayer(stream)
 		}
+
 		if err != nil {
 			log.Printf("selection effect %s: %v", class, err)
 		} else {
 			s.effect.Play()
 		}
 	}
+
 	clip := s.voices[class]
 	if len(clip) == 0 {
 		return
 	}
+
 	stream, err := vorbis.DecodeF32(bytes.NewReader(clip))
 	if err != nil {
 		log.Printf("hero introduction %s: %v", class, err)
@@ -93,5 +98,6 @@ func (s *selectionAudio) stop() {
 			player.PauseAndStopReading()
 		}
 	}
+
 	s.voice, s.effect = nil, nil
 }

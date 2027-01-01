@@ -75,9 +75,11 @@ func (g *Game) Update() error {
 	if inpututil.IsKeyJustPressed(ebiten.KeyF7) {
 		g.showFloors = !g.showFloors
 	}
+
 	if inpututil.IsKeyJustPressed(ebiten.KeyF8) {
 		g.showObjects = !g.showObjects
 	}
+
 	if inpututil.IsKeyJustPressed(ebiten.KeyF10) {
 		g.showColliders = !g.showColliders
 	}
@@ -92,6 +94,7 @@ func (g *Game) Update() error {
 	if inpututil.IsKeyJustPressed(ebiten.KeyF12) {
 		g.wantShot = true
 	}
+
 	if inpututil.IsKeyJustPressed(ebiten.KeyF9) {
 		g.cameraFollow = !g.cameraFollow
 		if g.cameraFollow {
@@ -105,23 +108,29 @@ func (g *Game) Update() error {
 		if s < 0 {
 			s = g.player.AnimSlot
 		}
+
 		s--
 		if s < 0 {
 			s = 18
 		}
+
 		g.player.ForceSlot = s
 	}
+
 	if inpututil.IsKeyJustPressed(ebiten.KeyBracketRight) {
 		s := g.player.ForceSlot
 		if s < 0 {
 			s = g.player.AnimSlot
 		}
+
 		s++
 		if s > 18 {
 			s = 0
 		}
+
 		g.player.ForceSlot = s
 	}
+
 	if inpututil.IsKeyJustPressed(ebiten.KeyBackslash) {
 		g.player.ForceSlot = -1
 	}
@@ -247,8 +256,11 @@ func (g *Game) stepMovement(hx, hy, speed float64) {
 		}
 
 		g.mover.Speed = speed
+
 		var goalX, goalY float64
+
 		active := false
+
 		switch {
 		case wasdActive:
 			// Aim far along the held heading; each leg re-aims to the nearest
@@ -273,6 +285,7 @@ func (g *Game) stepMovement(hx, hy, speed float64) {
 		}
 
 		g.player.X = g.mover.X
+
 		g.player.Y = g.mover.Y
 		if g.strike == nil {
 			g.player.Step(vx, vy, speed > heroWalkSpeed)
@@ -551,6 +564,7 @@ func (g *Game) interactionDistanceAt(in *objectInst, x, y float64) float64 {
 			h = int(e.Height)
 		}
 	}
+
 	if w > 0 && h > 0 {
 		return pointAABBDistance(x, y, aabb{
 			X: in.X,
@@ -594,16 +608,20 @@ func (g *Game) objectAtWorld(wx, wy float64, interactiveOnly bool) int {
 
 func (g *Game) pickObject(wx, wy float64, eligible func(*objectInst) bool) int {
 	best := -1
+
 	for i := range g.insts {
 		in := &g.insts[i]
 		if in.hidden() || !eligible(in) {
 			continue
 		}
+
 		if !g.objectContainsWorld(in, wx, wy) {
 			continue
 		}
+
 		best = i
 	}
+
 	return best
 }
 
@@ -623,6 +641,7 @@ func (g *Game) objectContainsWorld(in *objectInst, wx, wy float64) bool {
 			h = int(e.Height)
 		}
 	}
+
 	if w > 0 && h > 0 {
 		if wx < x || wx >= x+float64(w) || wy < y || wy >= y+float64(h) {
 			return false
@@ -636,8 +655,10 @@ func (g *Game) objectContainsWorld(in *objectInst, wx, wy float64) bool {
 	}
 
 	const footHitR2 = 28.0 * 28.0
+
 	dx := float64(in.X) - wx
 	dy := float64(in.Y) - wy
+
 	return dx*dx+dy*dy < footHitR2
 }
 
@@ -655,6 +676,7 @@ func (g *Game) toggleDoor(in *objectInst) {
 	if in.Open && in.ColliderIdx >= 0 && g.playerOnCollider(in.ColliderIdx) {
 		return
 	}
+
 	in.Open = !in.Open
 
 	if in.Open {
@@ -684,10 +706,12 @@ func (g *Game) restampDoor(in *objectInst) {
 	if in.ColliderIdx >= 0 {
 		c := &g.colliders[in.ColliderIdx]
 		g.walkGrid.Unstamp(c.cube)
+
 		var cat *objects.Object
 		if g.catalog != nil && in.ObjID >= 0 && in.ObjID < len(g.catalog.Entries) {
 			cat = &g.catalog.Entries[in.ObjID]
 		}
+
 		c.cube.Mask = objectMask(cat, in)
 		g.walkGrid.Stamp(c.cube)
 	}
@@ -716,8 +740,10 @@ func clamp(v, lo, hi float64) float64 {
 	if v < lo {
 		return lo
 	}
+
 	if v > hi {
 		return hi
 	}
+
 	return v
 }

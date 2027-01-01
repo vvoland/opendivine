@@ -17,6 +17,7 @@ func TestReadHero(t *testing.T) {
 	gamedata := testutils.TestGameData(t)
 	f, err := os.Open(filepath.Join(gamedata, "main/startup/data.000"))
 	assert.NilError(t, err)
+
 	defer f.Close()
 
 	c, err := ReadHero(f)

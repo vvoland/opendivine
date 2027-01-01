@@ -86,20 +86,24 @@ type Tables struct {
 // BytesRead is the offset of the RETE node count that follows these tables.
 func DecodeTables(r io.Reader) (*Tables, error) {
 	rd := &reader{r: r}
+
 	header, err := decodeHeader(rd)
 	if err != nil {
 		return nil, err
 	}
+
 	rd.cipher = header.Cipher
 
 	symbols, err := decodeSymbols(rd)
 	if err != nil {
 		return nil, err
 	}
+
 	functions, err := decodeFunctions(rd)
 	if err != nil {
 		return nil, err
 	}
+
 	return &Tables{
 		Header:    header,
 		Symbols:   symbols,
@@ -113,6 +117,7 @@ func decodeSymbols(rd *reader) ([]Symbol, error) {
 	if err != nil {
 		return nil, fmt.Errorf("story: read DIVObject count: %w", err)
 	}
+
 	if count > maxTableRecords {
 		return nil, fmt.Errorf("%w: DIVObject count %d", ErrTooManyRecords, count)
 	}
@@ -123,30 +128,38 @@ func decodeSymbols(rd *reader) ([]Symbol, error) {
 		if err != nil {
 			return nil, fmt.Errorf("story: DIVObject %d name: %w", i, err)
 		}
+
 		kind, err := rd.u8()
 		if err != nil {
 			return nil, fmt.Errorf("story: DIVObject %d type: %w", i, err)
 		}
+
 		kindWord, err := rd.u32()
 		if err != nil {
 			return nil, fmt.Errorf("story: DIVObject %d repeated type: %w", i, err)
 		}
+
 		if kindWord != uint32(kind) {
 			return nil, fmt.Errorf("%w %d: type %d repeated as %d", ErrBadSymbol, i, kind, kindWord)
 		}
+
 		id, err := rd.u32()
 		if err != nil {
 			return nil, fmt.Errorf("story: DIVObject %d id: %w", i, err)
 		}
+
 		var reserved [8]byte
 		if err := rd.bytes(reserved[:]); err != nil {
 			return nil, fmt.Errorf("story: DIVObject %d reserved bytes: %w", i, err)
 		}
+
 		if reserved != [8]byte{} {
 			return nil, fmt.Errorf("%w %d: nonzero reserved bytes", ErrBadSymbol, i)
 		}
+
 		symbols[i] = Symbol{Name: name, Type: SymbolType(kind), ID: id}
 	}
+
 	return symbols, nil
 }
 
@@ -155,6 +168,7 @@ func decodeFunctions(rd *reader) ([]Function, error) {
 	if err != nil {
 		return nil, fmt.Errorf("story: read function count: %w", err)
 	}
+
 	if count > maxTableRecords {
 		return nil, fmt.Errorf("%w: function count %d", ErrTooManyRecords, count)
 	}
@@ -181,19 +195,23 @@ func decodeFunctions(rd *reader) ([]Function, error) {
 			if err != nil {
 				return nil, fmt.Errorf("story: function %d prefix %d: %w", i, j, err)
 			}
+
 			function.Prefix[j] = value
 		}
+
 		function.ID = function.Prefix[3]
 
 		function.Name, err = rd.string()
 		if err != nil {
 			return nil, fmt.Errorf("story: function %d name: %w", i, err)
 		}
+
 		function.Signature, err = decodeSignature(rd, i)
 		if err != nil {
 			return nil, err
 		}
 	}
+
 	return functions, nil
 }
 
@@ -202,9 +220,11 @@ func decodeSignature(rd *reader, functionIndex int) (Signature, error) {
 	if err != nil {
 		return Signature{}, fmt.Errorf("story: function %d output-mask length: %w", functionIndex, err)
 	}
+
 	if maskLen > maxSignatureMaskBytes {
 		return Signature{}, fmt.Errorf("%w %d: output-mask length %d", ErrBadFunction, functionIndex, maskLen)
 	}
+
 	mask := make([]byte, maskLen)
 	if err := rd.bytes(mask); err != nil {
 		return Signature{}, fmt.Errorf("story: function %d output mask: %w", functionIndex, err)
@@ -214,6 +234,7 @@ func decodeSignature(rd *reader, functionIndex int) (Signature, error) {
 	if err != nil {
 		return Signature{}, fmt.Errorf("story: function %d parameter count: %w", functionIndex, err)
 	}
+
 	params := make([]uint32, paramCount)
 	for i := range params {
 		params[i], err = rd.u32()
@@ -221,5 +242,6 @@ func decodeSignature(rd *reader, functionIndex int) (Signature, error) {
 			return Signature{}, fmt.Errorf("story: function %d parameter %d: %w", functionIndex, i, err)
 		}
 	}
+
 	return Signature{OutputMask: mask, ParameterTypes: params}, nil
 }

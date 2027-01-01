@@ -492,7 +492,6 @@ func (c *creator) drawControls(dst *ebiten.Image) {
 	}
 
 	c.gold.left(dst, 467, 713, c.labels[assetid.DifficultyLabel+uint32(c.difficulty)])
-
 }
 
 func (c *creator) drawBiography(dst *ebiten.Image, labelIndex uint32) {

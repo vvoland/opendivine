@@ -23,17 +23,23 @@ import (
 // layer and the object stamps combine.
 func regionGame(t *testing.T, dir string) *Game {
 	t.Helper()
+
 	g := &Game{gameDir: dir, player: &character.Character{}}
 	cf, err := os.Open(filepath.Join(dir, "static/objects.000"))
 	assert.NilError(t, err)
+
 	defer cf.Close()
+
 	g.catalog, err = objects.Decode(cf)
 	assert.NilError(t, err)
 	colf, err := os.Open(filepath.Join(dir, "static/imagelists/Collide.0"))
 	assert.NilError(t, err)
+
 	defer colf.Close()
+
 	g.collide0, err = collide.Decode(colf)
 	assert.NilError(t, err)
+
 	return g
 }
 
@@ -53,24 +59,31 @@ func TestLoadRegionLoadsTheHeightMap(t *testing.T) {
 
 	f, err := os.Open(filepath.Join(dir, "main/startup/static/height.x0"))
 	assert.NilError(t, err)
+
 	defer f.Close()
+
 	m, err := height.Decode(f)
 	assert.NilError(t, err)
 
 	wrongBase, mapBlockers, reMarked := 0, 0, 0
+
 	for i := range height.Cells {
 		u, v := i%height.Cols, i/height.Cols
 		if _, base := g.walkGrid.HeightsUV(u, v); base != m.Height(i) {
 			wrongBase++
 		}
+
 		if !g.walkGrid.BlockedUV(u, v, collision.MaskSaved) {
 			continue
 		}
+
 		mapBlockers++
+
 		if g.walkGrid.BlockedUV(u, v, collision.MaskWalkOn) {
 			reMarked++
 		}
 	}
+
 	assert.Equal(t, wrongBase, 0, "cells whose base height is not the file's")
 	assert.Equal(t, mapBlockers, 78547, "cells blocked by height.x0 itself")
 	assert.Assert(t, reMarked > 0,
@@ -85,6 +98,7 @@ func TestLoadRegionLoadsTheHeightMap(t *testing.T) {
 // The fixture holds nothing but world.x0, so the load reaches loadHeights.
 func TestLoadRegionRequiresTheHeightMap(t *testing.T) {
 	real := testutils.TestGameData(t)
+
 	tests := []struct {
 		name  string
 		bytes int64 // < 0: write no file at all
@@ -100,6 +114,7 @@ func TestLoadRegionRequiresTheHeightMap(t *testing.T) {
 			assert.NilError(t, os.Symlink(
 				filepath.Join(real, "main/startup/world.x0"),
 				filepath.Join(dir, "main/startup/world.x0")))
+
 			if tc.bytes >= 0 {
 				// Sparse: the content does not matter, only the length.
 				f, err := os.Create(filepath.Join(dir, "main/startup/static/height.x0"))

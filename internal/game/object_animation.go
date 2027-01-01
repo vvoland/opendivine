@@ -46,6 +46,7 @@ func (g *Game) advanceObjectAnimations() {
 	if g.objectAnimations == nil {
 		return
 	}
+
 	for i := range g.insts {
 		in := &g.insts[i]
 
@@ -85,8 +86,10 @@ func (g *Game) objectImage(in objectInst) (*ebiten.Image, int, int) {
 			return spr.img, int(frame.OffsetX), int(frame.OffsetY)
 		}
 	}
+
 	if spr := g.objectSprite(in.ObjID); spr != nil {
 		return spr.img, 0, 0
 	}
+
 	return nil, 0, 0
 }

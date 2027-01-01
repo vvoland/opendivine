@@ -29,26 +29,32 @@ func compareSortRecords(a, b *sortRecord) int {
 	if b.r[3] <= a.r[2] {
 		return 1
 	}
+
 	if a.r[3] <= b.r[2] {
 		return -1
 	}
+
 	if a.r[5]+a.r[4] < b.r[4] {
 		// a's elevation top sits below b's elevation floor.
 		if b.r[1] <= a.r[0] {
 			return 1
 		}
+
 		return -1
 	}
+
 	if b.r[5]+b.r[4] < a.r[4] {
 		if a.r[1] < b.r[1] {
 			return 1
 		}
+
 		return -1
 	}
 	// X tiebreak.
 	if b.r[0] <= a.r[0] {
 		return 1
 	}
+
 	return -1
 }
 
@@ -59,8 +65,10 @@ func aabbOverlap(ax1, ay1, ax2, ay2, bx1, by1, bx2, by2 int) bool {
 	if ax2 < bx1 || bx2 < ax1 {
 		return false
 	}
+
 	if ay2 < by1 || by2 < ay1 {
 		return false
 	}
+
 	return true
 }

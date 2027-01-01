@@ -22,6 +22,7 @@ func TestRealImagelist(t *testing.T) {
 
 	blobFile, err := os.Open(blobPath)
 	assert.NilError(t, err)
+
 	defer blobFile.Close()
 
 	st, _ := blobFile.Stat()
@@ -37,6 +38,7 @@ func TestRealImagelist(t *testing.T) {
 		assert.NilError(t, err)
 		assert.Assert(t, cmp.Equal(len(payload) > 0, true), "entry %d decompressed to zero bytes", i)
 	}
+
 	t.Logf("decompressed all %d cells cleanly", r.Count())
 
 	// Decode a sample of standard-flag cells fully into RGB565.
@@ -46,13 +48,16 @@ func TestRealImagelist(t *testing.T) {
 		if e.Flags != FlagStandard {
 			continue
 		}
+
 		c, err := r.DecodeCell(i)
 		assert.NilError(t, err)
 		assert.Check(t, cmp.Equal(c.Width, int(e.Width)), "entry %d width mismatch", i)
 		assert.Check(t, cmp.Equal(c.Height, int(e.Height)), "entry %d height mismatch", i)
 		assert.Check(t, cmp.Len(c.RGB565, c.Width*c.Height*2), "entry %d raster size mismatch", i)
+
 		tested++
 	}
+
 	t.Logf("decoded %d standard-flag cells into RGB565", tested)
 }
 

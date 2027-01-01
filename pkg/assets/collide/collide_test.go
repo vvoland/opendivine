@@ -51,6 +51,7 @@ func TestAllCollideFiles(t *testing.T) {
 			if !ok {
 				t.Skipf("not present in this install: %s", w.name)
 			}
+
 			path := filepath.Join(dir, onDisk)
 			data, err := os.ReadFile(path)
 			assert.NilError(t, err)

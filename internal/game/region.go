@@ -22,6 +22,7 @@ import (
 // caches.
 func (g *Game) loadRegion(n int) error {
 	worldPath := fmt.Sprintf("%s/main/startup/world.x%d", g.gameDir, n)
+
 	worldBytes, err := os.ReadFile(worldPath)
 	if err != nil {
 		return fmt.Errorf("read world.x%d: %w", n, err)
@@ -72,6 +73,7 @@ func (g *Game) loadRegion(n int) error {
 				OverlayID: c.OverlayTile,
 			})
 		}
+
 		for _, o := range c.Objects {
 			ordinal++
 			if g.bag.taken[placement{n, ordinal}] {
@@ -95,6 +97,7 @@ func (g *Game) loadRegion(n int) error {
 				Elev:           int(o.Layer),
 				ColliderIdx:    -1,
 			}
+
 			var cat *objects.Object
 			if g.catalog != nil && catID >= 0 && catID < len(g.catalog.Entries) {
 				cat = &g.catalog.Entries[catID]
@@ -164,6 +167,7 @@ func (g *Game) loadRegion(n int) error {
 					g.colliders = append(g.colliders, g.stampObject(&inst, mask))
 				}
 			}
+
 			g.insts = append(g.insts, inst)
 		}
 	}); err != nil {
@@ -174,6 +178,7 @@ func (g *Game) loadRegion(n int) error {
 		if g.cells[i].CellY != g.cells[j].CellY {
 			return g.cells[i].CellY < g.cells[j].CellY
 		}
+
 		return g.cells[i].CellX < g.cells[j].CellX
 	})
 	// Baseline emission order for the topological sort: Y (foot position),
@@ -192,6 +197,7 @@ func (g *Game) loadRegion(n int) error {
 		if g.insts[i].Y != g.insts[j].Y {
 			return g.insts[i].Y < g.insts[j].Y
 		}
+
 		return g.insts[i].Layer < g.insts[j].Layer
 	})
 
@@ -212,6 +218,7 @@ func (g *Game) loadRegion(n int) error {
 
 	log.Printf("region %d: %d floor cells, %d object instances, %d colliders",
 		n, len(g.cells), len(g.insts), len(g.colliders))
+
 	return nil
 }
 
@@ -226,17 +233,21 @@ func (g *Game) loadRegion(n int) error {
 // region 0's walls live in it and nothing else supplies them.
 func (g *Game) loadHeights(n int) error {
 	path := fmt.Sprintf("%s/main/startup/static/height.x%d", g.gameDir, n)
+
 	f, err := os.Open(path)
 	if err != nil {
 		return fmt.Errorf("open height.x%d: %w", n, err)
 	}
 	defer f.Close()
+
 	hm, err := height.Decode(f)
 	if err != nil {
 		return fmt.Errorf("height.x%d: %w", n, err)
 	}
+
 	blocked, climb := g.walkGrid.LoadHeights(hm)
 	log.Printf("region %d: height map: %d cells blocked by the map, %d climb-gated", n, blocked, climb)
+
 	return nil
 }
 
@@ -303,7 +314,9 @@ func objectMask(cat *objects.Object, inst *objectInst) uint16 {
 	if cat == nil {
 		return collision.MaskStatic
 	}
+
 	door := cat.HasS(objects.SDoor)
+
 	return collision.ObjectMask(collision.ObjectState{
 		PlayerBlock:   cat.HasS(objects.SPlayerBlock),
 		WalkThrough:   cat.HasS(objects.SWalkThrough),

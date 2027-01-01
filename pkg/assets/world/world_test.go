@@ -24,13 +24,16 @@ func TestRealPartition(t *testing.T) {
 	tileIDs := map[int16]int{}
 	err = Walk(data, func(x, y int, c Cell) {
 		cells++
+
 		objects += int(c.ObjectCount)
 		if c.FloorTileID != 0 {
 			withFloor++
 		}
+
 		if c.OverlayTile != -1 {
 			withOverlay++
 		}
+
 		tileIDs[c.FloorTileID]++
 	})
 	assert.NilError(t, err)

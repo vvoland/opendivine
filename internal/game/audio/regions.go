@@ -82,6 +82,7 @@ func (r *RegionMusic) Update(worldID uint32, x, y float64) error {
 		r.track = ""
 
 		log.Printf("music region %q: no music.dat binding %q", name, label)
+
 		return nil
 	}
 
@@ -90,6 +91,7 @@ func (r *RegionMusic) Update(worldID uint32, x, y float64) error {
 		r.track = ""
 
 		log.Printf("music zone %q: empty primary music list", name)
+
 		return nil
 	}
 
