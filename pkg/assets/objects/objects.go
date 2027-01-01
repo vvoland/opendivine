@@ -15,7 +15,10 @@ import (
 // EntrySize is the on-disk stride.
 const EntrySize = 0x94
 
-// Instance-state bit indices in `Object.FlagsA` (the s_* flag word).
+// SWorldUseBit is the sb_wt_use property index passed by story actions.
+const SWorldUseBit = 13
+
+// Instance-state masks in `Object.FlagsA` (the s_* flag word).
 //
 // The bit map is the runtime instance flags word documented in
 // re_docs/object-interaction.md; the catalogue seeds instances with the
@@ -24,23 +27,23 @@ const EntrySize = 0x94
 // mark what the object is; SClosed/SLocked are the initial runtime
 // state.
 const (
-	SQuantity    = 1 << 3  // value: stack quantity
-	SKey         = 1 << 4  // value: required key id
-	SDoor        = 1 << 5  // value: marks a door
-	SLever       = 1 << 6  // value: marks a lever
-	SChest       = 1 << 10 // value: marks a chest/container
-	SLight       = 1 << 11 // value: light source
-	STransforms  = 1 << 12 // value: replacement catalogue entry on use
-	SWorldUse    = 1 << 13 // sb_wt_use: usable in the world
-	SUseOn       = 1 << 14 // sb_use_on
-	SMove        = 1 << 18 // movable object
-	SItemClass   = 1 << 19 // item class
-	SLocked      = 1 << 21 // bool: locked (hard gate until unlocked)
-	SBroken      = 1 << 22 // bool: final stage of destruction
-	SWalkThrough = 1 << 24 // bool: never blocks movement
-	SClosed      = 1 << 25 // bool: starts closed
-	SPlayerBlock = 1 << 28 // bool: blocks the player specifically
-	SInvisible   = 1 << 29 // bool: hidden placement
+	SQuantity    = 1 << 3            // value: stack quantity
+	SKey         = 1 << 4            // value: required key id
+	SDoor        = 1 << 5            // value: marks a door
+	SLever       = 1 << 6            // value: marks a lever
+	SChest       = 1 << 10           // value: marks a chest/container
+	SLight       = 1 << 11           // value: light source
+	STransforms  = 1 << 12           // value: replacement catalogue entry on use
+	SWorldUse    = 1 << SWorldUseBit // sb_wt_use: usable in the world
+	SUseOn       = 1 << 14           // sb_use_on
+	SMove        = 1 << 18           // movable object
+	SItemClass   = 1 << 19           // item class
+	SLocked      = 1 << 21           // bool: locked (hard gate until unlocked)
+	SBroken      = 1 << 22           // bool: final stage of destruction
+	SWalkThrough = 1 << 24           // bool: never blocks movement
+	SClosed      = 1 << 25           // bool: starts closed
+	SPlayerBlock = 1 << 28           // bool: blocks the player specifically
+	SInvisible   = 1 << 29           // bool: hidden placement
 )
 
 // Static-behaviour bit indices in `Object.SBFlags`.

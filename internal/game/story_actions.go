@@ -67,7 +67,7 @@ func (g *Game) storyCall(name string, args []story.Value) {
 	case "SetObjectBitProperty", "SetObjectProperty":
 		// sb_wt_use controls whether the placement accepts another click.
 		id, ok := e.Symbol(args[0])
-		if !ok || len(args) != 3 || args[1].Bits != 13 || args[2].Bits > 1 {
+		if !ok || len(args) != 3 || args[1].Bits != objects.SWorldUseBit || args[2].Bits > 1 {
 			return
 		}
 
