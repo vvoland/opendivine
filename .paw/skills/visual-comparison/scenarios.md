@@ -3,7 +3,7 @@
 This optional Linux runner asks a local vision model to pursue the same objective independently in Wine and OpenDivine.
 The model may choose different inputs or reach different endpoints.
 Treat its comparisons as leads, not test failures.
-For repeatable inputs without a model, use the [Docker replay](../../README.md#visual-playtests).
+For repeatable inputs without a model, use the [Docker replay](SKILL.md#replay-the-warrior-opening).
 
 ## Run one scenario
 
