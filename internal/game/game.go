@@ -91,6 +91,7 @@ type Game struct {
 	talk               conversation
 	healing            healingService
 	counters           map[string]int
+	timers             []storyTimer
 	journal            journal
 	bag                inventory
 	hud                *hud

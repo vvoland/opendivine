@@ -221,6 +221,7 @@ func (g *Game) clickWorld(wx, wy float64) {
 }
 
 func (g *Game) stepMovement(hx, hy, speed float64) {
+	g.tickTimers()
 	g.advanceNPCs()
 
 	if g.cutaway != nil {

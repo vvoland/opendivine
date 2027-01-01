@@ -5,9 +5,8 @@
 package game
 
 import (
-	"testing"
-
 	"path/filepath"
+	"testing"
 
 	"gotest.tools/v3/assert"
 )
@@ -43,12 +42,63 @@ func TestPlayStatueTurn(t *testing.T) {
 			if restored.storyIndex == 80 {
 				assert.Equal(t, restored.ObjID, 1343)
 				assert.Assert(t, !restored.Interactive)
+				checkStatueTrigger(t, p)
 				return
 			}
 		}
 		t.Fatal("missing dragon statue after reload")
 	}
 	t.Fatal("missing dragon statue")
+}
+
+func checkStatueTrigger(t *testing.T, p *playtest) {
+	t.Helper()
+	g := p.game
+	turn := func(x, y float64, count int) {
+		for range count {
+			p.click(x, y)
+		}
+	}
+	p.click(6688, 5040)
+	p.click(6800, 4896)
+	p.click(6912, 4880)
+	p.click(7040, 4944)
+	turn(7080, 4900, 5)
+	p.click(7040, 5168)
+	p.click(7008, 5232)
+	turn(7032, 5232, 1)
+	p.click(6784, 5248)
+	p.click(6592, 5264)
+	turn(6550, 5232, 9)
+	var platform *objectInst
+	for i := range g.insts {
+		if g.insts[i].storyIndex == 17 {
+			platform = &g.insts[i]
+			break
+		}
+	}
+	assert.Assert(t, platform != nil && platform.locked() && !platform.Interactive)
+	for range 32 {
+		p.step(0, 0)
+	}
+	assert.Assert(t, !platform.locked())
+	for range 32 {
+		p.step(0, 0)
+		assert.Assert(t, !platform.Interactive)
+	}
+	p.step(0, 0)
+	assert.Assert(t, platform.Interactive)
+	p.click(6784, 5152)
+	p.click(6848, 5120)
+	p.click(6896, 5050)
+	assert.Equal(t, g.player.X, 6464.0)
+	assert.Equal(t, g.player.Y, 37488.0)
+	p.click(6500, 37376)
+	assert.Equal(t, g.player.X, 6784.0)
+	assert.Equal(t, g.player.Y, 5072.0)
+	assert.NilError(t, g.loadRegion(0))
+	p.click(6896, 5050)
+	assert.Equal(t, g.player.Y, 37488.0)
 }
 
 func TestPlayPentagramCandle(t *testing.T) {

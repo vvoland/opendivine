@@ -50,6 +50,7 @@ type saveGame struct {
 	HeroScript        *savedScriptStats          `json:",omitempty"`
 	StoryChanges      map[uint32][][]story.Value `json:",omitempty"`
 	Counters          map[string]int             `json:",omitempty"`
+	Timers            []storyTimer               `json:",omitempty"`
 	Quests            []uint32
 	LatestQuest       int `json:",omitempty"` // one-based; zero for older saves
 	Status            map[uint32]uint32
@@ -62,6 +63,7 @@ type objectChange struct {
 	Broken   bool  `json:",omitempty"`
 	Unlocked bool  `json:",omitempty"`
 	Usable   *bool `json:",omitempty"`
+	Visible  *bool `json:",omitempty"`
 	Looted   []int `json:",omitempty"`
 }
 
@@ -73,7 +75,7 @@ func (g *Game) recordObject(in *objectInst) {
 	key := placement{g.region, in.ordinal}
 	change := g.changedObjects[key]
 	change.placement, change.Kind, change.Broken = key, in.ObjID, in.state.Flags&objects.SBroken != 0
-	change.Unlocked = in.ToggleCollider && !in.locked()
+	change.Unlocked = (in.ToggleCollider || in.landing != nil) && !in.locked()
 	g.changedObjects[key] = change
 }
 
@@ -97,6 +99,10 @@ func (g *Game) restoreObject(in *objectInst, change objectChange) {
 
 	if change.Unlocked {
 		in.state.Flags &^= objects.SLocked
+	}
+
+	if change.Visible != nil {
+		in.setVisible(*change.Visible)
 	}
 
 	if in.contents != nil {
@@ -193,6 +199,7 @@ func (g *Game) save(path string) error {
 		Dialogue: g.talk.Progress(), ActiveGoals: slices.Sorted(maps.Keys(g.talk.entries.Active)),
 		StoryChanges: g.talk.entries.Changes,
 		Counters:     g.counters,
+		Timers:       g.timers,
 		Quests:       g.journal.entries, Status: g.journal.status,
 		LatestQuest: min(g.journal.latest+1, len(g.journal.entries)),
 	}
@@ -437,6 +444,7 @@ func (g *Game) restoreWorld(s *saveGame) error {
 	}
 
 	g.counters = s.Counters
+	g.timers = s.Timers
 
 	return e.Restore(s.ActiveGoals, s.StoryChanges)
 }

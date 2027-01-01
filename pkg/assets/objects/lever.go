@@ -58,9 +58,15 @@ func (s State) word(flag uint32) (int, bool) {
 	return 0, false
 }
 
+// Trap identifies the destination even when a script must first unlock it.
+func (s State) Trap() (uint32, bool) {
+	trap, ok := s.word(SLever)
+	return uint32(trap), ok
+}
+
 func LeverTrap(heap []byte, handle uint32, x, y int, kind uint16) (uint32, bool) {
 	s, _ := Placement(heap, handle, x, y, kind)
-	trap, ok := s.word(SLever)
+	trap, ok := s.Trap()
 
-	return uint32(trap), ok && s.Flags&SLocked == 0
+	return trap, ok && s.Flags&SLocked == 0
 }

@@ -75,6 +75,43 @@ func matches(c *story.Comparison, slots []story.Value) bool {
 	return false
 }
 
+// Recheck a conjunction of constants from one relation in any insertion
+// order. Mixed relations can include transient dialogue or scene guards.
+func (r *Runtime) satisfied(input story.Input, relation *story.Node, depth int) bool {
+	if depth > 64 {
+		return false
+	}
+
+	net := r.story.Network
+	n := &net.Nodes[input.Parent-1]
+
+	a := net.Adaptors[input.Adaptor-1]
+	if len(a.Remap) != 0 {
+		return false
+	}
+
+	if n.Kind == story.NodeAnd && n.Arity == 0 {
+		return r.satisfied(n.Inputs[0], relation, depth+1) && r.satisfied(n.Inputs[1], relation, depth+1)
+	}
+
+	if n != relation {
+		return false
+	}
+
+	rows, ok := r.rows(n)
+	if !ok || len(a.Constants) != int(n.Arity) {
+		return false
+	}
+
+	for _, row := range rows {
+		if _, match := bind(a, row, nil); match {
+			return true
+		}
+	}
+
+	return false
+}
+
 // Follow the transient input through the graph. Only stored relations may
 // supply the right side: an unsupported query is not evidence of absence.
 func (r *Runtime) forward(parent *story.Node, row []story.Value, depth int) {
@@ -84,11 +121,21 @@ func (r *Runtime) forward(parent *story.Node, row []story.Value, depth int) {
 
 	net := r.story.Network
 	for _, e := range parent.Edges {
-		if !r.Active[e.Goal] || e.Side == 2 {
+		if !r.Active[e.Goal] {
 			continue
 		}
 
 		n := &net.Nodes[e.Target-1]
+		if e.Side == 2 {
+			if parent.Kind == story.NodeFact && n.Kind == story.NodeAnd && n.Arity == 0 {
+				a := net.Adaptors[n.Inputs[1].Adaptor-1]
+				if _, ok := bind(a, row, nil); ok && len(a.Constants) == len(row) && r.satisfied(n.Inputs[0], parent, depth+1) {
+					r.forward(n, nil, depth+1)
+				}
+			}
+
+			continue
+		}
 
 		left, ok := bind(net.Adaptors[n.Inputs[0].Adaptor-1], row, nil)
 		if !ok {

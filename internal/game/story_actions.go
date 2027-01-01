@@ -23,6 +23,32 @@ func (g *Game) storyCall(name string, args []story.Value) {
 	npcName := strings.TrimPrefix(args[0].Text, "NPC_")
 
 	switch name {
+	case "LaunchTimer":
+		if len(args) == 3 && args[0].Text == "ENGINE_GAME" && int32(args[2].Bits) >= 0 {
+			g.timers = append(g.timers, storyTimer{Name: args[1].Text, Remaining: args[2].Bits})
+		}
+	case "SetObjectVisibility":
+		id, ok := e.Symbol(args[0])
+		if !ok || len(args) != 2 || args[1].Bits > 1 {
+			return
+		}
+
+		for i := range g.insts {
+			in := &g.insts[i]
+			if in.storyIndex != id+1 {
+				continue
+			}
+
+			visible := args[1].Bits == 1
+			in.setVisible(visible)
+			g.recordObject(in)
+			key := placement{g.region, in.ordinal}
+			change := g.changedObjects[key]
+			change.Visible = &visible
+			g.changedObjects[key] = change
+
+			return
+		}
 	case "SetObjectBitProperty", "SetObjectProperty":
 		// sb_wt_use controls whether the placement accepts another click.
 		id, ok := e.Symbol(args[0])
@@ -142,14 +168,29 @@ func (g *Game) storyActor(v story.Value) *npc {
 	return g.sceneActor(strings.TrimPrefix(v.Text, "NPC_"))
 }
 
+func (in *objectInst) setVisible(visible bool) {
+	if visible {
+		in.state.Flags &^= objects.SInvisible
+	} else {
+		in.state.Flags |= objects.SInvisible
+	}
+}
+
 func (g *Game) storyDoor(action string, id uint32) {
 	for i := range g.insts {
 		in := &g.insts[i]
-		if !in.ToggleCollider {
+		if in.storyIndex != id+1 {
 			continue
 		}
 
-		if key, ok := in.state.StoryID(); !ok || key != id {
+		if action == "Unlock_Direct" && in.landing != nil {
+			in.state.Flags &^= objects.SLocked
+			g.recordObject(in)
+
+			return
+		}
+
+		if !in.ToggleCollider {
 			continue
 		}
 

@@ -133,10 +133,11 @@ func (g *Game) loadRegion(n int) error {
 				}
 			}
 
-			if trap, ok := objects.LeverTrap(heap, o.Handle, wx, wy, o.CatalogueID); ok {
-				if dest, ok := landings[trap]; ok {
+			if state, live := objects.Placement(heap, o.Handle, wx, wy, o.CatalogueID); live {
+				trap, ok := state.Trap()
+				if dest, found := landings[trap]; ok && found {
 					inst.landing = &dest
-					inst.Interactive = true
+					inst.Interactive = state.Flags&objects.SLocked == 0
 				}
 			}
 
