@@ -75,6 +75,31 @@ On Linux with Docker, Make, and Go installed, run `make shell` for a development
 
 You can then run the game simply by executing `go run .` in it.
 
+### Gameplay scenarios
+
+Run `go test -tags=playtest -run '^TestPlay' ./internal/game` for the small movement scenarios without installed game files.
+With a local install at `./gamedata`, run `bash hack/check-opening.sh` for the opening checks or `go test -tags=playtest,gamedata -run '^TestPlay' ./internal/game` for the full set.
+
+### Visual playtests
+
+On Linux, replay the warrior opening under Wine and in OpenDivine on separate private displays.
+Use a clean English install without saves at `./gamedata` or set `OPENDIVINE_GAMEDATA`.
+Docker mounts the install read-only, runs each game on a temporary copy without network access and records a silent video.
+
+```fish
+mkdir -p _build
+go build -buildvcs=false -o _build/opendivine .
+bash hack/replay-docker.sh build
+bash hack/replay-docker.sh original
+bash hack/replay-docker.sh native _build/opendivine
+```
+
+The default route attempts to decline Joram’s healing fee and open the quest log.
+Prefix both replay commands with `env OPENING_ROUTE=healing` to accept the fee or `env OPENING_ROUTE=chest` to try the cellar chest instead.
+Check `actions.log`, numbered PNGs and `replay.mp4` in the printed capture directories under `_build` to confirm both games reached the same scene.
+
+For open-ended comparisons with a local vision model, see the [optional scenario runner](hack/research/README.md).
+
 ## Showcase
 
 

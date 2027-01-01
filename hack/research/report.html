@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Visual playtests · OpenDivine</title>
+<style>
+:root { color-scheme:dark; background:#141917; color:#f5f0e5; font: 16px/1.5 system-ui,sans-serif }
+body { margin:auto; padding:2rem 5%; max-width:68rem }
+h1,h2 {font:normal 2rem Georgia,serif;margin:.7rem 0}
+a,summary {color:#efc27e; cursor:pointer}
+small {color:#bec5bb}
+#counts {color:#9dddbd}
+section {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(23rem,100%),1fr)); gap:1rem}
+img {width:100%;height:auto;display:block}
+figure {margin:0}
+details {padding:.6rem 0; border-top:1px solid #39423d}
+select,input {font:inherit;padding:.25rem;max-width:90%}
+.different {color:#f4bca1}
+</style>
+<h1>Visual playtests</h1>
+<p id="state" role="status">Connecting…</p>
+<small id="clock"></small>
+<p id="counts"></p>
+<small id="reuse"></small>
+<p id="goal"></p>
+<section id="screens"></section>
+<h2>Review queue</h2>
+<p>The model compares the last two distinct frames from each game. These are leads, not confirmed bugs. A failed attempt can mean the player got lost. Click an image for full size.</p>
+<label>Branch <select id="branch"><option value="">All starting states</option></select></label>
+<p><label>Show <select id="filter"><option value="">All attempts</option><option value="different">Possible differences</option><option>similar</option><option>unclear</option><option>failed</option></select></label> <input type="search" id="search" placeholder="Filter by objective" aria-label="Filter by objective"></p>
+<div id="runs"></div>
+<script>
+const el = id => document.getElementById(id);
+let statusData;
+function text(parent,tag,value){const node=document.createElement(tag);node.textContent=value;parent.append(node);return node}
+function show(parent,pair,history){
+  parent.replaceChildren();
+  for(const name of ['Wine','Native']){
+    const run=pair[name], frames=run?.Frames||[];
+    const fig=text(parent,'figure','');
+    const label=name==='Wine'?'Original · Wine':'OpenDivine';
+    text(fig,'figcaption',`${label} · ${frames.length} distinct steps`+(run?.Replayed?` · ${run.Replayed} replayed inputs`:''));
+    if(run?.Diverged)text(fig,'small',`Screen diverged at ${run.Diverged}; returned control to the model.`);
+    if(run?.Error)text(fig,'p',run.Error);
+    function frame(n){
+      if(!/^[a-f0-9]{32}\.jpg$/.test(frames[n]))return;
+      const a=text(fig,'a','');a.href=frames[n];
+      const im=new Image(); im.loading='lazy';im.alt=label+' capture '+(n+1);im.src=a.href;a.append(im);
+    }
+    frame(frames.length-1);
+    if(history&&frames.length>1){
+      const slider=text(fig,'input','');slider.type='range';slider.min=1;slider.max=slider.value=frames.length;
+      slider.setAttribute('aria-label',label+' step');
+      slider.oninput=()=>{fig.querySelector('a')?.remove();frame(Number(slider.value)-1);fig.append(slider)};
+    }
+  }
+}
+function results(){
+  if(!statusData)return;
+  const runs=el('runs');runs.replaceChildren();
+  for(const p of [...(statusData.Runs||[])].reverse()){
+    const path=statusData.Routes?.[p.Scenario.ID]||[];
+    if(el('branch').value&&!path.includes(el('branch').value))continue;
+    const q=el('search').value.toLowerCase();
+    if(!p.Verdict||(el('filter').value&&el('filter').value!==p.Verdict)||!(p.Scenario.ID+' '+p.Scenario.Goal).toLowerCase().includes(q))continue;
+    const d=text(runs,'details','');
+    text(d,'summary',`${p.Scenario.ID} · run ${p.Round} · ${p.Verdict}`).className=p.Verdict;
+    d.ontoggle=()=>{if(!d.open||d.children.length>1)return;
+      if(path.length)text(d,'small',path.join(' → '));
+      text(d,'p',p.Scenario.Goal);text(d,'p',p.Evidence);
+      if(p.Verdict!=='failed')text(d,'small',`Final frames: ${p.PixelChange.toFixed(1)}% of pixels differ in brightness by more than 24/255. Motion and hover count too.`);
+      show(text(d,'section',''),p,true);
+    };
+  }
+}
+function branches(routes){
+  const select=el('branch'), previous=select.value;
+  select.length=1;
+  const paths=new Map();
+  for(const path of Object.values(routes||{}))path.forEach((name,i)=>{
+    if(!paths.has(name))paths.set(name,{label:path.slice(0,i+1).join(' → '),count:0});
+    paths.get(name).count++;
+  });
+  for(const [name,{label,count}] of [...paths].sort((a,b)=>a[1].label.localeCompare(b[1].label)))
+    select.add(new Option(`${label} (${count})`,name));
+  if(paths.has(previous))select.value=previous;
+}
+el('branch').onchange=results;el('filter').onchange=results;el('search').oninput=results;
+async function refresh(){
+  try{
+    const res=await fetch('status.json',{cache:'no-store'});if(!res.ok)throw Error(res.status);
+    const s=await res.json(),old=statusData;statusData=s;
+    el('state').textContent=[s.State,s.Game].join(' ');
+    el('clock').textContent=`${s.Model} · build ${s.SHA256.slice(0,12)} · updated ${s.Updated} · deadline ${s.Deadline}`;
+    el('counts').textContent=`${s.Total} objectives · ${s.Completed} finished pairs · ${s.Different} possible differences · ${s.Unclear} unclear · ${s.Failed} failed`;
+    if(!old||s.Deadline!==old.Deadline||!!s.Routes!==!!old.Routes)branches(s.Routes);
+    const attempts=(s.Runs||[]).flatMap(p=>[p.Wine,p.Native]);
+    const replayed=attempts.reduce((n,a)=>n+(a?.Replayed||0),0);
+    el('reuse').textContent=s.Routes?`${replayed} setup inputs replayed without the model · ${attempts.filter(a=>a?.Diverged).length} visual fallbacks`:'';
+    const p=s.Runs?.at(-1);
+    if(p){el('goal').textContent=`${p.Scenario.ID} · round ${p.Round} — ${p.Scenario.Goal}`;show(el('screens'),p,false)}
+    if(s.Completed!==old?.Completed&&!el('runs').querySelector('details[open]'))results();
+  }catch{el('state').textContent='No recent status. Retrying…'}
+}
+refresh();setInterval(refresh,10000);
+</script>
+</html>
