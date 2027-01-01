@@ -139,7 +139,7 @@ func (g *Game) loadRegion(n int) error {
 			}
 
 			if use := g.changedObjects[placement{n, ordinal}].Usable; use != nil {
-				inst.Interactive = *use
+				inst.setWorldUse(*use)
 			}
 
 			// Rasterize the object's cube into the walkability grid

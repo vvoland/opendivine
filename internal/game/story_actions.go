@@ -78,7 +78,7 @@ func (g *Game) storyCall(name string, args []story.Value) {
 			}
 
 			enabled := args[2].Bits == 1
-			in.Interactive = enabled
+			in.setWorldUse(enabled)
 			g.recordObject(in)
 			key := placement{g.region, in.ordinal}
 			change := g.changedObjects[key]
@@ -246,6 +246,16 @@ func (g *Game) storyActor(v story.Value) *npc {
 	}
 
 	return g.sceneActor(strings.TrimPrefix(v.Text, "NPC_"))
+}
+
+// The cursor reads sb_wt_use directly, while clicks use Interactive.
+func (in *objectInst) setWorldUse(enabled bool) {
+	in.Interactive = enabled
+	if enabled {
+		in.state.Flags |= objects.SWorldUse
+	} else {
+		in.state.Flags &^= objects.SWorldUse
+	}
 }
 
 func (in *objectInst) setVisible(visible bool) {

@@ -28,6 +28,8 @@ func TestPlayStatueTurn(t *testing.T) {
 	p := playAt(t, 6688, 4944)
 
 	g := p.game
+	g.Layout(1024, 768)
+	hover := func() int { return g.worldTargetAt(512+6730-int(g.camX), 384+4896-int(g.camY)) }
 	for i := range g.insts {
 		in := &g.insts[i]
 		if in.ObjID != 1349 || in.X != 6706 {
@@ -36,18 +38,21 @@ func TestPlayStatueTurn(t *testing.T) {
 
 		for kind := 1338; kind <= 1343; kind++ {
 			assert.Assert(t, in.Interactive)
+			assert.Equal(t, hover(), i)
 			p.click(6730, 4896)
 			assert.Equal(t, in.ObjID, kind)
 		}
 
 		assert.Equal(t, in.storyIndex, uint32(80))
 		assert.Assert(t, !in.Interactive)
+		assert.Equal(t, hover(), -1)
 		assert.NilError(t, g.loadRegion(0))
 
 		for _, restored := range g.insts {
 			if restored.storyIndex == 80 {
 				assert.Equal(t, restored.ObjID, 1343)
 				assert.Assert(t, !restored.Interactive)
+				assert.Equal(t, hover(), -1)
 				checkStatueTrigger(t, p)
 
 				return
