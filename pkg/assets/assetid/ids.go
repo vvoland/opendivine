@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 // Package assetid names the numeric references in the game's asset banks.
+// Name fixed resource IDs here rather than in gameplay code.
+// Read IDs supplied by story rules or interface layouts from those records.
 package assetid
 
 // HeroIntroductions maps hero classes to clips in the localized voice.cmp.
@@ -68,6 +70,12 @@ const (
 	ClassLabel      = 210
 	AttributeLabel  = 216
 	DifficultyLabel = 304
+)
+
+// Individual messages in the text.cmp interface table (group 10000).
+const (
+	InsufficientGoldLabel = 646
+	HealingCostLabel      = 675
 )
 
 // Font filenames under fonts/.

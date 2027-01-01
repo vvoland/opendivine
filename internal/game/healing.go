@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"grono.dev/opendivine/pkg/assets/assetid"
 	"grono.dev/opendivine/pkg/assets/story"
 )
 
@@ -33,8 +34,15 @@ func (g *Game) offerHealing(speaker story.Value) {
 	h := &g.healing
 
 	labels := g.bag.art.labels
-	if !strings.Contains(labels[675], "%d") || labels[646] == "" {
-		log.Print("healing: missing interface message 675 or 646 in text.cmp")
+
+	quote := labels[assetid.HealingCostLabel]
+	if !strings.Contains(quote, "%d") {
+		log.Printf("healing: missing or invalid interface message %d in text.cmp", assetid.HealingCostLabel)
+		return
+	}
+
+	if labels[assetid.InsufficientGoldLabel] == "" {
+		log.Printf("healing: missing interface message %d in text.cmp", assetid.InsufficientGoldLabel)
 		return
 	}
 
@@ -45,7 +53,7 @@ func (g *Game) offerHealing(speaker story.Value) {
 
 	h.fee = price
 	h.notice = false
-	h.message = strings.Replace(labels[675], "%d", strconv.Itoa(price), 1)
+	h.message = strings.Replace(quote, "%d", strconv.Itoa(price), 1)
 }
 
 func (g *Game) answerHealing(accept bool) {
@@ -80,7 +88,7 @@ func (g *Game) answerHealing(accept bool) {
 		}
 
 		h.notice = true
-		h.message = g.bag.art.labels[646]
+		h.message = g.bag.art.labels[assetid.InsufficientGoldLabel]
 
 		return
 	}
