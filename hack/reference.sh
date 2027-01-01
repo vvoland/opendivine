@@ -95,6 +95,10 @@ if [[ -z $native ]]; then
     tools+=(wine wineboot wineserver convert)
 fi
 if [[ ${RECORD_REPLAY:-0} == 1 ]]; then
+    if [[ ! ${REPLAY_FPS:-15} =~ ^(15|30|60)$ ]]; then
+        echo 'REPLAY_FPS must be 15, 30 or 60' >&2
+        exit 1
+    fi
     tools+=(ffmpeg)
 fi
 for tool in "${tools[@]}"; do
@@ -155,7 +159,7 @@ run() {
     trap 'rm -rf -- "$work"; mkdir stopped' EXIT
     cd "$out"
     setsid --wait "${runner[@]}" env -i PATH="$PATH" HOME="$work" WINEPREFIX="$work/prefix" WINEARCH=win32 LIBGL_ALWAYS_SOFTWARE=1 \
-        RECORD_REPLAY="${RECORD_REPLAY:-0}" \
+        RECORD_REPLAY="${RECORD_REPLAY:-0}" REPLAY_FPS="${REPLAY_FPS:-15}" \
         timeout -k 10 "$1" xvfb-run -a -s '-screen 0 1024x768x24' bash -seu -- "$action" "$native" \
         <"$OLDPWD/hack/reference-session.sh" >&3 2>&1
 }

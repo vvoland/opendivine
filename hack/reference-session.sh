@@ -26,7 +26,7 @@ finish() {
         timeout 5 import -window root failure.png || true
     fi
     if [[ -n ${recorder:-} ]]; then
-        kill -INT "$recorder" 2>/dev/null || true
+        printf q >&8
         wait "$recorder" || true
     fi
     if [[ -n ${game_pid:-} ]]; then
@@ -130,11 +130,22 @@ if [[ -f $HOME/trace.py ]]; then
 fi
 
 if [[ ${RECORD_REPLAY:-0} == 1 ]]; then
-    ffmpeg -nostdin -loglevel error -f x11grab -video_size 1024x768 -framerate 15 \
+    log "record replay.mp4 at $REPLAY_FPS fps"
+    # Send FFmpeg its normal quit command before Xvfb exits. A second
+    # interrupt during shutdown can leave the MP4 without a trailer.
+    mkfifo "$HOME/recorder"
+    exec 8<>"$HOME/recorder"
+    ffmpeg -stdin -loglevel error -f x11grab -video_size 1024x768 -framerate "$REPLAY_FPS" \
         -i "$DISPLAY" -an -c:v libx264 -threads 2 -preset veryfast -pix_fmt yuv420p \
-        -t 420 -movflags +faststart replay.mp4 &
+        -t 420 -movflags +faststart replay.mp4 <&8 &
     recorder=$!
-    log 'record replay.mp4'
+    # Do not accept inputs if the recorder failed to open the private display.
+    for _ in {1..100}; do
+        kill -0 "$recorder"
+        [[ ! -s replay.mp4 ]] || break
+        sleep 0.1
+    done
+    test -s replay.mp4
 fi
 mkdir ready
 while true; do
