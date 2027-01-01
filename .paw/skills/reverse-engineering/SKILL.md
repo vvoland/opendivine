@@ -18,6 +18,8 @@ Check `re_docs/` and the existing readers in `pkg/assets` before writing a probe
    An action present in a story file does not prove that the game dispatches it.
 4. Test the suspected cause with the smallest behavioral check that would fail before the fix.
    Keep data decoding in `pkg/assets` and gameplay in `internal/game`.
+   Before adding a resource lookup, check whether a story rule or interface layout supplies the ID.
+   For fixed resource IDs, reuse or add a named constant in `pkg/assets/assetid/ids.go` rather than indexing a table with a number in gameplay code.
    Don’t hardcode a quest path or require the original executable for runtime lookups.
 5. Replay the original failure and the control after the change.
    Note any assumptions still unverified in the original game.

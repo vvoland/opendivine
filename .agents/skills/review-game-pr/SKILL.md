@@ -12,6 +12,8 @@ description: Review an OpenDivine gameplay PR or stack for original-game parity,
   Keep gameplay state independent of presentation and check that a broken required asset produces an actionable error.
 - Trace behavior from installed assets and configuration through engine rules to the player-visible result.
   Distinguish documented format constants and test fixtures from guessed values or scene-specific overrides.
+- Flag raw resource IDs in gameplay lookups, even when the asset or localized text comes from the installation.
+  Use `pkg/assets/assetid` for fixed references and reject constants that replace IDs supplied by story rules or interface layouts.
 - Would the same code work for another actor, item, location, language, resolution, or key binding?
 - Check that decoded conditions, action arguments, and state changes are honored, not just recognized or replaced with a scripted outcome.
 - Check for hardcoded assumptions about structure or order, not just names and IDs.
