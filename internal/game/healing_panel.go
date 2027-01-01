@@ -3,31 +3,81 @@
 package game
 
 import (
+	"fmt"
 	"image"
-	"image/color"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
-	"github.com/hajimehoshi/ebiten/v2/vector"
 
 	"grono.dev/opendivine/pkg/assets/assetid"
+	"grono.dev/opendivine/pkg/assets/bmg"
 )
 
-func (h *healingService) controls(w, hgt int) (yes, no image.Rectangle) {
-	x, y := w/2, hgt/2+18
-	if !h.notice {
-		x -= 32
+type healingPanel struct {
+	ui      *plateAssets
+	yes, no plateButton
+	panel   *ebiten.Image
+	text    string
+	width   int
+	lines   []tipRow
+}
+
+func (p *healingPanel) loadButtons() error {
+	for _, b := range []struct {
+		id  int
+		dst *plateButton
+	}{{assetid.ConfirmButton, &p.yes}, {assetid.CancelButton, &p.no}} {
+		if b.dst.normal != nil {
+			continue
+		}
+
+		cell := func(state int) bmg.Cell { return bmg.Cell{List: assetid.Controls, Index: b.id + state} }
+
+		button, err := p.ui.button(&bmg.Control{Normal: cell(assetid.ButtonNormal), Highlight: cell(assetid.ButtonHovered), Pressed: cell(assetid.ButtonPressed)})
+		if err != nil {
+			return fmt.Errorf("image list %d button %d: %w", assetid.Controls, b.id, err)
+		}
+
+		*b.dst = button
 	}
 
-	yes = h.buttons[assetid.ConfirmButton].Bounds()
-	yes = yes.Add(image.Pt(x-yes.Dx()/2, y-yes.Dy()/2))
+	return nil
+}
 
-	if !h.notice {
-		no = h.buttons[assetid.CancelButton].Bounds()
-		no = no.Add(image.Pt(x+64-no.Dx()/2, y-no.Dy()/2))
+func (g *Game) healingLayout() ebiten.GeoM {
+	h := &g.healing
+
+	const padding = 12
+
+	width := g.winW / int(uiScale(g.winW, g.winH))
+	if h.panel == nil || h.text != h.message || h.width != width {
+		h.text, h.width = h.message, width
+		font := &g.bag.art.gold
+
+		h.lines = h.lines[:0]
+		for _, line := range font.wrap(h.message, max(1, width-4*padding)) {
+			h.lines = append(h.lines, tipRow{text: line, font: font})
+		}
+
+		text := tipSize(h.lines, 1)
+		yes, no := h.yes.normal.Bounds(), h.no.normal.Bounds()
+		gap := max(yes.Dx(), no.Dx()) + padding
+		w := max(text.X, 2*gap) + 2*padding
+		y := text.Y + padding
+		h.panel = ebiten.NewImage(w, y+max(yes.Dy(), no.Dy())+padding)
+
+		x := w / 2
+		if !h.notice {
+			x -= gap / 2
+		}
+
+		h.yes.pos = image.Pt(x-yes.Dx()/2, y)
+		h.no.pos = image.Pt(x+gap-no.Dx()/2, y)
+		h.yes.area = yes.Add(h.yes.pos)
+		h.no.area = no.Add(h.no.pos)
 	}
 
-	return yes, no
+	return platePlacement(g.winW, g.winH, h.panel, false)
 }
 
 func (g *Game) updateHealing() {
@@ -42,28 +92,35 @@ func (g *Game) updateHealing() {
 }
 
 func (g *Game) clickHealing(cursor image.Point) {
-	yes, no := g.healing.controls(g.winW, g.winH)
+	if g.healing.message == "" {
+		return
+	}
+
+	m := g.healingLayout()
+	m.Invert()
+	x, y := m.Apply(float64(cursor.X), float64(cursor.Y))
+
+	local := image.Pt(int(x), int(y))
 	switch {
-	case cursor.In(yes):
+	case local.In(g.healing.yes.area):
 		g.answerHealing(true)
-	case cursor.In(no):
+	case !g.healing.notice && local.In(g.healing.no.area):
 		g.answerHealing(false)
 	}
 }
 
 func (g *Game) drawHealing(dst *ebiten.Image) {
 	h := &g.healing
-	w, height := dst.Bounds().Dx(), dst.Bounds().Dy()
-	yes, no := h.controls(w, height)
-	font := &g.bag.art.gold
-	width := max(250, font.width(h.message)+32)
-	left, top := (w-width)/2, height/2-48
-	vector.FillRect(dst, float32(left), float32(top), float32(width), 96, color.NRGBA{18, 16, 13, 255}, false)
-	vector.StrokeRect(dst, float32(left), float32(top), float32(width), 96, 2, color.NRGBA{183, 142, 78, 255}, false)
-	font.left(dst, left+16, top+29, h.message)
-	blit(dst, h.buttons[assetid.ConfirmButton], yes.Min.X, yes.Min.Y)
+	m := g.healingLayout()
+	mouse := plateCursor(m)
 
-	if !no.Empty() {
-		blit(dst, h.buttons[assetid.CancelButton], no.Min.X, no.Min.Y)
+	h.panel.Clear()
+	drawTipBox(h.panel, h.panel.Bounds(), h.lines, 1)
+	h.yes.draw(h.panel, mouse, false)
+
+	if !h.notice {
+		h.no.draw(h.panel, mouse, false)
 	}
+
+	dst.DrawImage(h.panel, &ebiten.DrawImageOptions{GeoM: m})
 }

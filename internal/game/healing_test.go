@@ -58,8 +58,9 @@ func TestPlayAskForHealing(t *testing.T) {
 	assert.Equal(t, g.healing.message, "")
 	assert.Equal(t, len(g.bag.items), 151)
 	assert.Equal(t, stats.HP, 30)
+	g.Layout(2*defaultWindowW, 2*defaultWindowH)
 	g.offerHealing(joram)
-	g.answerHealing(true)
+	g.clickHealing(image.Pt(defaultWindowW-64, defaultWindowH+44))
 	assert.Equal(t, len(g.bag.items), 1)
 	assert.Equal(t, stats.HP, stats.MaxHP)
 

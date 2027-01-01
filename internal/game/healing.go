@@ -8,14 +8,12 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/hajimehoshi/ebiten/v2"
-	"grono.dev/opendivine/pkg/assets/assetid"
 	"grono.dev/opendivine/pkg/assets/story"
 )
 
 type healingService struct {
-	prices  map[story.Value]int
-	buttons map[int]*ebiten.Image
+	prices map[story.Value]int
+	healingPanel
 	message string
 	fee     int
 	notice  bool
@@ -36,18 +34,13 @@ func (g *Game) offerHealing(speaker story.Value) {
 
 	labels := g.bag.art.labels
 	if !strings.Contains(labels[675], "%d") || labels[646] == "" {
-		log.Print("missing healing messages")
+		log.Print("healing: missing interface message 675 or 646 in text.cmp")
 		return
 	}
 
-	if h.buttons == nil {
-		buttons, err := creatorImages(g.cfg.GamedataDir, assetid.Controls, assetid.ConfirmButton, assetid.CancelButton)
-		if err != nil {
-			log.Printf("healing controls: %v", err)
-			return
-		}
-
-		h.buttons = buttons
+	if err := h.loadButtons(); err != nil {
+		log.Printf("healing controls: %v", err)
+		return
 	}
 
 	h.fee = price

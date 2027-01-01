@@ -215,6 +215,7 @@ func newGame(cfg Config, saved *saveGame) (*Game, error) {
 	}
 
 	g.bag.art = art
+	g.healing.ui = ui
 
 	if g.hud, err = loadHUD(ui, art.labels); err != nil {
 		return nil, fmt.Errorf("load HUD: %w", err)
