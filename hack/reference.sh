@@ -4,7 +4,7 @@
 set -euo pipefail
 
 usage() {
-    echo "Usage: $0 [start [--trace-audio] | capture DIR [COUNT DELAY] | {move|click} DIR X Y [COUNT DELAY] | drag DIR X Y X2 Y2 | key DIR KEY [COUNT DELAY] | stop DIR]" >&2
+    echo "Usage: $0 [start [--trace-audio] | native BINARY | capture DIR [COUNT DELAY] | {move|click} DIR X Y [COUNT DELAY] | drag DIR X Y X2 Y2 | key DIR KEY [COUNT DELAY] | stop DIR]" >&2
     exit 2
 }
 
@@ -21,9 +21,14 @@ wait_for() {
 }
 
 action=${1:-menu}
+native=
 case $action in
     menu) (($# <= 1)) || usage ;;
     start) (($# == 1)) || [[ $# == 2 && $2 == --trace-audio ]] || usage ;;
+    native)
+        [[ $# == 2 && -f $2 && -x $2 ]] || usage
+        native=$(realpath "$2")
+        ;;
     move | click | drag | key | capture | stop)
         out=${2:-}
         [[ $out =~ ^_build/reference\.[[:alnum:]]{6}$ && -d $out/ready && ! -d $out/stopped ]] || usage
@@ -85,7 +90,14 @@ if [[ ! -f $data/div.exe ]]; then
     echo "Missing $data/div.exe; set OPENDIVINE_GAMEDATA to the game directory" >&2
     exit 1
 fi
-for tool in wine wineboot wineserver xvfb-run xauth xdotool import convert flock setsid; do
+tools=(xvfb-run xauth xdotool import flock setsid)
+if [[ -z $native ]]; then
+    tools+=(wine wineboot wineserver convert)
+fi
+if [[ ${RECORD_REPLAY:-0} == 1 ]]; then
+    tools+=(ffmpeg)
+fi
+for tool in "${tools[@]}"; do
     if ! command -v "$tool" >/dev/null; then
         echo "Missing $tool; on Debian amd64 run bash hack/install-deps.sh wine as root" >&2
         exit 1
@@ -97,8 +109,27 @@ out=$(mktemp -d _build/reference.XXXXXX)
 echo "Reference captures: $out" >&2
 work=$(mktemp -d /tmp/opendivine.XXXXXX)
 trap 'rm -rf -- "$work"' EXIT
-timeout 180 cp -R --reflink=auto "$data/." "$work/game"
-if [[ ${2:-} == --trace-audio ]]; then
+# Run against a standalone copy without saves or links to the live install.
+mkdir "$work/game"
+files=()
+for path in "$data"/*; do
+    name=${path##*/}
+    case ${name,,} in
+        save | saves | savegames | capture) continue ;;
+    esac
+    files+=("$path")
+done
+timeout 180 cp -R --reflink=auto -- "${files[@]}" "$work/game/"
+link=$(find "$work/game" -type l -print -quit)
+if [[ -n $link ]]; then
+    echo "Expected a standalone game installation, found symlink: $link" >&2
+    exit 1
+fi
+if [[ -n $native ]]; then
+    install -m 755 "$native" "$work/native"
+    native=$work/native
+    echo 'pcm.!default { type null }' >"$work/alsa.conf"
+elif [[ ${2:-} == --trace-audio ]]; then
     # Breakpoint addresses and register layouts are specific to this build.
     expected=cd9f7a07c7a605c21052b3517346c7a63083063fb491276a3e4c9836c9b42a67
     if [[ $(sha256sum "$work/game/div.exe") != "$expected "* ]]; then
@@ -123,8 +154,9 @@ fi
 run() {
     trap 'rm -rf -- "$work"; mkdir stopped' EXIT
     cd "$out"
-    setsid --wait "${runner[@]}" env HOME="$work" WINEPREFIX="$work/prefix" WINEARCH=win32 LIBGL_ALWAYS_SOFTWARE=1 \
-        timeout -k 10 "$1" xvfb-run -a -s '-screen 0 1024x768x24' bash -seu -- "$action" \
+    setsid --wait "${runner[@]}" env -i PATH="$PATH" HOME="$work" WINEPREFIX="$work/prefix" WINEARCH=win32 LIBGL_ALWAYS_SOFTWARE=1 \
+        RECORD_REPLAY="${RECORD_REPLAY:-0}" \
+        timeout -k 10 "$1" xvfb-run -a -s '-screen 0 1024x768x24' bash -seu -- "$action" "$native" \
         <"$OLDPWD/hack/reference-session.sh" >&3 2>&1
 }
 

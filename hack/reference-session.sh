@@ -25,7 +25,15 @@ finish() {
         log 'failure' || true
         timeout 5 import -window root failure.png || true
     fi
-    timeout 5 wineserver -k || true
+    if [[ -n ${recorder:-} ]]; then
+        kill -INT "$recorder" 2>/dev/null || true
+        wait "$recorder" || true
+    fi
+    if [[ -n ${game_pid:-} ]]; then
+        kill "$game_pid" 2>/dev/null || true
+    else
+        timeout 5 wineserver -k || true
+    fi
 }
 trap finish EXIT
 trap 'exit 1' TERM
@@ -44,45 +52,53 @@ click() {
 
 key() {
     log "key $1"
-    xdotool key "$1"
+    xdotool keydown "$1" sleep 0.15 keyup "$1"
 }
 
 log start
-if [[ -f $HOME/trace.py ]]; then
-    # Give headless Wine a playback device without touching host audio.
-    export ALSA_CONFIG_PATH="$HOME/alsa.conf"
-    echo 'pcm.!default { type null hint { show on description "Default output" } }' >"$ALSA_CONFIG_PATH"
-fi
-timeout 30 wineboot -i </dev/null
-(cd "$HOME/game" && exec wine explorer /desktop=Reference,1024x768 div.exe) </dev/null &
-for _ in {1..30}; do
-    if xdotool search --onlyvisible --name '^Divinity - Error$' >/dev/null; then
-        # Decline the reset offered after an unclean shutdown.
-        click 515 445
+if [[ $1 == native ]]; then
+    ALSA_CONFIG_PATH="$HOME/alsa.conf" XDG_CONFIG_HOME="$HOME" "$2" -gamedata "$HOME/game" -w 1024 -h 768 -zoom 1 -class warm </dev/null &
+    game_pid=$!
+    sleep 5
+    kill -0 "$game_pid"
+    capture
+else
+    if [[ -f $HOME/trace.py ]]; then
+        # Give headless Wine a playback device without touching host audio.
+        export ALSA_CONFIG_PATH="$HOME/alsa.conf"
+        echo 'pcm.!default { type null hint { show on description "Default output" } }' >"$ALSA_CONFIG_PATH"
     fi
-    if xdotool search --onlyvisible --name '^Divinity$' >/dev/null; then
-        break
-    fi
-    sleep 1
-done
-xdotool search --onlyvisible --name '^Divinity$'
+    timeout 30 wineboot -i </dev/null
+    (cd "$HOME/game" && exec wine explorer /desktop=Reference,1024x768 div.exe) </dev/null &
+    for _ in {1..30}; do
+        if xdotool search --onlyvisible --name '^Divinity - Error$' >/dev/null; then
+            # Decline the reset offered after an unclean shutdown.
+            click 515 445
+        fi
+        if xdotool search --onlyvisible --name '^Divinity$' >/dev/null; then
+            break
+        fi
+        sleep 1
+    done
+    xdotool search --onlyvisible --name '^Divinity$'
 
-# Compare the View Intro row, away from the mouse cursor.
-row() {
-    convert "$image" -crop 200x30+412+575 -format '%#' info:
-}
-# The loading screen can outlast the initial movies. Wait for bright text
-# in the menu row, not just a visible game window or a fixed sleep.
-deadline=$((SECONDS + 55))
-sleep 16
-while true; do
-    ready=$(timeout 5 import -window root -crop 200x30+412+575 -format '%[fx:maxima>0.6]' info:)
-    [[ $ready == 1 ]] && break
-    ((SECONDS < deadline)) || exit 1
-    sleep 1
-done
-capture
+    # Wait for bright menu text: the window can appear before the movies end.
+    deadline=$((SECONDS + 55))
+    sleep 16
+    while true; do
+        ready=$(timeout 5 import -window root -crop 200x30+412+575 -format '%[fx:maxima>0.6]' info:)
+        [[ $ready == 1 ]] && break
+        ((SECONDS < deadline)) || exit 1
+        sleep 1
+    done
+    capture
+fi
+
 if [[ $1 == menu ]]; then
+    # Compare the View Intro row, away from the mouse cursor.
+    row() {
+        convert "$image" -crop 200x30+412+575 -format '%#' info:
+    }
     ln "$image" menu.png
     before=$(row)
     click 512 538
@@ -111,6 +127,14 @@ if [[ -f $HOME/trace.py ]]; then
         sleep 0.1
     done
     test -e audio-ready
+fi
+
+if [[ ${RECORD_REPLAY:-0} == 1 ]]; then
+    ffmpeg -nostdin -loglevel error -f x11grab -video_size 1024x768 -framerate 15 \
+        -i "$DISPLAY" -an -c:v libx264 -threads 2 -preset veryfast -pix_fmt yuv420p \
+        -t 420 -movflags +faststart replay.mp4 &
+    recorder=$!
+    log 'record replay.mp4'
 fi
 mkdir ready
 while true; do

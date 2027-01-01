@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Build with stdin as the context so no game files are sent to the builder.
+FROM ubuntu:24.04
+RUN dpkg --add-architecture i386 && apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        xvfb xauth xdotool imagemagick ffmpeg fonts-dejavu-core \
+        wine wine32:i386 wine64 fonts-wine libgl1-mesa-dri libgl1-mesa-dri:i386 \
+        libgl1 libxrandr2 libxcursor1 libxi6 libxinerama1 libxxf86vm1 libasound2t64 && \
+    rm -rf /var/lib/apt/lists/*
+WORKDIR /replay
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libgl1:i386 && \
+    rm -rf /var/lib/apt/lists/*
+USER ubuntu
+CMD ["bash", "hack/reference-opening.sh"]

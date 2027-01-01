@@ -1,0 +1,16 @@
+# Fresh English 1024x768 game. Input syntax: hack/reference.sh, without DIR.
+click 512 385 1 2
+observe full How many human figures are standing in a row in front of trees?
+click 278 330 1 2
+expect 395x146+30+545 WARRIOR Read the blue heading above the description.
+click 963 720 10 2
+observe full List only visible furniture. Do not guess the game title.
+click 762 329 2 2
+key i 1 1
+click 797 432 1 1
+move 616 480 1 1
+expect 325x178+567+386 HEALING Read the item tooltip, including its weight. Mark unreadable text unknown.
+click 616 480 1 1
+move 480 510 1 1
+move 616 480 1 1
+observe 325x178+567+386 Read the item tooltip if visible. If there is no tooltip, say so.
