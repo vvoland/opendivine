@@ -13,52 +13,63 @@ import (
 
 func playAt(t *testing.T, x, y float64) *playtest {
 	t.Helper()
+
 	g, err := New(Config{GamedataDir: "../../gamedata", Region: 0, PosX: x, PosY: y, Class: "warm", Zoom: 1, Dir: -1, WalkFrame: -1, Slot: -1})
 	assert.NilError(t, err)
 	p := &playtest{t: t, game: g}
 	t.Cleanup(p.logFailure)
 	p.step(0, 0)
+
 	return p
 }
 
 func TestPlayStatueTurn(t *testing.T) {
 	t.Parallel()
 	p := playAt(t, 6688, 4944)
+
 	g := p.game
 	for i := range g.insts {
 		in := &g.insts[i]
 		if in.ObjID != 1349 || in.X != 6706 {
 			continue
 		}
+
 		for kind := 1338; kind <= 1343; kind++ {
 			assert.Assert(t, in.Interactive)
 			p.click(6730, 4896)
 			assert.Equal(t, in.ObjID, kind)
 		}
+
 		assert.Equal(t, in.storyIndex, uint32(80))
 		assert.Assert(t, !in.Interactive)
 		assert.NilError(t, g.loadRegion(0))
+
 		for _, restored := range g.insts {
 			if restored.storyIndex == 80 {
 				assert.Equal(t, restored.ObjID, 1343)
 				assert.Assert(t, !restored.Interactive)
 				checkStatueTrigger(t, p)
+
 				return
 			}
 		}
+
 		t.Fatal("missing dragon statue after reload")
 	}
+
 	t.Fatal("missing dragon statue")
 }
 
 func checkStatueTrigger(t *testing.T, p *playtest) {
 	t.Helper()
+
 	g := p.game
 	turn := func(x, y float64, count int) {
 		for range count {
 			p.click(x, y)
 		}
 	}
+
 	p.click(6688, 5040)
 	p.click(6800, 4896)
 	p.click(6912, 4880)
@@ -70,22 +81,29 @@ func checkStatueTrigger(t *testing.T, p *playtest) {
 	p.click(6784, 5248)
 	p.click(6592, 5264)
 	turn(6550, 5232, 9)
+
 	var platform *objectInst
+
 	for i := range g.insts {
 		if g.insts[i].storyIndex == 17 {
 			platform = &g.insts[i]
 			break
 		}
 	}
+
 	assert.Assert(t, platform != nil && platform.locked() && !platform.Interactive)
+
 	for range 32 {
 		p.step(0, 0)
 	}
+
 	assert.Assert(t, !platform.locked())
+
 	for range 32 {
 		p.step(0, 0)
 		assert.Assert(t, !platform.Interactive)
 	}
+
 	p.step(0, 0)
 	assert.Assert(t, platform.Interactive)
 	p.click(6784, 5152)
@@ -108,7 +126,9 @@ func TestPlayPentagramCandle(t *testing.T) {
 	i := g.objectAtWorld(7560, 38851, true)
 	assert.Assert(t, i >= 0)
 	in := &g.insts[i]
+
 	const burning = "Nr pentagram candles burning"
+
 	assert.Equal(t, in.ObjID, 2991)
 	p.click(7560, 38851)
 	assert.Equal(t, in.ObjID, 2981)
@@ -132,38 +152,49 @@ func TestPlayFifthFlame(t *testing.T) {
 	t.Parallel()
 	p := playAt(t, 7616, 38928)
 	wicks := [][2]float64{{7614, 38841}, {7669, 38854}, {7636, 38884}, {7579, 38883}, {7560, 38851}}
+
 	for round := range 2 {
 		g := p.game
 		skeleton := g.sceneActor("Catacombs Skeleton")
 		assert.Assert(t, skeleton != nil)
 		assert.Equal(t, skeleton.data.Hidden, round == 0)
+
 		for i, pt := range wicks {
 			p.click(pt[0], pt[1])
+
 			lit := 0
+
 			for _, in := range g.insts {
 				if in.storyIndex >= 152 && in.storyIndex <= 156 && in.ObjID == 2981 {
 					lit++
 				}
 			}
+
 			want := i + 1
 			if round == 0 && want == len(wicks) {
 				want = 0
 			}
+
 			assert.Equal(t, lit, want, "round %d wick %d", round, i)
 			assert.Equal(t, skeleton.data.Hidden, round == 0 && i < 4)
 		}
+
 		if round == 0 {
 			path := filepath.Join(t.TempDir(), "summoned.json")
 			assert.NilError(t, g.save(path))
 			loaded, err := loadGame(g.cfg, path)
 			assert.NilError(t, err)
+
 			p.game = loaded
 		}
 	}
+
 	n := p.game.sceneActor("Catacombs Skeleton")
 	start := n.actor.Y
+
 	for range 32 {
 		p.step(0, 1)
 	}
+
 	assert.Assert(t, n.actor.Y > start && n.actor.Y < p.game.player.Y)
 }

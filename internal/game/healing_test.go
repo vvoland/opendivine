@@ -15,13 +15,16 @@ import (
 
 func TestPlayAskForHealing(t *testing.T) {
 	t.Parallel()
+
 	const dir = "../../gamedata"
+
 	spawn, err := ReadSpawn(dir)
 	assert.NilError(t, err)
 	g, err := New(Config{GamedataDir: dir, Region: spawn.Region, PosX: spawn.X, PosY: spawn.Y, Class: "warm", Zoom: 1, Dir: -1, WalkFrame: -1, Slot: -1})
 	assert.NilError(t, err)
 	g.Layout(1024, 768)
 	assert.Assert(t, g.talkTo("Joram"))
+
 	for _, i := range []int{2, 0, 1} {
 		g.chooseReply(i)
 	}
@@ -37,6 +40,7 @@ func TestPlayAskForHealing(t *testing.T) {
 	stats := g.player.Startup
 	stats.HP = 30
 	g.bag.items = []int{assetid.Gold}
+
 	const quote = "Healing will cost you 150 gold, proceed?"
 	assert.Equal(t, g.healing.message, quote)
 	g.clickHealing(image.Pt(137, 684))
@@ -51,9 +55,11 @@ func TestPlayAskForHealing(t *testing.T) {
 
 	e := g.talk.entries
 	joram := e.actors["Joram"]
+
 	for range 150 {
 		g.bag.items = append(g.bag.items, assetid.Gold)
 	}
+
 	g.offerHealing(joram)
 	g.clickHealing(image.Pt(544, 406))
 	assert.Equal(t, g.healing.message, "")
@@ -71,6 +77,7 @@ func TestPlayAskForHealing(t *testing.T) {
 	}
 	for attitude, fee := range map[uint32]int{69: 200, 70: 150, 90: 0} {
 		e.Live["Attitude"] = func() [][]story.Value { return [][]story.Value{{joram, {Type: 1, Bits: attitude}}} }
+
 		g.dialogEventChanged(129, true)
 		assert.Assert(t, g.healing.message != "")
 		assert.Equal(t, g.healing.fee, fee)
