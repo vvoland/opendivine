@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OpenDivine - An open-source engine for Divine Divinity</title>
+  <meta name="description" content="Download OpenDivine for Windows or Linux and learn how to play with your own copy of Divine Divinity.">
+  <style>
+    @font-face {
+      font-family: 'Uncial Antiqua';
+      src: url('fonts/UncialAntiqua-Regular.ttf') format('truetype');
+      font-display: swap;
+    }
+    body {
+      margin: 0;
+      background: black;
+      color: #d7d1c1;
+      font: 20px/1.55 Georgia, serif;
+    }
+    main {
+      max-width: 640px;
+      padding: 0 24px 48px;
+      margin: auto;
+    }
+    header {
+      margin: 0 -24px 28px;
+      text-align: center;
+    }
+    header img {
+      display: block;
+      width: 100%;
+      height: auto;
+      mask-image: radial-gradient(ellipse at 50% 40%, black 35%, transparent 72%);
+    }
+    h1 {
+      position: relative;
+      margin: -5% 0 0;
+      color: #c9a64e;
+      font: 400 clamp(38px, 10vw, 60px)/1.2 'Uncial Antiqua', Georgia, serif;
+    }
+    strong { color: #f3e3b0; }
+    h2 {
+      margin: 28px 0 12px;
+      color: #c9a64e;
+      font: 400 28px/1.3 'Uncial Antiqua', Georgia, serif;
+    }
+    details { border-bottom: 1px solid #502019; }
+    summary { padding: 10px 0; cursor: pointer; color: #dfbd70; }
+    summary:hover, details[open] summary { color: #f3e3b0; }
+    details p { margin: 0 0 14px; }
+    code { font-size: .88em; overflow-wrap: anywhere; }
+    pre {
+      padding: 10px 12px;
+      background: #100c09;
+      border-left: 2px solid #8b241a;
+      white-space: pre-wrap;
+    }
+    a { color: #dfbd70; text-underline-offset: 4px; }
+    a:hover, a:focus-visible { color: #fff3cc; text-shadow: 0 0 7px #ed3826; }
+    .downloads { text-align: center; }
+    .downloads p { margin: 10px 0; }
+    .platforms, .screenshots { display: flex; gap: 12px; }
+    .platforms a {
+      flex: 1;
+      padding: 10px 4px;
+      background: linear-gradient(#36110e, #190605);
+      border: 2px ridge #935033;
+      font-weight: bold;
+      text-decoration: none;
+    }
+    .platforms a:hover, .platforms a:focus-visible { border-color: #dfbd70; }
+    .screenshots a { flex: 1; min-width: 0; }
+    .screenshots img {
+      display: block;
+      width: 100%;
+      height: auto;
+      outline: 1px solid #76562b;
+      cursor: zoom-in;
+    }
+    .screenshots a:hover img { outline-color: #dfbd70; }
+    nav {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-evenly;
+      gap: 8px 18px;
+      margin-top: 30px;
+      padding: 9px 0;
+      border-block: 1px solid;
+      border-image: linear-gradient(90deg, transparent, #8b241a 25%, #c35936, #8b241a 75%, transparent) 1;
+      background: radial-gradient(ellipse at center, #350c09, transparent 75%);
+      font-variant: small-caps;
+      letter-spacing: .04em;
+    }
+    nav a { text-decoration: none; }
+    nav a:hover, nav a:focus-visible { text-decoration: underline; }
+    @media (max-width: 480px) {
+      .platforms { flex-direction: column; gap: 6px; }
+      .screenshots { gap: 6px; }
+      nav {
+        margin-inline: -16px;
+        gap: 6px;
+        font-size: 18px;
+        letter-spacing: normal;
+      }
+      nav a { padding-block: 6px; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <img src="images/aleroth.webp" width="1280" height="520" alt="Joram and the hero in the healer’s house in OpenDivine">
+      <h1>OpenDivine</h1>
+    </header>
+    <p><strong>Divine Divinity deserves to be playable forever.</strong>
+      That’s why I’m building OpenDivine, a free, open-source engine for Larian Studios’ 2002 RPG.</p>
+
+    <section class="downloads" aria-label="Downloads">
+      <p>You’ll need the original game installed from <a href="https://www.gog.com/en/game/divine_divinity">GOG</a> or <a href="https://store.steampowered.com/app/214170/Divine_Divinity/">Steam</a>.</p>
+      <div class="platforms">
+        <a href="https://github.com/vvoland/opendivine/releases/latest/download/opendivine-windows-amd64.exe">Download for Windows</a>
+        <a href="https://github.com/vvoland/opendivine/releases/latest/download/opendivine-linux-amd64">Download for Linux</a>
+      </div>
+      <p><small>64-bit Intel &amp; AMD · <a href="https://github.com/vvoland/opendivine/releases/latest/download/opendivine-linux-arm64">Linux ARM64</a></small></p>
+      <p><a href="https://github.com/vvoland/opendivine/releases/latest">Latest release on GitHub</a></p>
+    </section>
+
+    <h2>Installation</h2>
+    <details>
+      <summary>Windows</summary>
+      <p>Open your Downloads folder and double-click <code>opendivine-windows-amd64.exe</code>.
+        There’s no installer.</p>
+    </details>
+    <details>
+      <summary>Linux</summary>
+      <p>Open a terminal in the folder where you saved the file.
+        Make it executable, then run it:</p>
+      <pre><code>chmod +x opendivine-linux-amd64
+./opendivine-linux-amd64</code></pre>
+      <p>On ARM64, replace <code>amd64</code> with <code>arm64</code> in both commands.</p>
+    </details>
+    <details>
+      <summary>OpenDivine can’t find the game?</summary>
+      <p>OpenDivine checks the usual Steam and GOG folders automatically.
+        If the game doesn’t start, find the folder containing <code>div.exe</code>, <code>main</code> and <code>static</code>.
+        Select the folder, not the executable itself.</p>
+      <p>
+        In Steam, right-click Divine Divinity in your Library and choose <strong>Manage → Browse local files</strong>.</p>
+      <p>In GOG Galaxy, click the settings icon next to Play and choose <strong>Manage installation → Show folder</strong>.</p>
+      <p>Open a terminal in the folder where you saved OpenDivine.
+        Run the command for your system, replacing the example path with your game folder.
+        Keep the quotes around the path.</p>
+      <p>Windows (PowerShell)</p>
+      <pre><code>.\opendivine-windows-amd64.exe -gamedata "C:\GOG Games\Divine Divinity"</code></pre>
+      <p>Linux (Intel or AMD)</p>
+      <pre><code>./opendivine-linux-amd64 -gamedata "$HOME/.local/share/Steam/steamapps/common/divine_divinity"</code></pre>
+      <p>To avoid typing the path each time, set the <code>OPENDIVINE_GAMEDATA</code> environment variable to that same folder.</p>
+    </details>
+
+    <p>Choose <strong>New Game</strong>, pick a hero and press <strong>Enter</strong> to begin.
+      Click the ground to walk or use <strong>W A S D</strong> to move.</p>
+
+    <h2>What’s playable in v0.1.0?</h2>
+    <p>You can now climb out of Joram’s basement and complete your first quest in Aleroth.
+      Before you go, hold <strong>Alt</strong> to spot the loot, open the chest and equip the knife from the barrel.</p>
+    <p>Head upstairs to hear Joram’s original greeting, then step outside to catch the healers mid-argument.
+      Ask George about his work and press <strong>Q</strong> to follow his errand in your journal.</p>
+    <div class="screenshots">
+      <a href="images/equipment.webp"><img src="images/equipment.webp" width="1280" height="800" alt="Inventory and equipment in Joram’s basement"></a>
+      <a href="images/joram.webp"><img src="images/joram.webp" width="1280" height="800" alt="Joram greeting the hero upstairs"></a>
+      <a href="images/george.webp"><img src="images/george.webp" width="1280" height="800" alt="George offering an errand in his shop"></a>
+    </div>
+
+    <h2>Frequently asked questions</h2>
+    <details>
+      <summary>Do I need to own Divine Divinity?</summary>
+      <p>Yes. OpenDivine provides the engine, but reads the maps, artwork, music and dialogue from your installed game.</p>
+    </details>
+    <details>
+      <summary>Can I finish the game?</summary>
+      <p>Not yet. Monster combat, leveling and most of the campaign are still in development.</p>
+    </details>
+    <details>
+      <summary>How do I save my progress?</summary>
+      <p>Stand still outside a conversation or cutscene and press <strong>Ctrl+S</strong> to quicksave.
+        Press <strong>Ctrl+L</strong> to reload, or load your save from the main menu.
+        There’s one slot, so each quicksave replaces the previous one.</p>
+    </details>
+    <details>
+      <summary>Can I use my original saves?</summary>
+      <p>No. OpenDivine uses its own save format. Loading original saves is not planned.</p>
+    </details>
+    <details>
+      <summary>Does it change my original installation?</summary>
+      <p>No. OpenDivine reads the game files in place. You can still launch the original game as usual.</p>
+    </details>
+    <details>
+      <summary>How do I report a problem?</summary>
+      <p><a href="https://github.com/vvoland/opendivine/issues/new">Open a GitHub issue</a> with your operating system, OpenDivine version, game store and the steps that led to the problem. Remove personal details from paths and screenshots.</p>
+    </details>
+    <nav aria-label="Project links">
+      <a href="https://github.com/vvoland/opendivine/discussions">Ask a question</a>
+      <a href="https://github.com/vvoland/opendivine/issues">Report a bug</a>
+      <a href="https://github.com/vvoland/opendivine">Source code</a>
+    </nav>
+  </main>
+</body>
+</html>
