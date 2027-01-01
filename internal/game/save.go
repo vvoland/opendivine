@@ -51,6 +51,7 @@ type saveGame struct {
 	StoryChanges      map[uint32][][]story.Value `json:",omitempty"`
 	Counters          map[string]int             `json:",omitempty"`
 	Timers            []storyTimer               `json:",omitempty"`
+	Effects           storyEffects               `json:",omitzero"`
 	Quests            []uint32
 	LatestQuest       int `json:",omitempty"` // one-based; zero for older saves
 	Status            map[uint32]uint32
@@ -202,6 +203,7 @@ func (g *Game) save(path string) error {
 		StoryChanges: g.talk.entries.Changes,
 		Counters:     g.counters,
 		Timers:       g.timers,
+		Effects:      g.effects,
 		Quests:       g.journal.entries, Status: g.journal.status,
 		LatestQuest: min(g.journal.latest+1, len(g.journal.entries)),
 	}
@@ -447,6 +449,7 @@ func (g *Game) restoreWorld(s *saveGame) error {
 
 	g.counters = s.Counters
 	g.timers = s.Timers
+	g.effects = s.Effects
 
 	return e.Restore(s.ActiveGoals, s.StoryChanges)
 }

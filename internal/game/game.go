@@ -43,11 +43,14 @@ type Game struct {
 	catalog          *objects.Catalog // objects.000 (per-id SBFlags)
 	collide0         *collide.File    // per-cat-id cube data for imagelist 0
 
-	cells     []floorCell // all populated cells, sorted by (CellY, CellX)
-	roofs     []buildingRoof
-	rooms     []byte
-	insts     []objectInst // all placed objects, sorted by (Layer, Y)
-	colliders []collider   // per-object stamps into walkGrid + reach boxes
+	cells        []floorCell // all populated cells, sorted by (CellY, CellX)
+	roofs        []buildingRoof
+	rooms        []byte
+	insts        []objectInst           // all placed objects, sorted by (Layer, Y)
+	storyObjects map[uint32]*objectInst // by storyIndex, rebuilt after sorting
+	effects      storyEffects
+	boltGlow     *ebiten.Image
+	colliders    []collider // per-object stamps into walkGrid + reach boxes
 	// walkGrid: the engine's walkability cell grid; objects rasterize
 	// their cubes into it and movers test cells by mask
 	// (re_docs/formats/collide.md).

@@ -195,6 +195,17 @@ func (g *Game) loadRegion(n int) error {
 		return g.insts[i].Layer < g.insts[j].Layer
 	})
 
+	g.storyObjects = make(map[uint32]*objectInst)
+	for i := range g.insts {
+		in := &g.insts[i]
+		if in.storyIndex != 0 {
+			g.storyObjects[in.storyIndex] = in
+			if h := g.effects.Heights[in.storyIndex]; h != nil {
+				in.Elev = h.Current
+			}
+		}
+	}
+
 	// Rebuild the mover against the fresh grid, keeping the player where
 	// it stood (position carries across region switches).
 	g.mover = mover.New(g.walkGrid, playerMask, g.player.X, g.player.Y, heroWalkSpeed)

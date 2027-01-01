@@ -224,14 +224,15 @@ func (g *Game) Draw(screen *ebiten.Image) {
 	// Visible world rectangle in native pixels.
 	halfW := float64(g.winW) / 2.0 / g.zoom
 	halfH := float64(g.winH) / 2.0 / g.zoom
-	viewMinX := g.camX - halfW
-	viewMinY := g.camY - halfH
-	viewMaxX := g.camX + halfW
-	viewMaxY := g.camY + halfH
+	camX, camY := g.camX+g.effects.shakeX, g.camY+g.effects.shakeY
+	viewMinX := camX - halfW
+	viewMinY := camY - halfH
+	viewMaxX := camX + halfW
+	viewMaxY := camY + halfH
 
 	worldToScreen := func(wx, wy float64) (float64, float64) {
-		return (wx-g.camX)*g.zoom + float64(g.winW)/2.0,
-			(wy-g.camY)*g.zoom + float64(g.winH)/2.0
+		return (wx-camX)*g.zoom + float64(g.winW)/2.0,
+			(wy-camY)*g.zoom + float64(g.winH)/2.0
 	}
 
 	// Floor tiles, cells sorted by (Y, X), binary-search first visible row.
@@ -474,7 +475,7 @@ func (g *Game) Draw(screen *ebiten.Image) {
 			rec.r[1] = xExtent + rec.r[0]
 			rec.r[2] = topY
 			rec.r[3] = cubeW/2 + topY
-			rec.r[4] = in.Layer
+			rec.r[4] = in.Elev
 			rec.r[5] = zHeight
 			rec.r[6] = idx
 			// World AABB used by the overlap gate.  We use sprite
@@ -562,6 +563,8 @@ func (g *Game) Draw(screen *ebiten.Image) {
 	}
 
 	if g.showObjects {
+		g.drawLightning(screen, worldToScreen)
+
 		view := image.Rect(int(viewMinX), int(viewMinY), int(math.Ceil(viewMaxX)), int(math.Ceil(viewMaxY)))
 		g.drawRoofs(screen, view, worldToScreen)
 

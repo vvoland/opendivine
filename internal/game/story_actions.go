@@ -39,6 +39,26 @@ func (g *Game) storyCall(name string, args []story.Value) {
 	npcName := strings.TrimPrefix(args[0].Text, "NPC_")
 
 	switch name {
+	case "EarthQuake":
+		if len(args) == 2 && args[0].Text == "ENGINE_GAME" {
+			g.effects.Quake = int(args[1].Bits)
+			if g.effects.Quake == 0 {
+				g.effects.shakeX, g.effects.shakeY = 0, 0
+			}
+		}
+	case "ChangeHeight":
+		if in := g.storyObject(args[0]); in != nil && len(args) == 3 && args[2].Bits > 0 {
+			g.changeHeight(in, int(args[1].Bits), int(args[2].Bits))
+		}
+	case "CastLightning":
+		if len(args) != 2 {
+			return
+		}
+
+		from, to := g.storyObject(args[0]), g.storyObject(args[1])
+		if from != nil && to != nil {
+			g.effects.Bolts = append(g.effects.Bolts, storyBolt{From: from.storyIndex, To: to.storyIndex})
+		}
 	case "PlaySound", "PlaySoundAtObject":
 		// The bank only retains keys with a zero middle word.
 		if g.playSound == nil || len(args) != 5 || args[3].Bits != 0 {
@@ -220,13 +240,12 @@ func (g *Game) storyObject(v story.Value) *objectInst {
 		return nil
 	}
 
-	for i := range g.insts {
-		if g.insts[i].storyIndex == id+1 && !g.insts[i].taken {
-			return &g.insts[i]
-		}
+	in := g.storyObjects[id+1]
+	if in == nil || in.taken {
+		return nil
 	}
 
-	return nil
+	return in
 }
 
 func (g *Game) storyActor(v story.Value) *npc {

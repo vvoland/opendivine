@@ -100,29 +100,45 @@ func checkStatueTrigger(t *testing.T, p *playtest) {
 	p.click(6592, 5264)
 	turn(6550, 5232, 9)
 
-	var platform *objectInst
+	statue, platform := g.storyObjects[16], g.storyObjects[17]
 
-	for i := range g.insts {
-		if g.insts[i].storyIndex == 17 {
-			platform = &g.insts[i]
-			break
-		}
-	}
-
+	assert.Equal(t, g.effects.Quake, 2)
+	assert.Assert(t, statue != nil && !statue.hidden())
 	assert.Assert(t, platform != nil && platform.locked() && !platform.Interactive)
+	base := statue.Elev
 
 	for range 32 {
 		p.step(0, 0)
+		assert.Equal(t, statue.Elev, base)
 	}
 
 	assert.Assert(t, !platform.locked())
+	assert.Equal(t, g.effects.Quake, 0)
 
-	for range 32 {
+	for tick := 1; tick <= 32; tick++ {
 		p.step(0, 0)
+		assert.Assert(t, !statue.hidden())
+		assert.Equal(t, statue.Elev-base, min(tick*(tick+1)/2, 512-base))
 		assert.Assert(t, !platform.Interactive)
+		if tick == 10 {
+			path := filepath.Join(t.TempDir(), "rising.json")
+			assert.NilError(t, g.save(path))
+			loaded, err := loadGame(g.cfg, path)
+			assert.NilError(t, err)
+			p.game, g = loaded, loaded
+			statue, platform = g.storyObjects[16], g.storyObjects[17]
+			assert.Equal(t, statue.Elev-base, 55)
+			assert.Equal(t, len(g.effects.Bolts), 4)
+			for _, bolt := range g.effects.Bolts {
+				assert.Equal(t, bolt.To, statue.storyIndex)
+				assert.Equal(t, g.storyObjects[bolt.From].ObjID, 1343)
+			}
+		}
 	}
 
 	p.step(0, 0)
+	assert.Assert(t, statue.hidden())
+	assert.Equal(t, len(g.effects.Bolts), 0)
 	assert.Assert(t, platform.Interactive)
 	p.click(6784, 5152)
 	p.click(6848, 5120)

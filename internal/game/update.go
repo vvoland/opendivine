@@ -221,6 +221,7 @@ func (g *Game) clickWorld(wx, wy float64) {
 }
 
 func (g *Game) stepMovement(hx, hy, speed float64) {
+	g.stepStoryEffects()
 	g.tickTimers()
 	g.advanceNPCs()
 
@@ -351,8 +352,8 @@ func (g *Game) updateShroud() {
 }
 
 func (g *Game) screenToWorld(mx, my int) (float64, float64) {
-	return (float64(mx)-float64(g.winW)/2)/g.zoom + g.camX,
-		(float64(my)-float64(g.winH)/2)/g.zoom + g.camY
+	return (float64(mx)-float64(g.winW)/2)/g.zoom + g.camX + g.effects.shakeX,
+		(float64(my)-float64(g.winH)/2)/g.zoom + g.camY + g.effects.shakeY
 }
 
 // mouseMove steers while the button is down and reports whether to run.
