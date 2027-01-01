@@ -1,0 +1,16 @@
+---
+tools:
+  od_lint:
+    cmd: make -f lint.Makefile lint
+    description: Run OpenDivine lint checks with Docker and Make. No arguments.
+    verification: true
+  od_check_opening:
+    cmd: bash hack/check-opening.sh
+    description: Check five opening scenarios on integration with Go and local gamedata. Skips fail. No arguments.
+    verification: true
+  od_capture_original:
+    cmd: bash hack/replay-docker.sh original
+    description: Record the original opening in the private Docker lab with Wine. Requires the replay image and gamedata. No arguments.
+  od_capture_native:
+    cmd: bash hack/replay-docker.sh native _build/opendivine
+    description: Record the existing _build/opendivine binary in the private Docker lab. Requires the replay image and gamedata. No arguments.
