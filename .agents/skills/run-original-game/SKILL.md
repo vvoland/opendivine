@@ -68,6 +68,67 @@ Record the exact wording, colors and values in the capture.
 Compare fresh sessions before treating values as constants: the same placement yielded Cracked Knife (1/1) and New Knife (8/9) on different runs.
 Distinguish observations from inferred engine rules.
 
+## Compare motion and frames
+
+For movement, add `RECORD_REPLAY=1 REPLAY_FPS=60` to the launch, not to individual inputs.
+Choose **one** of these commands per session and inspect the first frame before acting:
+
+```fish
+env RECORD_REPLAY=1 REPLAY_FPS=60 bash hack/reference.sh start
+env RECORD_REPLAY=1 REPLAY_FPS=60 bash hack/reference.sh native _build/od
+```
+
+The second command requires a local OpenDivine binary built with `go build -o _build/od .` and is **not** original-game evidence.
+Use the same class, scene, camera, scale and input sequence; check each screen because menu coordinates differ.
+For the existing guarded opening route, see `hack/reference-opening.sh` (no argument for Wine, binary path for native).
+Label each session with the executable, revision, scenario and relevant settings.
+
+Recording requires FFmpeg with X11 capture and libx264 accessible to the session user.
+It starts after the initial screenshot, records video only for up to 420 seconds, and defaults to 15 fps (also accepts 30 or 60).
+Stop the session before reading `replay.mp4` so the trailer is written.
+Use `actions.log` to find the start of recording relative to inputs, not as a frame-accurate clock.
+
+With `s` set to the stopped session directory, adjust the times and crop for the scene:
+
+```fish
+python3 hack/frames.py sheet "$s/replay.mp4" "$s/overview.png" --start 2 --fps 4
+python3 hack/frames.py motion "$s/replay.mp4" --start 2 --frames 60 --crop 180 120 160 180 > "$s/motion.csv"
+```
+
+- Start with a contact sheet of a recording supplied by the user or a replay.
+  The 16 samples run left to right, then top to bottom; use `--crop W H X Y` for detail.
+- Measure a textured patch of static scenery without the HUD, cursor, hero or moving effects.
+  The CSV gives the shift from the previous decoded video frame, positive right and down, not the camera position or the engine tick.
+  Check a second patch and inspect `ambiguous`, `at-limit` or unusually high error samples before interpreting them.
+  Increase `--radius` only if nearby frames can genuinely move that far.
+- Measure the actor’s feet against that scenery, not the top of a changing sprite.
+  Subtract the background shift from the actor’s screen shift and divide by zoom to estimate world movement.
+  With a centered actor the background moves opposite to the actor’s world motion.
+  Check starts, turns, holds, door crossings and final poses, not just total travel time.
+  Repeated frames can be capture duplicates, pose holds or turn pauses; a 60 fps file does not establish 60 simulation ticks per second.
+
+For pixel comparisons use original PNG captures rather than compressed video frames.
+With `ref` and `native` set to matching PNG paths:
+
+```fish
+python3 hack/frames.py compare "$ref" "$native" _build/pair.png --crop 580x230+222+538
+```
+
+The panels are first image, second image and absolute RGB difference, at native scale.
+Use an unaligned comparison first so a placement bug stays visible.
+For incidental camera shifts only, add e.g. `--align 6` to search within six pixels and compare the overlap.
+Record the offset; a low sampled grayscale score is not a pixel match.
+Never align away the movement or UI position under test.
+
+## Correlate state with WineDbg
+
+For non-audio investigations, use the guarded session trace below as the pattern, not its audio addresses as gameplay probes.
+Verify the instruction and register layout for the installed build using the relevant RE notes before adding a local probe.
+Log the shared elapsed milliseconds, actor identity, world position, facing and the specific state under test (for example indoor flags) on the same update.
+Correlate with `actions.log` and the nearest frames on either side of the change.
+Trace both sides of a boundary and a control case; separate observed values from conclusions about the rule.
+Use an uninstrumented replay to measure timing because breakpoints can stall the game.
+
 ## Trace original sound effects and voices
 
 Use `bash hack/reference.sh start --trace-audio` instead of `start` when checking which sound a game action requests.
