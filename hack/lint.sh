@@ -109,10 +109,23 @@ lint_actionlint() {
 # Keep the existing linters repository-wide. Only enforce WSL on changed
 # lines, including tagged tests. The lint image has no Git executable.
 run_wsl() (
-    local base=${WSL_BASE:-HEAD} tmp
+    local base=${WSL_BASE:-} tmp upstream
+    if [[ -z $base ]]; then
+        if ! upstream=$(git rev-parse --verify --quiet refs/remotes/upstream/master) &&
+            ! upstream=$(git rev-parse --verify --quiet '@{upstream}') &&
+            ! upstream=$(git rev-parse --verify --quiet refs/remotes/origin/master); then
+            echo 'Cannot determine upstream. Fetch the base branch or set WSL_BASE to a local commit.' >&2
+            exit 1
+        fi
+        if ! base=$(git merge-base HEAD "$upstream"); then
+            echo 'No merge base found. Fetch more history or set WSL_BASE to a local commit.' >&2
+            exit 1
+        fi
+    fi
     if [[ $base =~ ^0+$ ]]; then
         base=$(git hash-object -t tree /dev/null) # first push
     fi
+    printf 'Checking Go whitespace against %s\n' "$base"
 
     tmp=$(mktemp -d)
     trap 'rm -f "$tmp/go.patch"; rmdir "$tmp"' EXIT
@@ -127,6 +140,7 @@ run_wsl() (
         ${VENDOR_MOUNT[@]+"${VENDOR_MOUNT[@]}"} \
         "${GO_CACHE_MOUNTS[@]}" \
         lint/golangci-lint run --enable-only=wsl_v5 --build-tags=playtest,gamedata \
+        --max-issues-per-linter=0 --max-same-issues=0 \
         --new-from-patch=/go.patch "$@" ./...
 )
 
@@ -177,7 +191,8 @@ lint_license() {
     printf "%s> Checking license headers%s\n" "$INFO" "$RESET"
 
     local missing=()
-    local file
+    local file tracked
+    tracked=$(git ls-files)
     while IFS= read -r file; do
         case "$file" in
             vendor/*) continue ;;
@@ -188,7 +203,7 @@ lint_license() {
         if ! head -n 5 "$file" | grep -Eq 'SPDX-License-Identifier:'; then
             missing+=("$file")
         fi
-    done < <(git ls-files)
+    done <<<"$tracked"
 
     if ((${#missing[@]} > 0)); then
         printf '%s! Missing SPDX license header in:%s\n' "$ERROR" "$RESET" >&2
