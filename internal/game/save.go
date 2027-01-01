@@ -49,6 +49,7 @@ type saveGame struct {
 	StoryActors       []storyActorState          `json:",omitempty"`
 	HeroScript        *savedScriptStats          `json:",omitempty"`
 	StoryChanges      map[uint32][][]story.Value `json:",omitempty"`
+	Counters          map[string]int             `json:",omitempty"`
 	Quests            []uint32
 	LatestQuest       int `json:",omitempty"` // one-based; zero for older saves
 	Status            map[uint32]uint32
@@ -60,6 +61,7 @@ type objectChange struct {
 	Kind     int
 	Broken   bool  `json:",omitempty"`
 	Unlocked bool  `json:",omitempty"`
+	Usable   *bool `json:",omitempty"`
 	Looted   []int `json:",omitempty"`
 }
 
@@ -190,6 +192,7 @@ func (g *Game) save(path string) error {
 		Taken:        slices.Collect(maps.Keys(g.bag.taken)), Doors: slices.Collect(maps.Keys(g.changedDoors)),
 		Dialogue: g.talk.Progress(), ActiveGoals: slices.Sorted(maps.Keys(g.talk.entries.Active)),
 		StoryChanges: g.talk.entries.Changes,
+		Counters:     g.counters,
 		Quests:       g.journal.entries, Status: g.journal.status,
 		LatestQuest: min(g.journal.latest+1, len(g.journal.entries)),
 	}
@@ -432,6 +435,8 @@ func (g *Game) restoreWorld(s *saveGame) error {
 			e.inside[id] = true
 		}
 	}
+
+	g.counters = s.Counters
 
 	return e.Restore(s.ActiveGoals, s.StoryChanges)
 }

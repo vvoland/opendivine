@@ -23,6 +23,44 @@ func (g *Game) storyCall(name string, args []story.Value) {
 	npcName := strings.TrimPrefix(args[0].Text, "NPC_")
 
 	switch name {
+	case "SetObjectBitProperty", "SetObjectProperty":
+		// sb_wt_use controls whether the placement accepts another click.
+		id, ok := e.Symbol(args[0])
+		if !ok || len(args) != 3 || args[1].Bits != 13 || args[2].Bits > 1 {
+			return
+		}
+
+		for i := range g.insts {
+			in := &g.insts[i]
+			if in.storyIndex != id+1 {
+				continue
+			}
+
+			enabled := args[2].Bits == 1
+			in.Interactive = enabled
+			g.recordObject(in)
+			key := placement{g.region, in.ordinal}
+			change := g.changedObjects[key]
+			change.Usable = &enabled
+			g.changedObjects[key] = change
+
+			return
+		}
+	case "IncrementCounter", "DecrementCounter":
+		if len(args) != 3 || args[0].Text != "ENGINE_GAME" {
+			return
+		}
+
+		if g.counters == nil {
+			g.counters = make(map[string]int)
+		}
+
+		delta := int(int32(args[2].Bits))
+		if name == "DecrementCounter" {
+			delta = -delta
+		}
+
+		g.counters[args[1].Text] += delta
 	case "StartHealing":
 		g.offerHealing(args[0])
 	case "SetStill":

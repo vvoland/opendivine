@@ -13,6 +13,7 @@ import (
 	"grono.dev/opendivine/internal/game/mover"
 	"grono.dev/opendivine/pkg/assets/nsound"
 	"grono.dev/opendivine/pkg/assets/objects"
+	"grono.dev/opendivine/pkg/assets/story"
 )
 
 func (g *Game) Update() error {
@@ -518,6 +519,16 @@ func (g *Game) transformObject(in *objectInst, next int, broken bool) bool {
 	}
 
 	g.recordObject(in)
+
+	if in.storyIndex != 0 && g.talk.entries != nil {
+		e := g.talk.entries
+		object, known := e.Lookup(story.SymbolObject, in.storyIndex-1)
+
+		class, found := e.Lookup(story.SymbolObjectClass, uint32(next))
+		if known && found {
+			e.emit("ObjectTransformed", object, class)
+		}
+	}
 
 	return true
 }

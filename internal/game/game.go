@@ -90,6 +90,7 @@ type Game struct {
 	steps              map[int16]nsound.Steps
 	talk               conversation
 	healing            healingService
+	counters           map[string]int
 	journal            journal
 	bag                inventory
 	hud                *hud

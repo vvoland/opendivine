@@ -68,9 +68,9 @@ func (g *Game) collect(in *objectInst) {
 	g.objectSound(in.ObjID, nsound.Move)
 	// Osiris identifies the placement, not the inventory class. Refreshing
 	// the bag or restoring a save must not fire the pickup again.
-	if id, named := in.state.StoryID(); named && g.talk.entries != nil {
+	if in.storyIndex != 0 && g.talk.entries != nil {
 		e := g.talk.entries
-		if object, ok := e.Lookup(story.SymbolObject, id); ok {
+		if object, ok := e.Lookup(story.SymbolObject, in.storyIndex-1); ok {
 			e.emit("NpcGetsObject", e.actors["Hero"], object)
 		}
 	}

@@ -110,6 +110,10 @@ func (g *Game) loadRegion(n int) error {
 				}
 
 				inst.state = state
+				if id, named := state.StoryID(); named {
+					inst.storyIndex = id + 1
+				}
+
 				if change, ok := g.changedObjects[placement{n, ordinal}]; ok {
 					g.restoreObject(&inst, change)
 					catID = inst.ObjID
@@ -134,6 +138,10 @@ func (g *Game) loadRegion(n int) error {
 					inst.landing = &dest
 					inst.Interactive = true
 				}
+			}
+
+			if use := g.changedObjects[placement{n, ordinal}].Usable; use != nil {
+				inst.Interactive = *use
 			}
 
 			// Rasterize the object's cube into the walkability grid
