@@ -19,19 +19,20 @@ import (
 )
 
 type npc struct {
-	name       string
-	actor      *character.Character
-	data       *agentclass.NPC
-	sprites    *npcSprites
-	facing     int // 0..15, north through west, south and east
-	action     int
-	loopAction bool
-	wait       int
-	walk       *mover.Mover
-	approach   *npcApproach
-	storyFrame string
-	route      []image.Point
-	scripted   bool
+	name         string
+	actor        *character.Character
+	data         *agentclass.NPC
+	sprites      *npcSprites
+	facing       int // 0..15, north through west, south and east
+	action       int
+	loopAction   bool
+	wait         int
+	walk         *mover.Mover
+	approach     *npcApproach
+	attackTarget *int // placement ID; zero is the hero
+	storyFrame   string
+	route        []image.Point
+	scripted     bool
 }
 
 type npcSprites struct {

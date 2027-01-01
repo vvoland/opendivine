@@ -37,6 +37,7 @@ func (n *npc) startFrame(id int) bool {
 
 		pc += len(cmd)
 		if cmd[0] == agentclass.OpScriptFrameStart && int(cmd[1]) == id {
+			n.attackTarget = nil
 			p.PC = pc
 			n.scripted = true
 			n.wait, n.walk, n.route, n.approach = 0, nil, nil, nil
@@ -52,6 +53,14 @@ func (n *npc) startFrame(id int) bool {
 // stepNPC returns whether the actor walked this tick. Yield after an action;
 // limit control transfers so even an empty loop cannot stall the game.
 func (g *Game) stepNPC(n *npc) bool {
+	if n.attackTarget != nil && !n.data.Hidden {
+		target := g.scriptTarget(*n.attackTarget)
+		if target != nil && n.data.WalkSpeed > 0 {
+			// Pursue the live target without advancing the script cursor.
+			return g.walkNPC(n, nil, target.X, target.Y, cellPx/2)
+		}
+	}
+
 	if n.wait > 0 {
 		n.wait--
 		return false

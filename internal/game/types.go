@@ -29,6 +29,7 @@ type sprite struct {
 
 // objectInst is one placed object in the world.
 type objectInst struct {
+	using         bool   // guard against a transform recursively using its own placement
 	storyIndex    uint32 // placement ID + 1 survives changes of catalogue class
 	ordinal       int    // placement order before sorting
 	pickup, taken bool

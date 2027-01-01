@@ -11,6 +11,21 @@ import (
 	"grono.dev/opendivine/pkg/assets/story"
 )
 
+func (g *Game) storyQuery(name string, args []story.Value) bool {
+	if name != "GetCounter" || len(args) != 3 || args[0].Text != "ENGINE_GAME" {
+		return false
+	}
+
+	value, ok := g.counters[args[1].Text]
+	if !ok {
+		return false
+	}
+
+	args[2].Bits = uint32(value)
+
+	return true
+}
+
 // Only engine calls reach this bridge. Scene scheduling, dialogue selection
 // and the distinction between opening and unlocking live in story procedures.
 func (g *Game) storyCall(name string, args []story.Value) {
@@ -72,7 +87,46 @@ func (g *Game) storyCall(name string, args []story.Value) {
 
 			return
 		}
-	case "IncrementCounter", "DecrementCounter":
+	case "Use":
+		id, ok := e.Symbol(args[0])
+		if !ok || args[0].Type != uint32(story.SymbolObject) || len(args) != 1 {
+			return
+		}
+
+		for i := range g.insts {
+			in := &g.insts[i]
+			if in.storyIndex == id+1 && !in.taken && !in.using {
+				in.using = true
+				g.useObject(in)
+				in.using = false
+
+				return
+			}
+		}
+	case "SetInvisibility":
+		if n := g.storyActor(args[0]); n != nil && len(args) == 2 && args[1].Bits <= 1 {
+			n.data.Hidden = args[1].Bits == 1
+			n.scripted = true
+		}
+	case "SetRunning":
+		if n := g.storyActor(args[0]); n != nil && len(args) == 2 && args[1].Bits <= 1 {
+			n.data.Running = args[1].Bits != 0 && !n.data.CannotRun
+			n.scripted = true
+		}
+	case "Attack_Direct":
+		if len(args) != 2 {
+			return
+		}
+
+		n, target := g.storyActor(args[0]), g.storyActor(args[1])
+		if n == nil || target == nil || n == target || n == &g.heroScript {
+			return
+		}
+
+		n.scripted = true
+		n.attackTarget = &target.data.ID
+		n.route, n.approach, n.walk = nil, nil, nil
+	case "CreateCounter", "IncrementCounter", "DecrementCounter":
 		if len(args) != 3 || args[0].Text != "ENGINE_GAME" {
 			return
 		}
@@ -82,6 +136,11 @@ func (g *Game) storyCall(name string, args []story.Value) {
 		}
 
 		delta := int(int32(args[2].Bits))
+		if name == "CreateCounter" {
+			g.counters[args[1].Text] = delta
+			return
+		}
+
 		if name == "DecrementCounter" {
 			delta = -delta
 		}
@@ -174,6 +233,16 @@ func (g *Game) storyCall(name string, args []story.Value) {
 func (g *Game) storyActor(v story.Value) *npc {
 	if v == g.talk.entries.actors["Hero"] && g.heroScript.data != nil {
 		return &g.heroScript
+	}
+
+	// Symbol names can use underscores where the placement has spaces.
+	if id, ok := g.talk.entries.Symbol(v); ok && v.Type == uint32(story.SymbolNPC) {
+		actors := g.npcs[g.region]
+		for i := range actors {
+			if actors[i].data.ID == int(id) {
+				return &actors[i]
+			}
+		}
 	}
 
 	return g.sceneActor(strings.TrimPrefix(v.Text, "NPC_"))

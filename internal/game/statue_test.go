@@ -127,3 +127,43 @@ func TestPlayPentagramCandle(t *testing.T) {
 	assert.Equal(t, loaded.insts[i].ObjID, 2991)
 	assert.Equal(t, loaded.counters[burning], 0)
 }
+
+func TestPlayFifthFlame(t *testing.T) {
+	t.Parallel()
+	p := playAt(t, 7616, 38928)
+	wicks := [][2]float64{{7614, 38841}, {7669, 38854}, {7636, 38884}, {7579, 38883}, {7560, 38851}}
+	for round := range 2 {
+		g := p.game
+		skeleton := g.sceneActor("Catacombs Skeleton")
+		assert.Assert(t, skeleton != nil)
+		assert.Equal(t, skeleton.data.Hidden, round == 0)
+		for i, pt := range wicks {
+			p.click(pt[0], pt[1])
+			lit := 0
+			for _, in := range g.insts {
+				if in.storyIndex >= 152 && in.storyIndex <= 156 && in.ObjID == 2981 {
+					lit++
+				}
+			}
+			want := i + 1
+			if round == 0 && want == len(wicks) {
+				want = 0
+			}
+			assert.Equal(t, lit, want, "round %d wick %d", round, i)
+			assert.Equal(t, skeleton.data.Hidden, round == 0 && i < 4)
+		}
+		if round == 0 {
+			path := filepath.Join(t.TempDir(), "summoned.json")
+			assert.NilError(t, g.save(path))
+			loaded, err := loadGame(g.cfg, path)
+			assert.NilError(t, err)
+			p.game = loaded
+		}
+	}
+	n := p.game.sceneActor("Catacombs Skeleton")
+	start := n.actor.Y
+	for range 32 {
+		p.step(0, 1)
+	}
+	assert.Assert(t, n.actor.Y > start && n.actor.Y < p.game.player.Y)
+}

@@ -133,6 +133,7 @@ type storyActorState struct {
 	Region, Facing int
 	X, Y           float64
 	Visible        *bool        `json:",omitempty"`
+	AttackTarget   *int         `json:",omitempty"`
 	Script         *savedScript `json:",omitempty"`
 }
 
@@ -156,6 +157,7 @@ func snapshotStoryActor(n *npc) storyActorState {
 
 	return storyActorState{
 		Name: n.name, ID: p.ID, Region: p.Region, Facing: n.facing, X: c.X, Y: c.Y, Visible: &visible,
+		AttackTarget: n.attackTarget,
 		Script: &savedScript{
 			savedScriptStats: savedScriptStats{Sight: p.Sight, Running: p.Running},
 			PC:               p.PC, Loop: p.Loop, Wait: n.wait, Frame: n.storyFrame,
@@ -471,6 +473,8 @@ func (g *Game) restoreScenes(s *saveGame) error {
 		n := &actors[i]
 
 		n.actor.X, n.actor.Y, n.facing, n.scripted = state.X, state.Y, state.Facing, true
+
+		n.attackTarget = state.AttackTarget
 		if state.Visible != nil {
 			n.data.Hidden = !*state.Visible
 		}
