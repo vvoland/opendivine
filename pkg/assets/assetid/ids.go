@@ -34,6 +34,9 @@ const (
 	CharacterStage     = 12
 )
 
+// Gold is the object class for currency in the object catalogue.
+const Gold = 773
+
 // APacked animation lists.
 const (
 	ObjectAnimations    = 1

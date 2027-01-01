@@ -6,6 +6,8 @@ import (
 	"encoding/binary"
 	"image"
 	"slices"
+
+	"grono.dev/opendivine/pkg/assets/assetid"
 )
 
 // Contents summarizes the inventory attached to one world placement.
@@ -79,7 +81,7 @@ func (c *Catalog) Container(s State, index, slots []byte) *Contents {
 			weight:   uint64(c.Entries[kind].Weight) * uint64(u16(slot[16:])) * uint64(count),
 		}
 		// Gold counts as one pile, not one item per coin (0x4af072).
-		if kind == 773 {
+		if kind == assetid.Gold {
 			count = 1
 		}
 

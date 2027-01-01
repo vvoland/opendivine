@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"gotest.tools/v3/assert"
+	"grono.dev/opendivine/pkg/assets/assetid"
 	"grono.dev/opendivine/pkg/assets/story"
 )
 
@@ -35,7 +36,7 @@ func TestPlayAskForHealing(t *testing.T) {
 	answer := g.talk.Answer()
 	stats := g.player.Startup
 	stats.HP = 30
-	g.bag.items = []int{773}
+	g.bag.items = []int{assetid.Gold}
 	const quote = "Healing will cost you 150 gold, proceed?"
 	assert.Equal(t, g.healing.message, quote)
 	g.clickHealing(image.Pt(137, 684))
@@ -51,7 +52,7 @@ func TestPlayAskForHealing(t *testing.T) {
 	e := g.talk.entries
 	joram := e.actors["Joram"]
 	for range 150 {
-		g.bag.items = append(g.bag.items, 773)
+		g.bag.items = append(g.bag.items, assetid.Gold)
 	}
 	g.offerHealing(joram)
 	g.clickHealing(image.Pt(544, 406))

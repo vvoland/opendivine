@@ -69,15 +69,13 @@ func (g *Game) answerHealing(accept bool) {
 
 	// Each unit of the gold class occupies one inventory index, even when
 	// shown as a single pile. Check the full fee before removing anything.
-	const gold = 773
-
 	var coins []int
 	for i, class := range g.bag.items {
 		if len(coins) == h.fee {
 			break
 		}
 
-		if class == gold {
+		if class == assetid.Gold {
 			coins = append(coins, i)
 		}
 	}
@@ -98,7 +96,7 @@ func (g *Game) answerHealing(accept bool) {
 	}
 
 	if len(coins) > 0 {
-		g.syncCarried(gold)
+		g.syncCarried(assetid.Gold)
 	}
 
 	stats := g.player.Startup
