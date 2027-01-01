@@ -710,6 +710,10 @@ func (g *Game) Draw(screen *ebiten.Image) {
 		}
 	}
 
+	if g.healing.message != "" {
+		g.drawHealing(screen)
+	}
+
 	if g.noticeTicks > 0 {
 		ebitenutil.DebugPrintAt(screen, g.saveNotice, 16, 96)
 	}

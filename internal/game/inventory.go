@@ -120,6 +120,12 @@ func (g *Game) handOver(event uint32) {
 	}
 
 	class := g.bag.items[i]
+	g.removeItem(i)
+	g.refreshAppearance()
+	g.syncCarried(class)
+}
+
+func (g *Game) removeItem(i int) {
 	for slot, idx := range g.bag.worn {
 		switch {
 		case idx == i:
@@ -147,9 +153,6 @@ func (g *Game) handOver(event uint32) {
 			delete(g.bag.positions, j)
 		}
 	}
-
-	g.refreshAppearance()
-	g.syncCarried(class)
 }
 
 type itemStack struct {

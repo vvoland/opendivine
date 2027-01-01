@@ -23,6 +23,8 @@ func (g *Game) storyCall(name string, args []story.Value) {
 	npcName := strings.TrimPrefix(args[0].Text, "NPC_")
 
 	switch name {
+	case "StartHealing":
+		g.offerHealing(args[0])
 	case "SetStill":
 		if args[0] == e.actors["Hero"] {
 			g.player.Step(0, 0, false)

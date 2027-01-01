@@ -89,6 +89,7 @@ type Game struct {
 	voicePlaying       func() bool
 	steps              map[int16]nsound.Steps
 	talk               conversation
+	healing            healingService
 	journal            journal
 	bag                inventory
 	hud                *hud

@@ -24,6 +24,11 @@ func (g *Game) Update() error {
 		g.showDebug = !g.showDebug
 	}
 
+	if g.healing.message != "" {
+		g.updateHealing()
+		return nil
+	}
+
 	if g.talk.Active() {
 		g.updateDialog()
 		return nil

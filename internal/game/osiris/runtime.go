@@ -66,6 +66,26 @@ func (r *Runtime) rows(n *story.Node) ([][]story.Value, bool) {
 	return r.story.Databases[n.Database-1].Rows, true
 }
 
+// FirstInt reads the first integer field after a key from the current facts,
+// including any changes made by story actions or restored from a save.
+func (r *Runtime) FirstInt(name string, key story.Value) (int, bool) {
+	for _, f := range r.functions[name] {
+		n := r.node(f.ID)
+		if n == nil {
+			continue
+		}
+
+		rows, _ := r.rows(n)
+		for _, row := range rows {
+			if len(row) >= 2 && row[0] == key && !row[1].Null && row[1].Type == 1 {
+				return int(int32(row[1].Bits)), true
+			}
+		}
+	}
+
+	return 0, false
+}
+
 func (r *Runtime) update(n *story.Node, args []story.Value, remove bool, depth int) {
 	rows, ok := r.rows(n)
 	if !ok || r.Live[n.Name] != nil {
