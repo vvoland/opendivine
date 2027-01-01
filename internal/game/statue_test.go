@@ -9,6 +9,9 @@ import (
 	"testing"
 
 	"gotest.tools/v3/assert"
+
+	"grono.dev/opendivine/pkg/assets/nsound"
+	"grono.dev/opendivine/pkg/assets/objects"
 )
 
 func playAt(t *testing.T, x, y float64) *playtest {
@@ -28,6 +31,8 @@ func TestPlayStatueTurn(t *testing.T) {
 	p := playAt(t, 6688, 4944)
 
 	g := p.game
+	sounds := make(map[nsound.Key]int)
+	g.playSound = func(key nsound.Key) { sounds[key]++ }
 	g.Layout(1024, 768)
 	hover := func() int { return g.worldTargetAt(512+6730-int(g.camX), 384+4896-int(g.camY)) }
 	for i := range g.insts {
@@ -54,6 +59,8 @@ func TestPlayStatueTurn(t *testing.T) {
 				assert.Assert(t, !restored.Interactive)
 				assert.Equal(t, hover(), -1)
 				checkStatueTrigger(t, p)
+				assert.Equal(t, sounds[nsound.Key{Domain: nsound.Story, Object: 518}], 4)
+				assert.Equal(t, sounds[nsound.Key{Object: 94}], 1)
 
 				return
 			}
@@ -70,9 +77,15 @@ func checkStatueTrigger(t *testing.T, p *playtest) {
 
 	g := p.game
 	turn := func(x, y float64, count int) {
+		i := g.objectAtWorld(x, y, true)
+		assert.Assert(t, i >= 0)
 		for range count {
+			assert.Assert(t, g.insts[i].Interactive)
 			p.click(x, y)
 		}
+		assert.Equal(t, g.insts[i].ObjID, 1343)
+		assert.Assert(t, !g.insts[i].Interactive)
+		assert.Equal(t, g.insts[i].state.Flags&objects.SWorldUse, uint32(0))
 	}
 
 	p.click(6688, 5040)

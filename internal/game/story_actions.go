@@ -7,6 +7,7 @@ import (
 	"math"
 	"strings"
 
+	"grono.dev/opendivine/pkg/assets/nsound"
 	"grono.dev/opendivine/pkg/assets/objects"
 	"grono.dev/opendivine/pkg/assets/story"
 )
@@ -38,70 +39,53 @@ func (g *Game) storyCall(name string, args []story.Value) {
 	npcName := strings.TrimPrefix(args[0].Text, "NPC_")
 
 	switch name {
+	case "PlaySound", "PlaySoundAtObject":
+		// The bank only retains keys with a zero middle word.
+		if g.playSound == nil || len(args) != 5 || args[3].Bits != 0 {
+			return
+		}
+
+		if name == "PlaySoundAtObject" && g.storyObject(args[0]) == nil {
+			return
+		}
+
+		g.playSound(nsound.Key{Domain: nsound.Domain(args[1].Bits), Object: int(args[2].Bits), Event: nsound.Event(args[4].Bits)})
 	case "LaunchTimer":
 		if len(args) == 3 && args[0].Text == "ENGINE_GAME" && int32(args[2].Bits) >= 0 {
 			g.timers = append(g.timers, storyTimer{Name: args[1].Text, Remaining: args[2].Bits})
 		}
 	case "SetObjectVisibility":
-		id, ok := e.Symbol(args[0])
-		if !ok || len(args) != 2 || args[1].Bits > 1 {
+		in := g.storyObject(args[0])
+		if in == nil || len(args) != 2 || args[1].Bits > 1 {
 			return
 		}
 
-		for i := range g.insts {
-			in := &g.insts[i]
-			if in.storyIndex != id+1 {
-				continue
-			}
-
-			visible := args[1].Bits == 1
-			in.setVisible(visible)
-			g.recordObject(in)
-			key := placement{g.region, in.ordinal}
-			change := g.changedObjects[key]
-			change.Visible = &visible
-			g.changedObjects[key] = change
-
-			return
-		}
+		visible := args[1].Bits == 1
+		in.setVisible(visible)
+		g.recordObject(in)
+		key := placement{g.region, in.ordinal}
+		change := g.changedObjects[key]
+		change.Visible = &visible
+		g.changedObjects[key] = change
 	case "SetObjectBitProperty", "SetObjectProperty":
 		// sb_wt_use controls whether the placement accepts another click.
-		id, ok := e.Symbol(args[0])
-		if !ok || len(args) != 3 || args[1].Bits != objects.SWorldUseBit || args[2].Bits > 1 {
+		in := g.storyObject(args[0])
+		if in == nil || len(args) != 3 || args[1].Bits != objects.SWorldUseBit || args[2].Bits > 1 {
 			return
 		}
 
-		for i := range g.insts {
-			in := &g.insts[i]
-			if in.storyIndex != id+1 {
-				continue
-			}
-
-			enabled := args[2].Bits == 1
-			in.setWorldUse(enabled)
-			g.recordObject(in)
-			key := placement{g.region, in.ordinal}
-			change := g.changedObjects[key]
-			change.Usable = &enabled
-			g.changedObjects[key] = change
-
-			return
-		}
+		enabled := args[2].Bits == 1
+		in.setWorldUse(enabled)
+		g.recordObject(in)
+		key := placement{g.region, in.ordinal}
+		change := g.changedObjects[key]
+		change.Usable = &enabled
+		g.changedObjects[key] = change
 	case "Use":
-		id, ok := e.Symbol(args[0])
-		if !ok || args[0].Type != uint32(story.SymbolObject) || len(args) != 1 {
-			return
-		}
-
-		for i := range g.insts {
-			in := &g.insts[i]
-			if in.storyIndex == id+1 && !in.taken && !in.using {
-				in.using = true
-				g.useObject(in)
-				in.using = false
-
-				return
-			}
+		if in := g.storyObject(args[0]); in != nil && len(args) == 1 && !in.using {
+			in.using = true
+			g.useObject(in)
+			in.using = false
 		}
 	case "SetInvisibility":
 		if n := g.storyActor(args[0]); n != nil && len(args) == 2 && args[1].Bits <= 1 {
@@ -228,6 +212,21 @@ func (g *Game) storyCall(name string, args []story.Value) {
 	case "StartMonologue":
 		g.storySpeech(args[1].Text)
 	}
+}
+
+func (g *Game) storyObject(v story.Value) *objectInst {
+	id, ok := g.talk.entries.Symbol(v)
+	if !ok || v.Type != uint32(story.SymbolObject) {
+		return nil
+	}
+
+	for i := range g.insts {
+		if g.insts[i].storyIndex == id+1 && !g.insts[i].taken {
+			return &g.insts[i]
+		}
+	}
+
+	return nil
 }
 
 func (g *Game) storyActor(v story.Value) *npc {

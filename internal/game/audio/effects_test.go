@@ -28,6 +28,8 @@ func TestShippedSoundEffects(t *testing.T) {
 		name   string
 	}{
 		{nsound.Objects, 182, nsound.Use, 0, "ChestOpen.wav"},
+		{nsound.Objects, 94, nsound.Use, 0, "StatueLiftOff.wav"},
+		{nsound.Story, 518, 0, 0, "StatueMechanism.wav"},
 		{nsound.Objects, 773, nsound.Move, 0, "Coin2.wav"},
 		{nsound.Objects, 182, nsound.Close, 0, "ChestClose.wav"},
 		{nsound.Objects, 139, nsound.Break, 0.1, "BarrelBreak.wav"},

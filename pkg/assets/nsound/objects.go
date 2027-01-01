@@ -25,6 +25,7 @@ const (
 	Objects Domain = 0
 	Actors  Domain = 1
 	UI      Domain = 2
+	Story   Domain = 7
 )
 
 type Key struct {
@@ -40,7 +41,7 @@ type Variant struct {
 
 type Bank map[Key][]Variant
 
-// Decode retains object one-shots, shared actor footsteps and UI sounds.
+// Decode retains object one-shots, shared actor footsteps, UI and story sounds.
 // Other domains can have the same object and event numbers.
 func Decode(data []byte) (Bank, error) {
 	bank := make(Bank)
@@ -61,7 +62,7 @@ func Decode(data []byte) (Bank, error) {
 		case Actors:
 			// tiles.dat references shared actor events from 1000 onward.
 			keep = key.Object == 0 && key.Event >= 1000
-		case UI:
+		case UI, Story:
 			keep = true
 		}
 
