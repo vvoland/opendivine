@@ -1,0 +1,1232 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenDivine · Development log</title>
+<style>
+  :root { color-scheme: dark; --gold: #efc27e; --muted: #bec5bb; }
+  body { margin: auto; max-width: 56rem; padding: 3rem 5%; background: #141917; color: #f5f0e5; font: 1.05rem/1.6 system-ui, sans-serif; }
+  header, article { border-bottom: 1px solid #39423d; padding-bottom: 1.5rem; }
+  article { padding-top: 1.5rem; }
+  h1, h2 { font: normal clamp(1.55rem, 4vw, 2.15rem)/1.2 Georgia, serif; margin: .35rem 0; }
+  h1 { font-size: clamp(2.4rem, 8vw, 4rem); }
+  time, header small { color: var(--gold); font: .85rem monospace; letter-spacing: .08em; text-transform: uppercase; }
+  figure { margin: 1.5rem 0; }
+  img, video { display: block; width: 100%; height: auto; }
+  a { color: var(--gold); }
+  figcaption, footer { font-size: .92rem; color: var(--muted); margin-top: .75rem; }
+  strong { color: #9dddbd; }
+  code { overflow-wrap: anywhere; }
+  .field-notes > summary { cursor: pointer; color: var(--gold); padding: 1.25rem 0; }
+  .field-notes { border-bottom: 1px solid #39423d; }
+</style>
+<header>
+  <small>Development log</small>
+  <h1>OpenDivine</h1>
+  Rebuilding Divine Divinity in Go and checking how it plays against the original.
+</header>
+<main>
+  <!-- Add new milestones above the latest entry. -->
+  <article id="aisle-door">
+    <time datetime="2026-12-26">26 Dec 2026</time>
+    <h2>Why won’t he walk to the door?</h2>
+    <p>We closed the <a href="#quest-key">quest log</a>, walked past Joram’s table and clicked the door, then the cobbles outside.</p>
+    <p>In Divine Divinity we were just in time to hear “Mardaneus my poor old friend! What are you doing outside?”
+    In OpenDivine we were still standing next to the wall lamp.</p>
+    <p>Had we missed the handle? We moved the pointer away and brought it back until the word <strong>Door</strong> appeared.
+    We clicked. Our warrior didn’t take a single step.</p>
+    <figure>
+      <svg viewBox="0 0 640 304" role="img" aria-label="OpenDivine movement check. The door is down and left of the warrior. All four available first steps go to the right, away from the door." style="display:block;width:100%;height:auto;background:#202924">
+        <path d="M380 96 L131 263" stroke="#efc27e" stroke-width="2" stroke-dasharray="5 6"/>
+        <rect x="119" y="240" width="24" height="46.5" rx="3" fill="#513d26" stroke="#efc27e" stroke-width="2"/>
+        <path d="M380 96 L428 48 M380 96 L476 48 M380 96 H428 M380 96 L428 192" fill="none" stroke="#9dddbd" stroke-width="3"/>
+        <g fill="#9dddbd">
+          <circle cx="428" cy="48" r="6"/><circle cx="476" cy="48" r="6"/>
+          <circle cx="428" cy="96" r="6"/><circle cx="428" cy="192" r="6"/>
+        </g>
+        <circle cx="380" cy="96" r="8" fill="#f5f0e5"/>
+        <g font-size="19">
+          <text x="360" y="91" text-anchor="end" fill="#f5f0e5">Warrior</text>
+          <text x="102" y="276" text-anchor="end" fill="#efc27e">Door</text>
+          <text x="448" y="103" fill="#9dddbd">Legal first steps</text>
+        </g>
+      </svg>
+      <figcaption>The four moves OpenDivine allows from the spot beside the lamp. The gold line points straight at the closed door. Even the step down and to the right leaves us farther away.</figcaption>
+    </figure>
+    <p>Our walker has a rule: every step has to bring us closer. From here that rules out every move we can make.</p>
+    <p>We tried giving him a little help. One extra click to walk down the aisle first, and we could open the door and get out.
+    We’ve saved the awkward starting spot as a failing playtest. The next trick is getting him to take that detour on his own.</p>
+    <footer>OpenDivine · <code>b123845</code> · Aisle playtest · <code>e1be540</code></footer>
+  </article>
+
+  <article id="quest-key">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>Did Joram give us a quest?</h2>
+    <p>We turned down the <a href="#healing-quote">offer of healing</a> and asked about the village instead.
+    Joram told us something was terribly wrong with Mardaneus. We said goodbye, pressed J and waited.</p>
+    <p>In OpenDivine we had a quest. In the original we were still standing by the table.</p>
+    <p>We’d picked J for journal. The game calls it a quest log, and its list of keyboard shortcuts goes on a little longer than we thought.
+    The list we’d been reading stops at action 20. The one in <code>keylist.txt</code> goes all the way to 40.
+    There at number 24 was our missing key: <strong>Q</strong>.</p>
+    <figure>
+      <a href="quest-q.jpg"><img src="quest-q.jpg" width="760" height="336" alt="The first quest in both games is Restore Mardaneus’ sanity. Both entries say that a demon may have possessed the healer. The original also shows a gold pin and the time of day."></a>
+      <figcaption>Pressing Q after saying goodbye. Divine Divinity under Wine above, OpenDivine below. We could leave the conversation without offering to help and still come away with a job.</figcaption>
+    </figure>
+    <p>We pressed Q again to close the book, then clicked the little red book on the original game’s bottom bar.
+    Same words, same time, no gold pin. Our reminder disappears after the first read too, though we still need the book button and the clock.</p>
+    <footer>OpenDivine · <code>b123845</code> · Private replay tools · <code>2af5118</code></footer>
+  </article>
+
+  <article id="cellar-coins">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>What did we just close?</h2>
+    <p>We went looking for <a href="#healing-quote">Joram’s 150 gold</a> and found 25 around the corner from the bed.</p>
+    <p>At first we looked for loose coins on the cellar floor. None of the hundreds of piles in the world data were anywhere near us.
+    The chest against the wall had a number that led to a second list, this time of things <em>inside</em> other things.
+    There was one pile. How much was in it?</p>
+    <figure>
+      <a href="cellar-coins.jpg"><img src="cellar-coins.jpg" width="904" height="338" alt="The same chest inventory in both games. Hovering over the coins near the right edge brings up Pile of Gold (25)."></a>
+      <figcaption>Divine Divinity under Wine on the left, OpenDivine on the right. We clicked the empty space on the left of the panel first. The coins stayed put until we clicked the pile itself.</figcaption>
+    </figure>
+    <p>We took the gold, hit the X and clicked the chest to check that it was empty. In OpenDivine the window came back. In the original it didn’t.</p>
+    <figure>
+      <a href="cellar-lid.jpg"><img src="cellar-lid.jpg" width="908" height="388" alt="Two rows of three views of the chest at the warrior’s feet. The lid stands upright, shuts, then stands upright again as the window reappears."></a>
+      <figcaption>Original above, OpenDivine after the fix below. Read across from the X to the next two clicks. Watch the lid against the wall, then the corner of the window at the top left.</figcaption>
+    </figure>
+    <p>The X closes the window. We still have to shut the lid ourselves.
+    We’d been fading the whole chest to show it was open, but the game has three pictures for it: shut, halfway up and wide open.
+    We now leave it on that last picture until the next click.</p>
+    <p>The original even tells us “Contains Nothing” before we open it again. Ours just says “Chest”.
+    We can take the 25 gold once, but we haven’t tackled chests full of different items yet.</p>
+    <footer>OpenDivine · <code>e6509d0</code> · Private replay tools · <code>642e69c</code></footer>
+  </article>
+
+  <article id="healing-quote">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>How much to heal a perfectly healthy warrior?</h2>
+    <p>Joram wants 150 gold. We haven’t picked up a single coin.</p>
+    <p>We tried the second reply on our <a href="#joram-across-the-room">return visit</a>.
+    In both games Joram asked if we needed anything else, and the offer to heal us disappeared.
+    If we’d compared just the conversation at the bottom of the screen, we’d have called it a match.</p>
+    <p>In the middle of the screen, the original was waiting for us to agree to a price.</p>
+    <figure>
+      <a href="healing-quote.jpg"><img src="healing-quote.jpg" width="904" height="348" alt="Four views of the payment prompt. Both games quote 150 gold with a tick and a cross. Clicking the tick brings up an insufficient gold notice with a single button."></a>
+      <figcaption>Top: Divine Divinity under Wine. Bottom: OpenDivine after the fix. Left: ask for healing. Right: accept the fee with empty pockets. The conversation stays open behind both prompts.</figcaption>
+    </figure>
+    <p>We had the price down as part of the shop inventory. An easy mistake to make: the game stores it right next to the number that tells it which goods to stock.
+    It even gives Joram two prices of 150. Which one pays for healing?</p>
+    <p>The clue was a better friend. The story gives the biggest discount to someone the healer likes enough to treat for free.
+    One price drops to zero. The other can still be 100. We followed the first number all the way to the little box that asks if we want to pay.</p>
+    <p>OpenDivine now gives us that choice. We’ve checked the discount with a test, but the only payment we’ve tried in both games is one we couldn’t afford.</p>
+    <footer>OpenDivine · <code>787808f</code> · Private replay tools · <code>61d3f79</code></footer>
+  </article>
+
+  <article id="joram-across-the-room">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>Can Joram talk to you through a wall?</h2>
+    <p>Yes. But you can’t click him back.</p>
+    <p>We climbed the <a href="#ladder-hatch">ladder</a> twice with a fresh warrior.
+    The first time we waited at the hatch, then went straight back down. Not a word.
+    The second time we walked towards the table. Joram called out before we could see him.</p>
+    <figure>
+      <a href="partition-greeting.jpg"><img src="partition-greeting.jpg" width="1362" height="324" alt="Three views of the partition. Only the middle view shows Joram standing by the shelves on the far side."></a>
+      <figcaption>During the greeting, from left to right: Divine Divinity under Wine, OpenDivine before the fix, OpenDivine after it. Look between the shelves and the partition. The room stays visible even when the man disappears.</figcaption>
+    </figure>
+    <p>Walking into the area by the table starts the greeting. It doesn’t matter whether you can see the speaker.
+    Clicking a villager is different. We were drawing Joram through the wall, then making you walk right up to him as if you were trying to pull a lever.</p>
+    <p>So we said goodbye, rounded the corner and stopped by the candle.
+    Joram came into view. He didn’t repeat his welcome, but one click from across the room was enough to get his attention.</p>
+    <figure>
+      <a href="joram-return.jpg"><img src="joram-return.jpg" width="2048" height="768" alt="The warrior stands beside the table in both games. Joram is visible at the far wall and offers information about the village, healing and a farewell."></a>
+      <figcaption>Left: Divine Divinity under Wine. Right: OpenDivine. Same warrior class, same farewell, same second conversation. Neither warrior had to leave the table to ask another question.</figcaption>
+    </figure>
+    <p>We nearly missed the second difference. We got the right greeting, but the wrong questions.
+    Even if you leave without asking who Joram is, the game remembers that you’ve spoken. And it knows which villagers can heal.
+    We now check both before offering replies. You can click the replies too, including the second line of a long question.</p>
+    <p>Getting the offer is one thing. We haven’t checked what happens when you ask for healing at full health.</p>
+    <footer>Greeting comparison · <code>aa9d16d</code> and <code>54e870e</code> · Return visit · <code>4382656</code> · Private replay tools · <code>6587b78</code></footer>
+  </article>
+
+  <article id="ladder-hatch">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>Which way back to the cellar?</h2>
+    <p>We sent two warriors around the wall at the foot of the <a href="#cellar-pair-dec25">bed</a>, up the ladder and straight back down again.
+    At the end of the first run, one of them was still upstairs.</p>
+    <p>Rewinding the recording gave it away.
+    In the original, one click had walked the warrior up to the ladder.
+    The click we meant for the hatch had only just taken him upstairs.
+    In OpenDivine he was already close enough to climb when we clicked the ladder.</p>
+    <figure>
+      <a href="ladder-hatch-labels.jpg"><img src="ladder-hatch-labels.jpg" width="904" height="620" alt="Both games label the ladder between two torches downstairs and the wooden hatch beside the table upstairs. The healer is visible beyond the partition only in OpenDivine."></a>
+      <figcaption>Left: Divine Divinity under Wine. Right: OpenDivine. Top: ready to climb. Bottom: ready to go back down. Look just below the pointer beside the dishes on the table.</figcaption>
+    </figure>
+    <p>That little <b>HATCH</b> label matters.
+    The wood blends into the floor, and our debug readout could name a piece of scenery instead of the object you’d click.
+    OpenDivine now shows the name of the usable object beside the pointer, using the installed catalog and font.
+    Move onto bare floor and the name disappears. F5 brings back the inspector.</p>
+    <p>With the extra approach click in the original, both warriors came back down beside the ladder.
+    We still need to walk them all the way back to bed to check how much of the corridor stays visible.
+    Upstairs there’s another difference: we can see a man on the other side of the partition in OpenDivine. Should we?</p>
+    <footer>OpenDivine opening build · <code>aa9d16d</code> · Private replay tools · <code>8622e28</code></footer>
+  </article>
+
+  <article id="cellar-pair-dec25">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>How much of the cellar should you see from bed?</h2>
+    <p>Our warrior can walk all the way to Thelyron’s stairs in a test.
+    Put him back beside his bed, though, and you can spot a difference before he takes a single step.</p>
+    <figure>
+      <a href="cellar-pair-dec25.jpg"><img src="cellar-pair-dec25.jpg" width="2048" height="768" alt="The original shows the warrior in a dim pool of light with an ornate status bar below. OpenDivine reveals the cobwebs and more of the corridor to the left, with debug text instead of the bar."></a>
+      <figcaption>Left: Divine Divinity under Wine. Right: the OpenDivine opening build. Two fresh warriors at 1024 × 768, before moving. Select the image to enlarge.</figcaption>
+    </figure>
+    <p>Look at the torch on the wall to the warrior’s left.
+    In the original, the stonework fades into black just beyond it.
+    In our build you can already see another torch and a great white cobweb.
+    And where the original puts your health, mana and inventory controls, we’ve got an empty strip of floor and darkness.</p>
+    <p>We used the menus in both games, chose the warrior and let the room settle without touching the movement keys.
+    That gives us a repeatable starting point, but one frame can’t tell us whether the extra visibility comes from the lighting or from how the game reveals unexplored ground.</p>
+    <p><b>Next experiment:</b> Walk to the ladder and back. Does the extra stretch of corridor stay visible once the warrior returns to bed?</p>
+    <footer>OpenDivine opening build · <code>8601bf4</code> · Private replay tools · <code>02c009a</code></footer>
+  </article>
+
+  <article id="four-lids">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>How do you open four tombs and still come up one short?</h2>
+    <p>We tried to cheat the catacombs.
+    Open the first tomb, close it, open it again.
+    Then open two more.
+    That’s four openings. Would the game let us downstairs?</p>
+    <figure>
+      <svg viewBox="0 0 640 342" role="img" aria-label="Tomb positions from the replay. The first tomb is northwest of the passage, the second northeast, the third southeast and the fourth southwest. We tried the passage after the third, then returned after the fourth." style="display:block;width:100%;height:auto;background:#202924">
+        <g fill="none" stroke="#9dddbd" stroke-width="2" stroke-dasharray="5 6">
+          <path d="M250 65 L570 76 L389 269 L306 163"/>
+          <path d="M306 163 L64 269" stroke="#efc27e"/>
+        </g>
+        <g fill="#294d40" stroke="#9dddbd" stroke-width="2">
+          <circle cx="250" cy="65" r="21"/><circle cx="570" cy="76" r="21"/><circle cx="389" cy="269" r="21"/>
+          <circle cx="64" cy="269" r="21" fill="#513d26" stroke="#efc27e"/>
+          <rect x="281" y="149" width="50" height="28" rx="4" fill="#513d26" stroke="#efc27e"/>
+        </g>
+        <g fill="#f5f0e5" font-size="21" text-anchor="middle">
+          <text x="250" y="72">1</text><text x="570" y="83">2</text><text x="389" y="276">3</text><text x="64" y="276">4</text>
+          <text x="250" y="29">Opened twice</text>
+          <text x="306" y="135" fill="#efc27e">Still locked</text>
+          <text x="115" y="319" fill="#efc27e">The missing tomb</text>
+        </g>
+      </svg>
+      <figcaption>OpenDivine replay · Tomb positions from the installed map. The lines show the order of our visits, not walkable paths. We tried the central passage before taking the gold detour.</figcaption>
+    </figure>
+    <p>The lid wouldn’t budge.
+    The story remembers <em>which</em> tombs you’ve disturbed.
+    We walked southwest, opened the one we’d skipped and doubled back.
+    This time the eastern of the two central tombs opened with an announcement.
+    Another click took us downstairs. Its neighbour stayed locked.</p>
+    <p>For a while our test could solve this puzzle only because it put the hero beside each lid.
+    The way in was the real snag: turn east too soon and the warrior walks into a wall.
+    Now he crosses the first threshold before turning, and the same replay that starts beside Joram’s cellar bed takes him all the way to Thelyron’s stairs.</p>
+    <footer>Deterministic replay · <code>e24977a</code> · We haven’t tried the trick in the original yet.</footer>
+  </article>
+
+  <article id="healer-at-the-door">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>The healer who opened the door and stopped</h2>
+    <p>Mardaneus had agreed to help. He’d walked back to his desk, come to the front door and opened it.
+    We gave him another 120 ticks. He never stepped outside.
+    Lanilor was still frozen.</p>
+    <p>If you’ve seen <a href="#freeze">the earlier recording</a>, you’ll remember the moment Lanilor turns blue.
+    Getting him out of the ice meant answering a deceptively small question: who tells Mardaneus to take the next step?</p>
+    <p>We were waiting for another order from the story.
+    The walk outside was already there, in the very next block of Mardaneus’s own script.
+    The original interpreter advances past the end of one block <em>before</em> it tells the story that the job is done.
+    Unless the story sends him somewhere else, he can keep going.</p>
+    <p>We changed the interpreter rather than giving this particular healer a shove.
+    In the replay he now walks through the door, the hero follows, and the spell lands.
+    Our favourite check comes after the rescue: say goodbye and catch Lanilor before he leaves.
+    He greets you normally.</p>
+    <footer>Script investigation · <code>b49fe1e</code> · Rescue replay · <code>940e983</code> and <code>b32c83e</code>. The earlier clip shows the freeze, not the rescue.</footer>
+  </article>
+
+  <details class="field-notes" id="opening-notes">
+    <summary>Open the overnight notebook · 72 short progress reports</summary>
+    <p>These are the original notes as each experiment landed, newest first.
+    Some limitations were fixed by the next morning.
+    Jump to <a href="#cellar-to-george">George’s herb quest</a>, <a href="#rescue-timer">Lanilor’s rescue</a>, <a href="#orb-portal-walk">the orb portal</a> or <a href="#thelyron-attack">Thelyron</a>.</p>
+  <article id="four-tomb-walk">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>All four tombs on foot</h2>
+    <p>Cross the first doorway before turning east to the second door.
+    Open the four outer tombs clockwise from the northwest.
+    Reopening one doesn’t count twice: the central passage stays locked after three distinct tombs.</p>
+    <p>After the fourth, open the eastern of the two central tombs, dismiss the announcement and click it again to descend.
+    The replay now reaches the stairs outside Thelyron’s room from Joram’s cellar without moving the hero by hand or reloading the map.
+    Joram’s quest is still active there; the encounter itself is still tested separately.</p>
+  </article>
+
+  <article id="portal-to-mummy-tomb">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>Down to the mummy tomb with Joram’s quest</h2>
+    <p>After crossing the orb portal, take the nearby cave entrance rather than the newly unlocked south door.
+    Follow the passage west through three doors and take the stairs down.</p>
+    <p>The installed-data replay now walks all the way from Joram’s cellar to the mummy tomb with his quest still active.
+    The separate puzzle test still moves the hero between tombs, so the walk to the first one is next.</p>
+  </article>
+
+  <article id="orb-portal-walk">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>Through the orb portal from Joram’s cellar</h2>
+    <p>The replay now carries both remaining orbs back through the northern door, past the pentagram and around the western loop to the pedestal room.
+    The first orb is still on the east pedestal, so place the other two on the west and north pedestals.</p>
+    <p>The last placement starts the countdown.
+    Once the hero steps through, the portal disappears and Joram’s quest stays active on the other side.</p>
+  </article>
+
+  <article id="northern-orb-walk">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>All three magic orbs accounted for</h2>
+    <p>Circle east from the second orb and follow the passage north.
+    Open the door at the bend and turn northwest to pick up the last orb.</p>
+    <p>The replay from Joram’s cellar ended with two orbs in inventory and the first still on the east pedestal.
+    Joram’s quest stayed active.
+    The walk back to place the remaining pair is next.</p>
+  </article>
+
+  <article id="second-orb-walk">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>Back through the pentagram room to the second orb</h2>
+    <p>Leave the pedestal room by the south door and retrace the loop through the western gate.
+    Cross the pentagram room, take the south exit and follow the wall east.</p>
+    <p>The replay picked up the second orb with the first still on the east pedestal and Joram’s quest active.
+    The northern orb is the last one to find.</p>
+  </article>
+
+  <article id="orb-pedestal-walk">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>The first magic orb reaches its pedestal</h2>
+    <p>Leave the pentagram through the west door and follow the corridor past the pedestal room.
+    Take the far western gate, then turn east and enter the room from the south.</p>
+    <p>The replay carried the orb all the way from the pentagram and placed it on the east pedestal.
+    The same orb left the inventory, and Joram’s quest stayed active.
+    We still need to reach the other two orbs on this walk.</p>
+  </article>
+
+  <article id="catacomb-orb-walk">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>From the cellar to the first magic orb</h2>
+    <p>Pass through the first two doors under the dragon statues and follow the corridor east.
+    Go through the eastern gate, loop south and approach the pentagram from below.</p>
+    <p>The replay picked up the orb with Joram’s quest still active, without a map reload or a jump between rooms.
+    The walk from here to the orb’s pedestal still needs testing.</p>
+  </article>
+
+  <article id="rescue-to-statues">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>From Joram’s cellar to the catacombs in one walk</h2>
+    <p>Ask Joram about Mardaneus, rescue Lanilor and speak to Mardaneus again.
+    Follow the path north of the well to the northwest dragon.
+    Turn the dragons clockwise around the square, clicking each one 6, 5, 1 and 9 times in turn.</p>
+    <p>The replay descended through the central platform without a map reload.
+    Lanilor’s rescue was complete and Joram’s request was still active.
+    The route deeper into the catacombs still needs to be connected to this walk.</p>
+  </article>
+
+  <article id="mardaneus-turn-in">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>Mardaneus’s farewell can complete Joram’s quest</h2>
+    <p>Accept Joram’s request, defeat Thelyron, then finish a conversation with Mardaneus.
+    Saying goodbye to Joram instead doesn’t turn the quest in.</p>
+    <p>An isolated test verified the turn-in with both quest states supplied.
+    The dungeon replay still leaves an unaccepted quest alone.
+    We haven’t played the full route from Joram’s offer to the turn-in yet.</p>
+  </article>
+
+  <article id="aleroth-return">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>Back in Aleroth, Mardaneus can talk about Thelyron</h2>
+    <p>Walk southwest from the surface pit and speak to Mardaneus.
+    You can ask about Thelyron, acknowledge the cure or say goodbye.</p>
+    <p>The replay started at the dungeon stairs and skipped Joram’s offer and Lanilor’s rescue.
+    Saying goodbye kept quest 5 complete and left quest 2 unset.
+    We still need to test the turn-in after accepting Joram’s quest.</p>
+  </article>
+
+  <article id="necro-cave-exit">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>Back to the surface after Thelyron</h2>
+    <p>Head east through the three cave doors, keeping south of the first doorway.
+    Take the stairs to the orb chamber, then climb the ladder to the east.</p>
+    <p>The replay reached the surface beside the pit with quest 5 complete.
+    It started at Thelyron’s stairs, so it hasn’t tested the earlier quest offer or the return conversation with Mardaneus.</p>
+  </article>
+
+  <article id="necro-cave-return">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>Out of the mummy tomb and back into the cave</h2>
+    <p>From the central tombs, bear east rather than going straight north.
+    Loop back west, open the two doors and take the stairs into the necromancer cave.</p>
+    <p>The replay reached the cave with quest 5 complete, without repositioning the hero after the confrontation.
+    The walk from there back to Aleroth is still unverified.</p>
+  </article>
+
+  <article id="mummy-return">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>Back through the eight doors to the mummy tomb</h2>
+    <p>After escaping the skeletons, approach the first door from the south.
+    Follow the corridor north, turn west through the last doors and take the stairs back to the tomb.</p>
+    <p>The replay kept quest 5 complete all the way back.
+    It starts at Thelyron’s stairs with the corridor doors closed, so we still need to try the return with the doors left open on the way down.</p>
+  </article>
+
+  <article id="thelyron-escape">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>Back up the stairs with seven skeletons in pursuit</h2>
+    <p>After the second warning, head northeast past the spot where the skeletons first greeted you.
+    Take the stairs and go around their south side before turning northeast again.</p>
+    <p>The replay reached the mummy passage with quest 5 complete and no repeat greeting.
+    A direct northeast click from the landing crossed a blocked cell, so the detour matters.
+    The route back to Mardaneus is still unverified.</p>
+  </article>
+
+  <article id="thelyron-pursuit">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>Seven skeletons give chase</h2>
+    <p>After Thelyron falls, dismiss both warnings and walk north.
+    The five skeletons from the ritual and the two new speakers now pursue the hero.</p>
+    <p>The replay checked that nobody gives chase before the last line closes and that only those seven join in.
+    The first speaker closes the gap even if you stop moving.
+    The skeletons don’t deal damage yet.</p>
+  </article>
+
+  <article id="thelyron-cleanup">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>Two more skeletons confront the hero</h2>
+    <p>After Thelyron falls, wait for the camera to cross the chamber.
+    Two skeletons appear and speak in turn.
+    Press Enter after each line to return to the hero.</p>
+    <p>The stair-landing replay checked all three camera stops, both speakers and the return to movement with quest 5 complete.
+    The story orders seven skeletons to attack next, but they don’t pursue the hero yet.</p>
+  </article>
+
+  <article id="thelyron-attack">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>The hero strikes Thelyron and finishes the quest</h2>
+    <p>Say goodbye to Thelyron and let the hero move into reach.
+    The hero turns and strikes without another click.
+    Thelyron disappears, quest 5 completes, and you can walk again.</p>
+    <p>The replay from the stair landing checked that the quest stays active through the last frame of the strike.
+    We haven’t compared the timing with the original game or implemented the cleanup of the rest of the level.</p>
+  </article>
+
+  <article id="thelyron-dialogue">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>Thelyron’s farewell starts the next quest</h2>
+    <p>After the four lines by the coffin, walk south and click Thelyron.
+    Choose reply 2, then reply 1 five times, then reply 2 to say goodbye.</p>
+    <p>The playtest now confirms that quest 5 starts only when the conversation ends.
+    Clicking Thelyron again won’t reopen it.
+    The scripted attack and quest completion are still ahead.</p>
+  </article>
+
+  <article id="thelyron-praise">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>The skeletons greet Thelyron</h2>
+    <p>After the coffin opens, head southeast from the lever and turn southwest toward the chamber’s center.
+    The camera moves to Thelyron as he and the skeletons speak.
+    Confirm all four lines to bring the camera back and resume walking.</p>
+    <p>The replay reached the end of the exchange without starting a new quest.
+    The next step is to speak directly to Thelyron.</p>
+  </article>
+  <article id="coffin-start">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>Thelyron appears after the fourth lever moves</h2>
+    <p>Pull the northern lever and wait for the last skeleton to respond.
+    The camera cuts to the coffin, the lid opens, and Thelyron appears before the view returns to the hero.</p>
+    <p>The replay checked the delays, a single visible Thelyron and movement after the scene.
+    The original effects and the encounter that follows are still unverified.</p>
+  </article>
+  <article id="lever-response">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>The fourth lever answers the hero</h2>
+    <p>When the camera returns, step closer to the northern lever and click it.
+    The camera pans to the last skeleton, who pulls the fourth lever.</p>
+    <p>The replay checked that a second click during the pan doesn’t repeat the action.
+    After a short delay the story advances to Thelyron’s coffin.
+    We haven’t verified the coffin encounter itself yet.</p>
+  </article>
+  <article id="lever-approach">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>Walk up to the hero’s lever</h2>
+    <p>After identifying the Lever of Flesh, head northwest and approach the untouched northern lever from the east.
+    The skeletons start moving before you click it.</p>
+    <p>The replay followed the walk from the demonstration, watched the second lever change again and checked that the camera returned to the hero.
+    The hero’s own lever was still untouched at that point.</p>
+  </article>
+  <article id="lever-handoff">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>The hero identifies the Lever of Flesh</h2>
+    <p>After the camera returns, step closer to the lever beside the speaker and click it.
+    The hero now says “Lever of flesh.” instead of moving the handle in silence.</p>
+    <p>The replay checked that dismissing the line leaves the puzzle active.
+    The next scene starts near a different lever, but we haven’t verified the walk there yet.</p>
+  </article>
+  <article id="lever-cutaway">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>The lever demonstration ends back at the hero</h2>
+    <p>Choose replies 2 → 1 → 1 → 1 → 1 in Thelyron’s room. After the second lever moves, the camera pauses by an untouched lever, visits another skeleton and returns to the hero.</p>
+    <p>The replay checked that only two levers moved and the hero could walk again. The demonstration is over, but we haven’t verified how to finish the resurrection puzzle yet.</p>
+  </article>
+  <article id="lever-camera">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>The camera follows the second lever pull</h2>
+    <p>Choose replies 2 → 1 → 1 → 1 → 1 in Thelyron’s room and follow the speaker to the first lever.
+    Once it moves, the camera pans across the room to another skeleton, who waits for the camera before pulling the second lever.</p>
+    <p>The replay checked that the first lever stayed down and that movement resumed after the second pull.
+    The remaining camera moves and the end of the resurrection scene still need work.</p>
+  </article>
+  <article id="resurrection-lever">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>The first lever moves</h2>
+    <p>Follow the skeleton after choosing replies 2 → 1 → 1 → 1 → 1. When the skeleton finishes pulling the lever, its handle changes position. The other three levers stay put.</p>
+    <p>The replay checked the image selected for drawing before and after the pull. We haven’t compared it on screen with the original yet. The camera still needs to move to the next skeleton.</p>
+  </article>
+  <article id="skeleton-replies">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>Follow the skeletons to the levers</h2>
+    <p>Pick the second reply in Thelyron’s room, then the first reply four times. Three skeletons head to their levers. The hero follows the speaker and stops when the speaker arrives. Picking the third reply at the greeting ends the conversation without starting the walk.</p>
+    <p>The replay reached all three destinations and checked that movement input worked afterward. The lever effects and the rest of the resurrection scene are still missing.</p>
+  </article>
+  <article id="thelyron-entry">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>A skeleton greets you in Thelyron’s room</h2>
+    <p>From the stairs, head southwest and follow the wall west to the door. Open it and walk inside. The hero approaches the skeleton automatically, then the conversation opens with three replies.</p>
+    <p>The replay started at the stair landing and reached the greeting. A separate check confirmed that a second entry doesn’t request the scene again. The replies, the door lock and the end of the scene still need work.</p>
+  </article>
+  <article id="thelyron-stairs">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>From the mummy passage to Thelyron’s stairs</h2>
+    <p>Head east through three doors, follow the long corridor southwest, then loop around the south side to approach the stairs from below. The stairs on the next level take you back.</p>
+    <p>The replay walked the whole stretch from the mummy passage with ordinary clicks. The landing is outside Thelyron’s room and no conversation started there. The encounter inside is still untested.</p>
+  </article>
+  <article id="necro-gate">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>Four tombs reveal a way down</h2>
+    <p>Open four different outer tombs, then click one of the two central tombs. Your character announces the passage. Click the same tomb again to descend. The other entrance stays locked.</p>
+    <p>The replay closed and reopened the first tomb to check that it only counted once. It started each interaction nearby, so the walk between tombs and any monster encounters still need checking.</p>
+  </article>
+  <article id="necro-descent">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>Three doors to the next catacomb stairs</h2>
+    <p>Enter the necromancer cave, head west through the first door and turn northwest into the long corridor. Open the two doors near its far end to reach the stairs. The stairs on the next floor take you back.</p>
+    <p>The replay started beside the cave entrance and walked the whole stretch. No scene started on the next floor. Two locked entrances still stand between this route and Thelyron’s level.</p>
+  </article>
+
+  <article id="necro-cave">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>A round trip into the necromancer cave</h2>
+    <p>After crossing the orb portal, walk east and click the cave entrance just north of you. Click the stairs above the landing to return, then continue to the south door and tomb ladder.</p>
+    <p>The replay checked both landings. No conversation or scene started on arrival. Thelyron’s room is on a different level, and the walk there hasn’t been verified.</p>
+  </article>
+
+  <article id="south-passage">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>Through the south door and back</h2>
+    <p>After opening the door, move to the right edge of the doorway and click southwest across the threshold. Head northeast to return, then continue east toward the tomb ladder.</p>
+    <p>The replay crossed both ways without changing collision rules. A straight click from the west side still catches the wall corner.</p>
+  </article>
+
+  <article id="orb-passage">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>The orb portal unlocks the south door</h2>
+    <p>Cross the portal and approach the south door. You can now open it. To reach the tomb, stay on the portal side and walk east to the ladder. Climb up and click the open pit to return.</p>
+    <p>The replay walked from the portal landing to the ladder without a shortcut. The door stayed unlocked after reloading the region. Walking south through the doorway still needs checking: the first attempt stopped short.</p>
+  </article>
+
+  <article id="tomb-return">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>The ladder back to the tomb works again</h2>
+    <p>Descend through the open pit, walk northeast to the ladder and click it. You land beside the pit instead of getting stuck underground. Click the pit to go back down.</p>
+    <p>The replay covered that round trip. A separate check confirmed that a completely blocked destination still stops travel. The walk from the orb portal to the ladder hasn’t been replayed yet.</p>
+  </article>
+
+  <article id="tomb-pit">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>The orb portal opens the grave above the caves</h2>
+    <p>Cross the portal after placing all three orbs. At the surface tomb, the locked grave becomes an open pit. Click it from nearby to descend into the caves.</p>
+    <p>The replay checked the change after crossing and the descent after a region reload. It skipped the walk to the tomb. The ladder back up is still blocked because the pit overlaps its landing.</p>
+  </article>
+
+  <article id="orb-portals">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>The three orbs open a one-use portal</h2>
+    <p>After placing the third orb, wait for the countdown, then walk north of the pentagram and click the ring. You land in the next chamber. Both ends disappear, so clicking again won’t take you back.</p>
+    <p>The replay checked the delay, both locations and the trip. It skipped the walks between orb pickups. The rings are simple placeholders; the original visual effects and the cave exit still need checking.</p>
+  </article>
+
+  <article id="orb-timer">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>All three orbs now count toward the puzzle</h2>
+    <p>Click a free spot while carrying an orb. If the east spot is already occupied, clicking it again leaves the next orb in your inventory. Fill the west and north spots to start the teleporter timer.</p>
+    <p>A replay used all three original orbs and checked that only the third distinct placement started the countdown. It skipped the walks between rooms. The teleporter itself doesn’t appear yet.</p>
+  </article>
+
+  <article id="orb-drop">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>Place a magic orb on the pentagram</h2>
+    <p>Carry an orb to the separate pentagram chamber, stand near a free spot and click the ground inside it. The orb floats above the spot and stays there. A miss leaves it in your inventory.</p>
+    <p>The replay checked the east spot and a region reload. It skipped the walk between chambers. We haven’t checked the visuals or connected all three orbs to the teleporter yet.</p>
+  </article>
+
+  <article id="placed-orbs">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>You can pick up the magic orb</h2>
+    <p>Stand beside the orb west of the pentagram and click it. The orb leaves the floor and goes into your inventory. Picking it up doesn’t count as placing it on the pentagram.</p>
+    <p>A nearby replay checked that a second click didn’t add another orb and that the floor stayed empty after reloading the region. There’s no way to drop it onto a puzzle spot yet.</p>
+  </article>
+
+  <article id="summon-pursuit">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>The skeleton follows you out of the pentagram</h2>
+    <p>Light all five candles and walk south when they go dark. The summoned skeleton now follows you and stops nearby. It can’t swing or deal damage yet.</p>
+    <p>A replay beside the orb checked that the skeleton followed over several steps, even after a region reload. A separate corridor test confirmed it waits behind a solid wall and resumes when the path clears. We haven’t compared its pace or stopping distance with the original game.</p>
+  </article>
+
+  <article id="summon-reveal">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>The skeleton appears when the candles go out</h2>
+    <p>Light all five candles around the magic orb. When the flames go out, the skeleton appears inside the pentagram. Relighting the candles doesn’t summon a second one.</p>
+    <p>A replay starting beside the orb checked the skeleton’s position and standing sprite, then reloaded the region and lit the candles again. The skeleton doesn’t attack yet. We haven’t checked the scene on screen or walked the full route to the orb.</p>
+  </article>
+
+  <article id="fifth-flame">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>The fifth flame puts out all five candles</h2>
+    <p>Light the five candles around the magic orb. The first four stay lit until you click the last wick. Then all five go out together. Light them again and they stay lit.</p>
+    <p>A nearby click replay checked both rounds with a region reload in between. The story records the summon, but the skeleton is still invisible and doesn’t attack yet.</p>
+  </article>
+
+  <article id="candle-counter">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>The pentagram remembers lit candles</h2>
+    <p>Light a wick beside the magic orb, reload the region in the same session and click the flame to put it out. The flame and the puzzle count now stay in sync.</p>
+    <p>Nearby replays checked that the count rose and fell and that putting out an ordinary candle didn’t affect it. Lighting all five doesn’t summon the skeleton yet.</p>
+  </article>
+
+  <article id="pentagram-candles">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>Light a candle in the catacombs</h2>
+    <p>Click an unlit wick in the pentagram beside the magic orb. Click the flame to put it out again.</p>
+    <p>A replay starting in the chamber checked that one candle changes without lighting its neighbors. The route from the eastern room is still unverified, and the five-candle encounter isn’t wired yet.</p>
+  </article>
+
+  <article id="catacomb-entrance">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>The Aleroth catacombs open</h2>
+    <p>Align all four dragons, wait for the central statue to disappear, then walk up and click the round platform to enter the catacombs.</p>
+    <p>The replay started beside the northwest dragon, checked both delays and reached the underground landing. The entrance stayed usable after a region reload. The uninterrupted walk from Mardaneus and the original opening effects still need work.</p>
+  </article>
+
+  <article id="statue-trigger">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>All four dragons now count toward the puzzle</h2>
+    <p>From their starting positions, turn the northwest dragon six times, northeast five, southeast once and southwest nine times. The fourth alignment starts the entrance timer.</p>
+    <p>The nearby replay walked between the four dragons and checked that a repeat click and region reload didn’t start another timer. The entrance itself doesn’t open yet.</p>
+  </article>
+
+  <article id="statue-alignment">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>A correctly aligned dragon stays put</h2>
+    <p>Click the northwest dragon six times from its starting position. It now stops turning when it faces the right way, even if you leave and reload the region in the same session.</p>
+    <p>The nearby replay checked that the first five turns remain usable and that another click cannot undo the sixth. One statue alone doesn’t open the entrance. The four-statue trigger and the continuous walk from Mardaneus are still pending.</p>
+  </article>
+
+  <article id="statue-turn">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>The dragon statues turn</h2>
+    <p>Stand beside a dragon statue at the Aleroth catacomb entrance and click it repeatedly to turn it. Its base stays put as the sprite changes.</p>
+    <p>A replay starting beside the northwest dragon checked all twelve turns. Two approaches from Mardaneus crossed blocked cells, so the continuous route still needs work. The four-statue puzzle doesn’t open the entrance yet.</p>
+  </article>
+
+  <article id="lanilor-hall">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>Lanilor makes it back to the hall</h2>
+    <p>Say goodbye after the rescue and let Lanilor walk on. Even if you stop him for another chat, he now finds a way around the obstacle that used to strand him near Mardaneus’s house.</p>
+    <p>The cellar replay checked that he walks all the way to the hall without jumping there. A separate check confirmed he still waits if the destination itself is blocked. The exact route hasn’t been compared with the original game.</p>
+  </article>
+
+  <article id="rescue-farewell">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>Say goodbye to Lanilor and keep exploring</h2>
+    <p>Choose the third reply after Lanilor is freed. The scene ends, the hero can move again and Lanilor starts walking toward the hall. Click him again before he gets far and he gives his regular greeting.</p>
+    <p>The cellar replay checked both farewells and confirmed the rescue stayed complete. Lanilor’s full walk to the hall and the live visuals haven’t been checked yet.</p>
+  </article>
+
+  <article id="rescue-timer">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>Lanilor is free</h2>
+    <p>Accept Lanilor’s request, take the well route and finish the conversation with Mardaneus. Let the hero follow him outside. After a short delay the rescue quest completes and Lanilor speaks to you with three replies to choose from.</p>
+    <p>The installed-data replay now runs from the cellar to this conversation. It checks that clicking during the spell cannot interrupt it. Blue and green tints stand in for the original effects. The graphics and the conversation’s ending still need checking.</p>
+  </article>
+
+  <article id="rescue-follow">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>The hero follows Mardaneus outside</h2>
+    <p>After the last reply in the house, let Mardaneus lead the way. The hero now follows him to the door and takes a separate spot beside Lanilor without another click.</p>
+    <p>The cellar replay checked that Mardaneus arrives first and the hero’s arrival is reported once. The quest is still open: the spell and its timer are next. No live visual comparison this pass.</p>
+  </article>
+
+  <article id="rescue-outside">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>Mardaneus walks back to Lanilor</h2>
+    <p>Finish the conversation inside the house and wait. Mardaneus now continues through the open door and stops beside Lanilor instead of waiting at the threshold.</p>
+    <p>The cellar replay checked that he arrives once and the quest stays open. The hero doesn’t automatically follow him yet, and Lanilor still needs the spell. No live visual comparison this pass.</p>
+  </article>
+
+  <article id="rescue-door">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>Mardaneus opens the way back out</h2>
+    <p>After Lanilor freezes, the front door locks behind Mardaneus. Take the well route and finish the conversation inside. Mardaneus walks from his desk to the door and opens it. The way out is clear, but Lanilor is still frozen.</p>
+    <p>The cellar replay checked the lock, the walk and the collision grid. George’s herb quest also passed. Starting door states still use catalogue defaults, and the outdoor rescue and live visual comparison are pending.</p>
+  </article>
+
+  <article id="rescue-dialogue">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>Mardaneus heads back to his desk</h2>
+    <p>Accept Lanilor’s request, take the well passage into the house and choose the single reply on each of Mardaneus’s three turns. He waits until the last reply, then walks back to his desk. Lanilor’s quest stays open.</p>
+    <p>The installed-data replay now follows that route from the cellar. The hero doesn’t automatically follow yet, and the return outside to free Lanilor is still missing. No live visual comparison this pass.</p>
+  </article>
+
+  <article id="house-welcome">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>Mardaneus meets the hero upstairs</h2>
+    <p>After accepting Lanilor’s quest, take the well passage and climb the ladder into Mardaneus’s house.
+    Wait for the camera to pan to him. He walks over and starts the conversation without a click.</p>
+    <p>The replay checks that seeing him outside does not start the welcome and that a second sighting inside does not repeat it.
+    We’ve reached the first reply. The rescue itself and the live presentation still need verification.</p>
+  </article>
+  <article id="well-passage">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>Into Mardaneus’s house through the well</h2>
+    <p>After accepting Lanilor’s quest, head east to the well and use it to descend.
+    Follow the passage southwest, open three doors and take the ladder at the west end into Mardaneus’s house.</p>
+    <p>The replay now covers this route from the cellar and checks that the quest is still active upstairs.
+    This verifies existing interactions, not the front-door lock or the rescue conversation.</p>
+  </article>
+  <article id="mardaneus-home">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>Mardaneus goes home before the camera returns</h2>
+    <p>After the last line of the freeze scene, wait for Mardaneus to go inside.
+    The camera stays on Lanilor until Mardaneus reaches his desk, then pans back to the hero.
+    Walk up to Lanilor and choose the third reply to accept his quest.</p>
+    <p>The replay checks that control returns and the rescue rules become active only after the pan.
+    We haven’t verified the camera timing on screen or completed the rescue yet.</p>
+  </article>
+  <article id="lanilor-offer">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>Accept Lanilor’s plea for help</h2>
+    <p>Say goodbye to Joram, leave through the west door and advance the four introductory lines with Enter.
+    Head southwest toward the pair, rounding the east end of the wall before turning west.
+    When the camera pans to Lanilor, let it arrive and use Enter to advance seven lines.
+    Walk up to Lanilor, click him and choose the third reply to accept the quest.</p>
+    <p>The replay starts in the cellar and verifies that the sixth line changes Lanilor’s dialogue, but only the reply accepts the quest.
+    It checks camera position and dialogue state, not the live display.
+    The ice effect and rescue are still missing.</p>
+  </article>
+  <article id="intro-movement">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>Lanilor and Mardaneus leave the meeting point</h2>
+    <p>After leaving Joram’s house, press Enter through the four lines of the introduction.
+    Once the panel closes, both villagers walk to separate waypoints, meet at a shared one and move to their final positions.</p>
+    <p>The doorway replay checks both routes against the installed location table.
+    The camera still follows the hero, so the walk can happen off screen.
+    Approaching the pair does not yet start the freeze scene.</p>
+  </article>
+  <article id="village-introduction">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>Lanilor and Mardaneus speak outside Joram’s house</h2>
+    <p>Leave through the west door and pause while Lanilor walks to the meeting point.
+    The conversation panel now shows four lines from the installed game, alternating between Lanilor and Mardaneus.
+    Press Enter to advance each line, then continue south to George.</p>
+    <p>The cellar-to-George replay checks the speakers, line order and movement pause before finishing the herb quest.
+    It advances the panel directly, so keyboard input and rendering still need a live check.
+    The camera stays with the hero and the next part of the scene does not start yet.</p>
+  </article>
+  <article id="lanilor-walk">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>Lanilor walks to meet Mardaneus</h2>
+    <p>Climb the ladder, finish talking to Joram and leave through his west door.
+    That crossing starts Lanilor’s walk elsewhere in the village.
+    Going back down the cellar hatch doesn’t.</p>
+    <p>In the movement replay, blocking the meeting point makes Lanilor wait.
+    Once the way is clear, he arrives and the story requests the conversation exactly once.
+    We verified the movement and request in deterministic tests, not on screen.
+    The camera still follows the hero, the NPC uses a standing sprite and the conversation isn’t displayed yet.</p>
+  </article>
+  <article id="cellar-to-george">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>From the cellar bed to George’s completed quest</h2>
+    <p>We can now replay the whole trip without moving the hero between test setups.
+    Climb the ladder, say goodbye to Joram and leave through his west door.
+    Head south before turning toward the courtyard, enter through its north door and walk west to George’s shop.</p>
+    <p>In the same game, the hero accepts the job, goes back out for one plant and returns it to George.
+    Another conversation leaves the reward unchanged.
+    The <code>TestPlayHerbRoundTrip</code> replay starts at the installed cellar spawn and drives dialogue choices directly.
+    It doesn’t test the menu, character creation or keyboard input.</p>
+  </article>
+  <article id="george-round-trip">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>Out of the shop and back with one herb</h2>
+    <p>This time we started at George’s shop empty-handed, accepted the job, opened the door and walked out to collect a single plant.
+    Clicking straight toward the plants sent the hero sliding along the shop wall.
+    Lining up with the lower edge of the doorway first let the hero walk through.</p>
+    <p>Back at the shop, George took the only herb and the journal marked the quest complete.
+    Starting another conversation didn’t offer the hand-in again or add a second attitude reward.
+    The <a href="#cellar-to-george">longer replay</a> now starts in the cellar.</p>
+  </article>
+  <article id="george-hand-in">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>One herb for George, one to keep</h2>
+    <p>Our playtest starts by two Drudanae plants, picks both, walks to the shop and opens the door.
+    Choose replies 2, 1, 1 to accept George’s job, finish the conversation and click him again.
+    Offering the herbs marks the job complete and gives George one plant.
+    The other stays in the hero’s inventory, but the same hand-in reply disappears.</p>
+    <p>The transferred plant stays gone when the map reloads.
+    Speaking to George again leaves the spare plant in the hero’s inventory and doesn’t award another increase in attitude.</p>
+    <p>In OpenDivine’s replay George’s attitude rises from 0 to 60.
+    We traced three increases in the installed story: 25 for receiving the herbs, 25 for completing the quest and 10 for the speaker’s reaction.
+    We haven’t checked the total in the original game yet.</p>
+  </article>
+  <article id="herb-pickup">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>Picking one plant leaves the other in place</h2>
+    <p>Walk close to a Drudanae plant and click it to collect it.
+    The game tracks each plant separately, even when two plants share the same artwork and item type.</p>
+    <p>Our playtest starts near two plants, takes one, clicks the empty spot again, reloads the map and picks up the other.
+    The first plant stays gone for that session.
+    The <a href="#george-hand-in">shop replay</a> now checks what happens when George takes one.</p>
+  </article>
+  <article id="opening-journal">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>Reading your first objectives</h2>
+    <p>After accepting an <a href="#opening-offers">opening quest</a>, press Q to read the objective.
+    Use Left and Right to browse entries and Q to close the journal.</p>
+    <p>The playtests checked that Joram’s explanation adds “Restore Mardaneus' sanity.” and George’s job adds “Collect herbs for George.”
+    The titles and descriptions come from the installed game archive.
+    We originally used J until we <a href="#quest-key">tried it in both games</a>.</p>
+  </article>
+  <article id="opening-offers">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>Which reply starts a quest?</h2>
+    <p>In Joram’s first conversation, choose the second reply twice to learn about Mardaneus.
+    With George, try the second reply, then the first twice to accept his job.
+    Just opening either conversation leaves the corresponding quest unaccepted.</p>
+    <p>Both playtests now check the change in quest state against the installed story data.
+    Joram’s route starts in the cellar; George’s starts at his shop.
+    These changes live in memory only. We haven’t verified a turn-in yet.</p>
+  </article>
+  <article id="villager-talk">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>Talking to Joram a second time</h2>
+    <p>After saying goodbye, walk back toward the ladder and then return to the table. Joram lets you pass. Walk close and click him to talk again. His next greeting differs from the one you heard upstairs.</p>
+    <p>We also tried clicking George near his shop. He opens his own conversation with replies. That check starts near George; we haven’t verified the whole walk from Joram’s house yet.</p>
+  </article>
+  <article id="joram-replies">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>Choosing a reply and saying goodbye</h2>
+    <p>Climb the ladder and walk toward the table. The new conversation panel uses the installed dialogue and fonts. Use Up and Down to highlight a reply and Enter to choose it. For the short farewell route, choose the third reply, then the first, then the second.</p>
+    <p><strong>Checked in the integration build:</strong> the walking test reaches Joram’s opening line with three choices, checks that the hero stays put while talking, follows that farewell route and walks away. The hero then walks back to the landing and crosses the same boundary again without being interrupted. Finishing the dialogue closes the greeting goal, not every conversation with that speaker.</p>
+    <p>The test drives selections directly. We still need to check the panel and keyboard in a live window and compare the return trip with the original.</p>
+  </article>
+  <article id="joram-walk">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>Walking to the table now reaches Joram’s story rule</h2>
+    <p>Our playtest walks from the cellar bed to the ladder, climbs it and pauses. The hero has entered the house, but the greeting hasn’t fired. One click toward the table takes the hero across the <a href="#joram-greeting">trigger boundary</a>. The installed story then requests two things, in order: hold the hero and start a conversation with Joram.</p>
+    <p>The first test recorded the requests without freezing the player. The <a href="#joram-replies">conversation playtest</a> now follows the replies too. Run <code>env TEST_GAMEDATA_PATH="$PWD/gamedata" go test -count=1 -v ./internal/game -run '^TestPlayGreetingConversation$'</code> from the integration checkout.</p>
+  </article>
+  </details>
+
+  <article id="joram-greeting">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>Why Joram waits until you walk away from the ladder</h2>
+    <p>The <a href="#cellar-round-trip">cellar ladder</a> puts the hero upstairs at (8160, 3792). That’s inside Joram’s house, but just outside the patch of floor that starts the conversation. We found the boundary by following <code>REGION_table_joram</code> from the story file to polygon 29 in <code>region.000</code>.</p>
+    <figure>
+      <svg viewBox="0 0 640 396" role="img" aria-label="Map of the trigger area near Joram’s table. The ladder landing sits just outside the notch on the right." style="display:block;width:100%;height:auto;background:#202924">
+        <polygon points="482,162 591,360 47,345 351,39 602,36" fill="#294d40" stroke="#9dddbd" stroke-width="2"/>
+        <circle cx="580" cy="122" r="6" fill="#efc27e"/>
+        <g font-size="19">
+          <text x="339" y="246" text-anchor="middle" fill="#f5f0e5">Greeting area</text>
+          <text x="622" y="153" text-anchor="end" fill="#efc27e">Landing</text>
+        </g>
+      </svg>
+      <figcaption>The five corners come from the installed game data. The dot marks where our ladder playtest lands.</figcaption>
+    </figure>
+    <p>When the hero enters that area, the Osiris rule holds the hero in place and starts Joram’s dialogue. When the conversation ends, another rule releases the hero and restores Joram’s normal behavior.</p>
+    <p><strong>Verified in the story reader:</strong> we can read all 478 goals and trace both rules to the goal named <code>Joram</code>. We haven’t played through the greeting in this build yet. The next step is to walk across that boundary in the playtest and check that the conversation starts only once.</p>
+  </article>
+  <article id="warrior-opening">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>Same warrior, different view of the cellar</h2>
+    <p>Our first replay clicked New Game at the same spot in both windows. The original opened character creation, but OpenDivine stayed on the menu. At 1024×768 the button is higher in OpenDivine. Moving the first click from y=385 to y=352 fixed the replay.</p>
+    <p>We waited for the empty portrait slot, picked the warrior and checked that a portrait appeared before pressing Start. All six starting stats matched. Both heroes arrived beside the bed in Joram’s cellar.</p>
+    <p><strong>Still different:</strong> the local teleport branch shows more of the floor, draws debug text at the top and lacks the original bottom HUD. We compared the two runs by eye on separate offline desktops. This replay stops before the climb upstairs.</p>
+  </article>
+  <article id="cellar-round-trip">
+    <time datetime="2026-12-25">25 Dec 2026</time>
+    <h2>Which cellar does this hatch lead to?</h2>
+    <p>Joram’s house and the abandoned house use the same artwork for entrances that lead to different places. The answer is in the placed object: its lever points to a trap, and the trap’s teleport effect names a destination. We can make this trip without a list of special cases or an Osiris script.</p>
+    <p>Our new playtest starts at the hero’s spawn, walks to the ladder and climbs upstairs. Then it starts another walk and uses the hatch mid-stride. Back in the cellar, the hero must stay put instead of finishing the walk from upstairs.</p>
+    <p><strong>Verified in the local feature branch:</strong> the round trip, the abandoned house and the Duke’s grave all pass against the installed game data after the mouse steering update. These tests cover travel within a map. They don’t test Joram’s greeting or travel between maps.</p>
+    <p><a href="#vision-exit">See the climb in the original game</a> or <a href="playtests.html">browse the visual playtests</a>.</p>
+  </article>
+  <article id="playtests">
+    <time datetime="2026-12-15">15 Dec 2026</time>
+    <h2>Playing both games from the same goal</h2>
+    <p><a href="playtests.html">Open the playtest dashboard</a> to compare screenshots and review failed attempts.</p>
+    <p>Qwen is trying 66 objectives in fresh sessions of the original and OpenDivine. We checked the first two pairs by eye: the six starting warrior stats matched, but the original potion tooltip says “Minor Healing” where ours says “Minor Health.” Other comparisons are leads to investigate, not automatic bug reports.</p>
+  </article>
+  <article id="vision-exit">
+    <time datetime="2026-12-15">15 Dec 2026</time>
+    <h2>Qwen found the way upstairs</h2>
+    <p>In the original game under Wine, Qwen chose the warrior and climbed out of the basement in 11 clicks, without a route or target coordinates. Earlier runs kept playing after the climb. Asking it to stop when stone gave way to a wooden room helped.</p>
+    <figure><img src="vision-exit.jpg" alt="Warrior selection, the basement bedroom, the ladder and the wooden room upstairs"><figcaption>Four captures from one run, read left to right.</figcaption></figure>
+  </article>
+  <article id="vision-play">
+    <time datetime="2026-12-15">15 Dec 2026</time>
+    <h2>Qwen found the potion without a click script</h2>
+    <p>We gave Qwen a goal and fresh screenshots of the original game. It chose seven inputs, including where to click and when to hover. The runner knows inventory shortcuts and the model knows what the category icons mean, but nobody supplied target positions.</p>
+    <figure><img src="vision-play.png" alt="Warrior selection and the Minor Healing tooltip in the original inventory"><figcaption>Two crops from the same Wine run. The item reads “Minor Healing, Weight 1.”</figcaption></figure>
+  </article>
+  <article id="wine-route">
+    <time datetime="2026-12-15">15 Dec 2026</time>
+    <h2>One command from New Game to the bedside potion</h2>
+    <p>A script now plays the original under Wine while Qwen reads the screen at checkpoints. We checked the captures: the fresh warrior still has the red bottle after clicking it, and both tooltips say “Minor Healing, Weight 1.” Testing with an injured hero is still ahead.</p>
+  </article>
+  <article id="night-research">
+    <time datetime="2026-12-15">15 Dec 2026</time>
+    <h2>Overnight: tracing dialogue and item interactions</h2>
+    <p>Qwen finished 1,497 research notes and a second pass over every note. One useful correction: we can’t rely on a quicksave to test healing because OpenDivine doesn’t save current HP yet. We’ll need to check the hero’s health and potion count in a live session.</p>
+  </article>
+  <article id="inventory-drag">
+    <time datetime="2026-12-14">14 Dec 2026</time>
+    <h2>Drag gear from the bag and back</h2>
+    <figure>
+      <video controls preload="none" poster="inventory-worn.png" src="inventory.mp4" aria-label="Equipping the short sword and dragging it back to a new position in the bag"></video>
+      <figcaption><a href="inventory.mp4">10-second desktop replay</a>: equip the short sword, return it to the bag and check the giant sword’s requirements.</figcaption>
+    </figure>
+    <p>In the original, the bedside potion stayed where we dropped it, even after switching tabs. OpenDivine now remembers bag positions through a quicksave, too. Hover for details, drag to move, or press Escape to cancel. A worn item is marked in the bag, not counted twice.</p>
+  </article>
+  <article id="vision">
+    <time datetime="2026-12-14">14 Dec 2026</time>
+    <h2>Six lines in the original, five in OpenDivine</h2>
+    <p>Our first two-image comparison with Qwen4 caught a difference in the warrior description. The first line ends with “the” in the <a href="selection-wine.png">original</a> but fits “strength of” too in <a href="selection.png">OpenDivine</a>. The stats match. The model miscounted lines on the full screens, then got them right on enlarged crops. We checked the counts against the pixels.</p>
+  </article>
+  <article id="research">
+    <time datetime="2026-12-14">14 Dec 2026</time>
+    <h2>Trying a local model for code lookups</h2>
+    <p>We asked Qwen where a hero finishes a step and which HUD buttons respond to clicks. Its two answers came to 650 tokens from 9,832 tokens of input. We checked the cited lines by hand. The helper reads selected text files only; we still compare the game against the original in Wine.</p>
+  </article>
+  <article id="motion">
+    <time datetime="2026-12-14">14 Dec 2026</time>
+    <h2>Let the heroes finish their steps</h2>
+    <figure>
+      <video controls preload="none" poster="motion.png" src="motion.mp4" aria-label="Character selection in the original on the left and OpenDivine on the right"></video>
+      <figcaption><a href="motion.mp4">Original under Wine (left) and OpenDivine (right)</a>. Watch the mage finish stepping forward even when the warrior is selected again.</figcaption>
+    </figure>
+    <p>All 580 frame placements fit on the stage. The abrupt cuts came from reversing a step before it was finished and jumping from the last idle pose to the first. Idle poses now play forward and backward, and hovering keeps the motion going. Timing is approximate.</p>
+  </article>
+  <article id="hud">
+    <time datetime="2026-12-14">14 Dec 2026</time>
+    <h2>The dragon HUD is back</h2>
+    <figure>
+      <img src="hud.png" alt="OpenDivine in the basement with the dragon-framed controls and health, mana, experience and stamina bars">
+      <figcaption>New Game at 1024×768. Press F3 for the debug readout or Space to pause.</figcaption>
+    </figure>
+    <p>The installed interface script supplies the button positions, artwork and click areas. Click the hourglass to pause, the book for the diary, the scroll for stats, the shield for equipment or the chest for inventory.</p>
+    <figure>
+      <img src="hud-compare.png" alt="Original HUD above the OpenDivine HUD" loading="lazy">
+      <figcaption>Wine above, OpenDivine below. The captures still differ in color and some details. <a href="hud-replay.png">See the controls in use.</a></figcaption>
+    </figure>
+    <p>The quick slots show starting icons. Browsing, skills, combat mode, automap and the in-game menu aren’t connected yet.</p>
+  </article>
+  <article id="camera">
+    <time datetime="2026-12-14">14 Dec 2026</time>
+    <h2>Why the potion was 28 pixels too low</h2>
+    <p>We centered the camera on the middle of the hero’s sprite instead of the hero’s world position. That shifted the entire room. The two clicks differed by only 26 pixels because they hit slightly different parts of the bottle.</p>
+    <figure>
+      <img src="camera.png" alt="Three crops of the bedside table: the original, the old view 28 pixels too low, and the corrected view aligned with the original">
+      <figcaption>Original · before · after. The cyan marks show row 329. Both the warrior and mage can now pick up the bottle with the original click at (762,329).</figcaption>
+    </figure>
+  </article>
+  <article id="potion">
+    <time datetime="2026-12-14">14 Dec 2026</time>
+    <h2>One click to pick up the bedside potion</h2>
+    <p>Click the red bottle across the bed. The hero walks around the foot of the bed and picks it up. Press <strong>I</strong> and select the fourth tab, Potions. Like the original, the bag opens on Armor the first time and remembers the last tab afterward.</p>
+    <figure>
+      <img src="potion.png" alt="Four OpenDivine frames: the potion on the bedside table, the walk around the bed, the empty Armor tab and the collected potion" loading="lazy">
+      <figcaption>Top: approach the bedside table. Bottom: switch from Armor to Potions. Compare the <a href="potion-wine.png">original under Wine</a>. The item name and tooltip still differ.</figcaption>
+    </figure>
+    <figure>
+      <img src="potion-click.png" alt="The marked pixel lands on the bottle in the original before and during hover, and in OpenDivine" loading="lazy">
+      <figcaption>8× crops of the 1024×768 frames. Cyan marks the click coordinate: original before and during hover (762,329), then OpenDivine (761,355).</figcaption>
+    </figure>
+    <p>The potion has a movable flag and inventory art, but no equipment record. We now recognize it from those catalogue fields and use the collision grid to find a route, even when the first step leads away from the table.</p>
+  </article>
+  <article id="panels">
+    <time datetime="2026-12-14">14 Dec 2026</time>
+    <h2>Three windows, three shortcuts</h2>
+    <p>Press <strong>T</strong> for status, <strong>B</strong> for equipment and <strong>I</strong> for inventory. Each key closes its own window. We read the bindings from <code>keylist.txt</code>. In the original, C changes combat stance. It no longer opens our character sheet, but stance switching is still missing.</p>
+    <figure>
+      <img src="panels-stats.png" alt="Warrior status in the original on the left and OpenDivine on the right, both with 8 offense, 6 defense and 1900 carrying capacity" style="max-width:28rem" loading="lazy">
+      <figcaption>Original under Wine (left) and OpenDivine (right). We were rounding defense up to 7. Keeping the original multiplier’s precision until the game drops the fractional part gives 6. Unarmed damage, armor, reputation and gold are still missing on the right.</figcaption>
+    </figure>
+    <p>Compare the <a href="panels-wine.png">original windows</a> with <a href="panels.png">OpenDivine</a> at 1024×768. The last window opened sits on top. Here’s the <a href="panels-equipped.png">Short Sword equipped</a> after picking it up in Aleroth.</p>
+  </article>
+  <article id="selection">
+    <time datetime="2026-12-13">13 Dec 2026</time>
+    <h2>Character selection in motion</h2>
+    <p>We ran the original under Wine and checked all six heroes. The panel starts empty. Click a figure to see them step forward, then pick a portrait and name. The bottom arrows change difficulty, not the hero.</p>
+    <figure>
+      <video controls preload="none" poster="selection.png" src="selection.mp4" aria-label="OpenDivine character selection and entry into the basement"></video>
+      <figcaption><a href="selection.mp4">25-second replay</a>: choose a warrior, switch to Hard, then start as Mira the mage and save in the basement.</figcaption>
+    </figure>
+    <p>Compare the same warrior at 1024×768: <a href="selection-wine.png">original under Wine</a> · <a href="selection.png">OpenDivine</a>. The figures now use the original animation tracks and offsets. The two skill icons come from the installed image list.</p>
+    <p>Difficulty is saved but does not yet affect gameplay. Skill effects, voice lines and exact animation timing remain open.</p>
+    <footer>OpenDivine · <code>cb8ce09</code></footer>
+  </article>
+  <article id="creator">
+    <time datetime="2026-12-13">13 Dec 2026</time>
+    <h2>New Game now opens character creation</h2>
+    <p>Click one of <a href="creator-choices.png">six heroes</a>, browse portraits with the arrows beside the face, and type a name. Click the check mark to enter the basement. Esc returns to the menu.</p>
+    <figure>
+      <a href="creator.png"><img src="creator.png" alt="Mira on the forest selection screen with the mage’s biography, portrait and stats." onerror="this.closest('figure').hidden = true"></a>
+      <figcaption>Mira starts with 40 vitality and 90 magic. <a href="creator-loaded.png">See the character sheet after saving and reloading</a>.</figcaption>
+    </figure>
+    <p>The installed tables supply the starting attributes, skill pairs and 26 portrait choices. The two versions of each profession share attributes but have different skills. Skills are listed by name, not yet playable. The poses are static and the bottom arrows cycle characters, not difficulty.</p>
+    <footer>OpenDivine · <code>0f07b54</code> · <code>45d55f0</code></footer>
+  </article>
+  <article id="status">
+    <time datetime="2026-12-13">13 Dec 2026</time>
+    <h2>Combat stats and separate close buttons</h2>
+    <p>The character window now shows the saved hero’s name, experience, next level threshold, offense, defense and four resistances. The labels come from the game’s English text file, including Agility and Constitution.</p>
+    <figure>
+      <a href="status.png"><img src="status.png" alt="Level 1 warrior with 8 offense, 6 defense, four resistances at zero and the Short Sword equipped." onerror="this.closest('figure').hidden = true"></a>
+      <figcaption>The Short Sword’s base roll is 1d9+5, so the sheet shows 6–14 while it’s worn. That’s the item’s range, not a prediction of damage after bonuses and armor.</figcaption>
+    </figure>
+    <p>Click an X to close <a href="status-no-gear.png">just that window</a>. Press <strong>I</strong> or <strong>C</strong> to restore missing windows without losing the selected tab. <strong>Esc</strong> closes them all.</p>
+    <p>The old item count in the gold slot is gone. Gold, reputation and combined armor are still blank until we can verify their values.</p>
+    <footer>OpenDivine · <code>2883586</code> · <code>68673f4</code> · <code>b5a43b4</code> · <code>e04061c</code></footer>
+  </article>
+  <article id="plates">
+    <time datetime="2026-12-13">13 Dec 2026</time>
+    <h2>The original inventory artwork and lettering</h2>
+    <p>Press <strong>I</strong> or <strong>C</strong> to open the character, equipment and inventory windows. The game now loads their artwork, tabs and bitmap fonts from the installed game data.</p>
+    <figure>
+      <a href="plates.png?v=2"><img src="plates.png?v=2" alt="The warrior’s stats, eleven equipment slots and inventory with three items in the original decorated frames." onerror="this.closest('figure').hidden = true"></a>
+      <figcaption>Click an item to equip or remove it, or use the arrows and Enter. Click a tab to filter, then click it again to see everything. <a href="plates-armor.png">See the armor tab</a>.</figcaption>
+    </figure>
+    <p>The hero preview is gone. The original layout reserves that space for combat stats and resistances, which aren’t displayed yet. The windows still close together.</p>
+    <footer>OpenDivine · <code>ff751e2</code> · <code>d2a7eac</code> · <code>f380839</code></footer>
+  </article>
+  <article id="equipment">
+    <time datetime="2026-12-13">13 Dec 2026</time>
+    <h2>Equipping a Short Sword in Aleroth</h2>
+    <p>Open the sheet with <strong>I</strong> or <strong>C</strong>. Select an item and press <strong>Enter</strong> or click <strong>Equip</strong>. Click a worn slot to remove its item. Quicksaves remember what you wore.</p>
+    <figure>
+      <a href="equipped.png"><img src="equipped.png" alt="The hero holds the Short Sword. Three items are carried and one is worn." onerror="this.closest('figure').hidden = true"></a>
+      <figcaption>The same item appears in the bag and the worn slot. Its weight counts once. <a href="gear-world.png">See the hero back in the world</a>.</figcaption>
+    </figure>
+    <p>The game data links 242 catalogue entries to equipment definitions. The hero’s 15 strength and 10 dexterity are enough for this sword. The <a href="gear-requirements.png">shield on the same table needs 25 strength</a>, so it stays in the bag.</p>
+    <p>Base damage and armor are item descriptions for now. Combat and generated bonuses don’t use them yet.</p>
+    <footer>OpenDivine · <code>769c383</code> · <code>1964ccd</code> · <code>65e4f06</code></footer>
+  </article>
+  <article id="inventory">
+    <time datetime="2026-12-13">13 Dec 2026</time>
+    <h2>Character and inventory, side by side</h2>
+    <p>Press <strong>I</strong> or <strong>C</strong> to inspect your hero and bag. Click a slot or move with the arrow keys. Use the wheel or Page Up and Page Down to browse more items.</p>
+    <figure>
+      <a href="sheet.png"><img src="sheet.png" alt="The hero has 60 health and 30 mana. The selected stack contains one Drudanae with weight 5." onerror="this.closest('figure').hidden = true"></a>
+      <figcaption>After picking up Drudanae in George’s back room. Copies of the same item share a slot. Different item classes stay separate even if they have the same name.</figcaption>
+    </figure>
+    <p>The character panel shows the hero record from the startup file. The selected appearance does not yet change the attributes. Equipping items and applying bonuses are still to come.</p>
+    <footer>OpenDivine · <code>1a0af06</code> · <code>4f118f0</code></footer>
+  </article>
+  <article id="freeze">
+    <time datetime="2026-12-13">13 Dec 2026</time>
+    <h2>Mardaneus freezes Lanilor</h2>
+    <figure>
+      <video controls playsinline preload="metadata" width="1024" height="768" src="freeze.mp4" aria-label="New Game through the two healer scenes" aria-describedby="freeze-caption"></video>
+      <figcaption id="freeze-caption">One continuous run. The first exchange starts after the hero leaves Joram’s house. The second begins around 1:08 as we approach the healers. Watch Lanilor turn blue around 1:28.</figcaption>
+    </figure>
+    <p>The English monologue file supplies all eleven lines. The story event on Mardaneus’s last line freezes Lanilor. His next greeting asks for help escaping the ice, even after reloading.</p>
+    <p>Press Space to advance a line. Timing, the blue tint and the screen visibility check are approximations. The rescue is still to come.</p>
+    <footer><a href="freeze.mp4" download>Download the recording</a> · 1:37 · MP4 · 26 MB · No audio · <code>d456fd3</code></footer>
+  </article>
+  <article id="doorway">
+    <time datetime="2026-12-13">13 Dec 2026</time>
+    <h2>Leaving Joram’s house starts Lanilor’s walk</h2>
+    <figure>
+      <video controls playsinline preload="metadata" width="1024" height="768" src="exit.mp4" aria-label="New Game through the automatic doorway scene" aria-describedby="doorway-caption"></video>
+      <figcaption id="doorway-caption">At 0:28 the camera cuts to Lanilor as he walks to Mardaneus, then returns to the hero in the street. One run from New Game, with no debug trigger.</figcaption>
+    </figure>
+    <p>The story checks that the hero leaves the house through the front door. It doesn’t wait for the catacombs conversation. This earlier build stopped before the first exchange.</p>
+    <footer><a href="exit.mp4" download>Download the recording</a> · 0:32 · MP4 · 8 MB · No audio · <code>1d6dfa1</code></footer>
+  </article>
+  <article id="playthrough">
+    <time datetime="2026-12-13">13 Dec 2026</time>
+    <h2>From New Game to Lanilor’s catacombs clue</h2>
+    <figure>
+      <video controls playsinline preload="metadata" width="1024" height="824" poster="aleroth.jpg" src="aleroth.mp4" aria-label="OpenDivine playthrough from the basement to Lanilor" aria-describedby="route"></video>
+      <figcaption id="route">One continuous run at normal speed. We climb out of the cellar, talk to Joram (0:14), walk across Aleroth (0:29) and ask Lanilor about the catacombs (0:48). His clue: face all the dragons north.</figcaption>
+    </figure>
+    <p><strong>Earlier build:</strong> At 1:21 the video cuts to a separate run where we start frame 44 manually. The <a href="#doorway">new recording</a> shows the automatic trigger.</p>
+    <footer><a href="aleroth.mp4" download>Download the recording</a> · 1:27 · MP4 · 22 MB · No audio</footer>
+  </article>
+  <article>
+    <time datetime="2026-12-13">13 Dec 2026</time>
+    <h2>Lanilor walks over to Mardaneus</h2>
+    <p>NPCs can turn to follow a target and play their own idle animations. Of the 677 visible startup actors, 43 have multiple standing frames. Joram and George each have just one and start in empty loops, so neither wanders around.</p>
+    <figure>
+      <a href="walk.jpg"><img src="walk.jpg" alt="Three views of the same street. Lanilor emerges from the tree on the right, crosses the path and stops beside Mardaneus." onerror="this.closest('figure').hidden = true"></a>
+      <figcaption>One OpenDivine run. The script supplies the destination, the agent supplies his speed and the map determines which steps are clear.</figcaption>
+    </figure>
+    <p>To see it, add <code>-skipmenu -posx 6100 -posy 4896 -zoom 1 -npcframe 44</code> at launch. This debug option starts the original script directly. The story event that should call it is not connected yet.</p>
+    <footer>OpenDivine · <code>4845e58</code> · <code>4b8e3e0</code></footer>
+  </article>
+  <article>
+    <time datetime="2026-12-13">13 Dec 2026</time>
+    <h2>Save in the back room, finish the quest after a restart</h2>
+    <p>Press <strong>F5</strong> while standing still outside dialogue. Use <strong>F6</strong> to reload, or choose <strong>Load Game</strong> after restarting. OpenDivine keeps one quicksave, separate from the original game’s saves.</p>
+    <figure>
+      <a href="progress.jpg"><img src="progress.jpg" alt="The restored inventory contains one Drudanae. After delivery and a second load, the journal shows the quest completed." onerror="this.closest('figure').hidden = true"></a>
+      <figcaption>We closed the game with the herb in the bag, restarted, loaded from the menu and walked back through the open door. George accepted the herb. Saving and loading again preserved the completed quest.</figcaption>
+    </figure>
+    <footer>OpenDivine · <code>fb0142e</code> · <code>52a9299</code></footer>
+  </article>
+  <article>
+    <time datetime="2026-12-13">13 Dec 2026</time>
+    <h2>George accepts the herbs</h2>
+    <p>Starting at George’s counter, we accepted his job, opened the back door and walked to the herbs. A nearby click put one Drudanae in the inventory. Back at the counter, a new reply let us give it to him and complete the quest.</p>
+    <figure>
+      <a href="delivery.jpg"><img src="delivery.jpg" alt="One Drudanae in the inventory, George thanking the player, and Collect herbs for George marked completed." onerror="this.closest('figure').hidden = true"></a>
+      <figcaption>One continuous mouse and keyboard replay. Press I for inventory and J for the journal.</figcaption>
+    </figure>
+    <p>The story groups three herb variants under the same carrying condition. This run used George’s own back room, not Lanilor’s garden. Ownership, theft consequences and whether the original accepts this shortcut still need checking.</p>
+    <footer>OpenDivine · <code>6e88b30</code> · <code>8a57933</code></footer>
+  </article>
+  <article>
+    <time datetime="2026-12-13">13 Dec 2026</time>
+    <h2>Joram’s news opens a quest</h2>
+    <p>Ask Joram where you are, then ask what’s wrong. After he tells you about Mardaneus, close the conversation and press <strong>J</strong>. The journal now shows the quest and its description from the installed game.</p>
+    <figure>
+      <a href="quest.jpg"><img src="quest.jpg" alt="Joram describes the change in Mardaneus. The journal shows Restore Mardaneus’ sanity as an active quest." onerror="this.closest('figure').hidden = true"></a>
+      <figcaption>Keyboard replay in OpenDivine: 2 → 2 → Esc → J. Saying goodbye without asking leaves the journal empty.</figcaption>
+    </figure>
+    <p>Dialogue events now match the story’s quest rules. Accepting George’s herb job adds a second entry without replacing the first. Browse with Left and Right. This is session progress only, not a save file.</p>
+    <footer>OpenDivine · <code>32311da</code> · <code>c183e16</code> · <code>9f39e10</code></footer>
+  </article>
+  <article>
+    <time datetime="2026-12-13">13 Dec 2026</time>
+    <h2>Joram and George speak from the installed dialogue</h2>
+    <p>Joram’s greeting links to eleven possible replies. Three are available at the start, matching the original game. Asking who rescued you now opens a follow-up that the hand-written version skipped.</p>
+    <figure>
+      <a href="speakers.jpg"><img src="speakers.jpg" alt="Joram at the table and George in his shop, each offering a different set of three replies." onerror="this.closest('figure').hidden = true"></a>
+      <figcaption>Top: the automatic greeting after climbing out of the cellar. Bottom: clicking George in a separate run started at his shop.</figcaption>
+    </figure>
+    <p>The story supplies 388 default NPC assignments. That matters because the game calls Joram’s conversation <code>Yoram</code>. We use the story’s link instead of guessing from the spelling.</p>
+    <p>Click a nearby speaker and choose a reply with the mouse or number keys. Escape closes the conversation. The old shop reminder is gone: Joram still gives directions, but we don’t turn a line of text into a quest flag. Story scripts, trading and saving dialogue progress are still ahead.</p>
+    <footer>OpenDivine · <code>977d317</code> · <code>d23d9fd</code> · <code>450580d</code> · <code>437d459</code></footer>
+  </article>
+  <article>
+    <time datetime="2026-12-13">13 Dec 2026</time>
+    <h2>The installation supplies the villagers</h2>
+    <p>Joram no longer needs his own rendering code. OpenDivine reads the placed characters and their classes from <code>data.000</code>, then looks up standing sprites in the animation and image banks. Goemoe, for example, uses a class called Aron.</p>
+    <figure>
+      <a href="startup-npcs.jpg"><img src="startup-npcs.jpg" alt="Six views in Aleroth. Five show distinct characters. Branches obscure the sixth." onerror="this.closest('figure').hidden = true"></a>
+      <figcaption>Top: Mardaneus, Lanilor’s position behind foliage, Otho. Bottom: George, Joram, Goemoe. These are separate camera checks, not a walk between houses.</figcaption>
+    </figure>
+    <p>The installation has 850 slots. After excluding the player and 172 hidden characters, the renderer loads 677 placements across five worlds. These are standing frames, not simulated schedules or conversations.</p>
+    <footer>OpenDivine · <code>93aaee1</code> · <code>670f4f3</code></footer>
+  </article>
+  <article>
+    <time datetime="2026-12-13">13 Dec 2026</time>
+    <h2>Joram belongs behind the table</h2>
+    <p>In two original-game greetings, Joram stood above the candles, beside the shelf. We had placed him at <code>Joram_Table</code>. Using his starting point, <code>stps_Joram</code>, puts him on the correct side.</p>
+    <figure>
+      <a href="joram-position.jpg"><img src="joram-position.jpg" alt="Joram stands behind the table in the original, in front in the old build, and behind it again in the corrected build." onerror="this.closest('figure').hidden = true"></a>
+      <figcaption>Left to right: original game (brightened), previous OpenDivine build, corrected position. Compare the shelf and candles.</figcaption>
+    </figure>
+    <p>This first fix used <code>global/location.000</code>. The shared NPC loader now uses startup agents and checks their positions against the named locations in tests.</p>
+    <footer>OpenDivine · <code>dee0633</code> · <code>5b9910d</code></footer>
+  </article>
+  <article>
+    <time datetime="2026-12-13">13 Dec 2026</time>
+    <h2>Out onto the streets of Aleroth</h2>
+    <p><strong>Look for the door in the slanted wall to the left of the table.</strong> Walk up, click the door, then click outside. The gap beside the barrels is blocked.</p>
+    <figure>
+      <a href="aleroth-street.jpg"><img src="aleroth-street.jpg" alt="Joram by the table, the warrior approaching and opening the door, then standing outside near the trees." onerror="this.closest('figure').hidden = true"></a>
+      <figcaption>Mouse replay in OpenDivine · The warrior starts at the basement bed and ends outside Joram’s house. Select the image to enlarge.</figcaption>
+    </figure>
+    <p>Joram now stands by the table. Thank him and his suggestion to visit George’s shop stays on screen after goodbye. It lasts for this session only.</p>
+    <p>We checked the shop boundary separately. Next: walk the whole route from Joram’s front door to George’s counter.</p>
+    <footer>OpenDivine · <code>6584ba0</code> · <code>6216a77</code> · <code>dd4c442</code></footer>
+  </article>
+  <article>
+    <time datetime="2026-12-13">13 Dec 2026</time>
+    <h2>Back down the hatch, then a word with Joram</h2>
+    <p><strong>You can now go both ways.</strong> Click the hatch behind the table to return to the cellar. Climb back up and walk toward the table to meet Joram. Click a reply or press its number. Esc leaves the conversation.</p>
+    <figure>
+      <a href="joram-round-trip.jpg"><img src="joram-round-trip.jpg" alt="The upstairs hatch, the return to the cellar, Joram’s greeting after climbing back up, and the warrior walking away after goodbye." onerror="this.closest('figure').hidden = true"></a>
+      <figcaption>OpenDivine mouse replay · Top: the hatch and the cellar landing. Bottom: talking to Joram and walking away. Select the image to enlarge.</figcaption>
+    </figure>
+    <p>We found named landing points in <code>global/location.001</code>. They put the warrior 48 pixels left of our first guess in the cellar. A separate round trip in the abandoned house verified that identical ladder graphics can take you to different rooms.</p>
+    <p><strong>Update:</strong> We now follow the destination stored on each entrance instead of matching nearby landing names. The game calls these links “traps.” The same code takes us through the entrance to the Duke’s grave, even though it looks nothing like Joram’s ladder.</p>
+    <p>The English text comes from the installation. Only the opening exchange is wired up. There’s no NPC movement, voice playback or quest progression yet.</p>
+    <footer>OpenDivine · <code>0e52015</code> · <code>0d800e9</code> · <code>d3b9539</code> · <code>34ca4a1</code></footer>
+  </article>
+  <article>
+    <time datetime="2026-12-13">13 Dec 2026</time>
+    <h2>Out of the basement</h2>
+    <p><strong>The ladder now works in OpenDivine.</strong> Walk through the stone arch, stand by the cobwebs and click the ladder. You’ll come up beside the dining table in Joram’s house in Aleroth.</p>
+    <figure>
+      <a href="basement-exit.jpg"><img src="basement-exit.jpg" alt="OpenDivine mouse replay: the warrior starts by the bed, reaches the ladder, appears beside the upstairs table and walks past it." onerror="this.closest('figure').hidden = true"></a>
+      <figcaption>Four frames from a mouse-only run of the Go game. The last frame shows the warrior walking away from the table.</figcaption>
+    </figure>
+    <details>
+      <summary>Replay the five clicks</summary>
+      <p>Run <code>go run -buildvcs=false . -gamedata ./gamedata -skipmenu -w 1024 -h 768 -zoom 1 -class warm</code> from the project root.</p>
+      <p>Wait for each walk to finish. Click (352,508), (368,424), (432,356), then the ladder at (509,238). Upstairs, click (416,524) to reach Joram.</p>
+    </details>
+    <footer>OpenDivine · <code>54edd2f</code> · <code>TestPlayBasementExit</code></footer>
+  </article>
+  <article>
+    <time datetime="2026-12-13">13 Dec 2026</time>
+    <h2>One click works from a little farther back</h2>
+    <p>The warrior doesn’t have to stand right where the game stops him. From one position short of that spot, he opened the door without walking. From the next position back, he walked up and stopped with the door still closed.</p>
+    <figure>
+      <a href="door-range.jpg"><img src="door-range.jpg" width="1004" height="752" style="height:auto" alt="Top: the warrior walks up to a closed panel. Bottom: he stays put and the floor becomes visible through the doorway." onerror="this.closest('figure').hidden = true"></a>
+      <figcaption>Original game · Left: before the click. Right: about five seconds later. The table stays aligned so you can see how far the warrior moved. Select the image to enlarge.</figcaption>
+    </figure>
+    <p><strong>Two fresh starts per position, same result both times.</strong> The starting positions were 32 screen pixels apart at 1024×768. That narrows down where the behavior changes on this approach, not the reach of every door.</p>
+    <p><b>Next question:</b> Does approaching from another direction change the result?</p>
+    <footer>Inputs and evidence: <code>plans/morning-report.md</code> · <code>f332751</code></footer>
+  </article>
+  <article>
+    <time datetime="2026-12-13">13 Dec 2026</time>
+    <h2>One click to approach, another to open</h2>
+    <p>In two fresh games, the warrior walked to the door beside the book table and stopped. The door stayed closed for more than five seconds. A second click opened it.</p>
+    <p>Was it locked? In a third game, we clicked the floor beside the door first. From there, a single click on the door opened it.</p>
+    <figure>
+      <a href="door-evidence.jpg"><img src="door-evidence.jpg" alt="Two distant trials and a close-range control. The closed wooden panel gives way to a visible strip of floor after a nearby click." onerror="this.closest('figure').hidden = true"></a>
+      <figcaption>Original game · Read each row left to right. The first two rows show the distant click and approach. The bottom row uses a floor click instead. The last column shows the open doorway. Select the image to enlarge.</figcaption>
+    </figure>
+    <p><strong>Matches OpenDivine.</strong> Our corridor test already expects this behavior, so we left the game code unchanged.</p>
+    <p><b>Next question:</b> How close does the warrior need to be to open this door with one click?</p>
+    <footer>Experiment notes: <code>plans/morning-report.md</code> · <code>a180e36</code></footer>
+  </article>
+  <article>
+    <time datetime="2026-12-13">13 Dec 2026</time>
+    <h2>From the menu to the cellar</h2>
+    <p>We can now start the original game on a private display, choose a warrior, walk away from the cellar bed and return to the same upstairs room on fresh launches. The session records each input and timestamps every screenshot.</p>
+    <p>Slow loading sometimes swallowed the Options click. The menu check now waits for text to appear. We also added a way to hover over an object and read its label without clicking it.</p>
+    <footer>Reference tools · <code>8653001</code> · <code>be922df</code> · <code>02c6d67</code></footer>
+  </article>
+</main>
+</html>
